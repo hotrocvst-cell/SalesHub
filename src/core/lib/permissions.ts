@@ -614,6 +614,22 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
+    {
+        page_key: 'tao_qrcode',
+        page_name: 'Tạo QRcode',
+        path: '/tao-qrcode',
+        group_title: 'HỖ TRỢ CVST',
+        description: 'Công cụ tạo mã QR Code tự động theo danh sách, trình chiếu tự động và tải ảnh QR',
+        is_enabled: true,
+        allowed_roles: ['ADMIN'],
+        order_index: 16,
+        badge_enabled: true,
+        badge_icon: '⚡',
+        badge_text: 'Tự động',
+        badge_color: 'blue',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
     // HỆ THỐNG & CẤU HÌNH
     {
         page_key: 'cau_hinh_st_nv',

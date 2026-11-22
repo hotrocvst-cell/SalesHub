@@ -178,7 +178,7 @@ async function callGeminiVisionJson(
 
         for (const model of modelsToTry) {
             try {
-                onLog?.(`Đang gọi mô hình ${model} (Key #${kIdx + 1})...`);
+                onLog?.(`AI đang xử lý (Key #${kIdx + 1})...`);
                 const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${currentKey}`;
 
                 const controller = new AbortController();

@@ -84,7 +84,8 @@ export function htmlToSimpleMarkdown(html: string): string {
 export function chunkMarkdownContent(
     docTitle: string,
     markdown: string,
-    maxChunkChars: number = 950
+    maxChunkChars: number = 950,
+    tags?: string[]
 ): Array<{ sectionTitle: string; content: string; searchText: string }> {
     const clean = (markdown || '').replace(/\r\n/g, '\n').trim();
     if (!clean) return [];
@@ -92,16 +93,20 @@ export function chunkMarkdownContent(
     const blocks = clean.split(/\n{2,}/);
     const chunks: Array<{ sectionTitle: string; content: string; searchText: string }> = [];
 
+    const tagsStr = tags && tags.length > 0 ? tags.map((t) => t.replace(/^#/, '')).join(' ') : '';
     let currentSection = docTitle;
     let buffer = '';
 
     const flushBuffer = () => {
         const trimmed = buffer.trim();
         if (!trimmed) return;
+        const textToNormalize = tagsStr
+            ? `${docTitle} ${currentSection} ${trimmed} ${tagsStr}`
+            : `${docTitle} ${currentSection} ${trimmed}`;
         chunks.push({
             sectionTitle: currentSection,
             content: trimmed,
-            searchText: removeVietnameseTones(`${docTitle} ${currentSection} ${trimmed}`)
+            searchText: removeVietnameseTones(textToNormalize)
         });
         buffer = '';
     };

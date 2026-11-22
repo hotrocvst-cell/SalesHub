@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, Search, BookOpen, X, ArrowUpDown, Filter, AlertTriangle } from 'lucide-react';
+import { Plus, Search, BookOpen, X, ArrowUpDown, Filter, AlertTriangle, Hash } from 'lucide-react';
 import { KNOWLEDGE_CATEGORIES, type KnowledgeDocument } from '../types/aiAssistantTypes';
 import type { StoreItem } from '../../../core/lib/storage';
 import {
     deleteKnowledgeDocument,
     toggleKnowledgeDocumentActive,
     isDocumentExpired,
-    recordDocumentAccess
+    recordDocumentAccess,
+    extractUniqueTagsFromDocuments
 } from '../services/knowledgeService';
 import KnowledgeDocEditor from './KnowledgeDocEditor';
 import KnowledgeDocCard from './KnowledgeDocCard';
@@ -37,9 +38,11 @@ export default function KnowledgeManagerTab({
     const [editingDoc, setEditingDoc] = useState<KnowledgeDocument | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+    const [selectedTag, setSelectedTag] = useState<string | null>(null);
     const [usageFilter, setUsageFilter] = useState<'ALL' | 'VALID' | 'EXPIRED' | 'ZERO_VIEWS'>('ALL');
     const [sortOrder, setSortOrder] = useState<'UPDATED' | 'MOST_VIEWED' | 'LEAST_VIEWED'>('UPDATED');
 
+    const allTagsWithCount = useMemo(() => extractUniqueTagsFromDocuments(documents), [documents]);
     const expiredCount = useMemo(() => documents.filter((d) => isDocumentExpired(d.valid_until)).length, [documents]);
     const zeroViewsCount = useMemo(() => documents.filter((d) => (d.view_count || 0) === 0).length, [documents]);
 
@@ -48,6 +51,9 @@ export default function KnowledgeManagerTab({
             .filter((d) => {
                 if (selectedCategory !== 'ALL' && d.category !== selectedCategory) return false;
 
+                // Lọc theo hashtag
+                if (selectedTag && (!d.tags || !d.tags.includes(selectedTag))) return false;
+
                 // Lọc theo trạng thái hiệu lực & mức độ sử dụng
                 if (usageFilter === 'VALID' && isDocumentExpired(d.valid_until)) return false;
                 if (usageFilter === 'EXPIRED' && !isDocumentExpired(d.valid_until)) return false;
@@ -55,10 +61,12 @@ export default function KnowledgeManagerTab({
 
                 if (searchQuery.trim()) {
                     const q = searchQuery.toLowerCase().trim();
+                    const matchTag = (d.tags || []).some((t) => t.toLowerCase().includes(q));
                     return (
                         d.title.toLowerCase().includes(q) ||
                         (d.summary || '').toLowerCase().includes(q) ||
-                        d.category.toLowerCase().includes(q)
+                        d.category.toLowerCase().includes(q) ||
+                        matchTag
                     );
                 }
                 return true;
@@ -73,7 +81,7 @@ export default function KnowledgeManagerTab({
                 // Mặc định: Mới cập nhật nhất
                 return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
             });
-    }, [documents, selectedCategory, searchQuery, usageFilter, sortOrder]);
+    }, [documents, selectedCategory, selectedTag, searchQuery, usageFilter, sortOrder]);
 
     const handleAskFromDoc = (docTitle: string, docId?: string) => {
         if (docId) {
@@ -103,13 +111,14 @@ export default function KnowledgeManagerTab({
         }
     };
 
-    const hasActiveFilter = Boolean(searchQuery.trim() || selectedCategory !== 'ALL');
+    const hasActiveFilter = Boolean(searchQuery.trim() || selectedCategory !== 'ALL' || selectedTag || usageFilter !== 'ALL');
 
     if (showEditor && isAdmin) {
         return (
             <KnowledgeDocEditor
                 editingDoc={editingDoc}
                 availableStores={availableStores}
+                availableTags={allTagsWithCount.map((t) => t.tag)}
                 currentUserName={currentUserName}
                 onSaved={() => {
                     setShowEditor(false);
@@ -187,6 +196,62 @@ export default function KnowledgeManagerTab({
                         </button>
                     )}
                 </div>
+
+                {/* Dải Hashtag Cloud (#tag) trượt ngang 1-chạm */}
+                {allTagsWithCount.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto py-1 text-xs no-scrollbar">
+                        <span className="text-[10.5px] font-bold text-slate-500 shrink-0 flex items-center gap-1">
+                            <Hash className="w-3 h-3 text-blue-600" aria-hidden="true" />
+                            <span>Hashtags:</span>
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setSelectedTag(null)}
+                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold shrink-0 transition cursor-pointer ${
+                                !selectedTag
+                                    ? 'bg-blue-600 text-white shadow-xs'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                        >
+                            Tất cả ({documents.length})
+                        </button>
+                        {allTagsWithCount.map(({ tag, count }) => {
+                            const isSelected = selectedTag === tag;
+                            return (
+                                <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => setSelectedTag(isSelected ? null : tag)}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold shrink-0 transition cursor-pointer ${
+                                        isSelected
+                                            ? 'bg-blue-600 text-white shadow-xs'
+                                            : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 border border-slate-200'
+                                    }`}
+                                >
+                                    <span>{tag.startsWith('#') ? tag : `#${tag}`}</span>
+                                    <span
+                                        className={`text-[9px] px-1 rounded-full ${
+                                            isSelected ? 'bg-blue-800 text-blue-100' : 'bg-slate-200 text-slate-600'
+                                        }`}
+                                    >
+                                        {count}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                        {selectedTag && (
+                            <button
+                                type="button"
+                                onClick={() => setSelectedTag(null)}
+                                className="px-2 py-0.5 text-[10.5px] font-bold text-rose-600 hover:bg-rose-50 rounded-lg shrink-0 transition cursor-pointer flex items-center gap-0.5"
+                                title="Bỏ lọc theo hashtag"
+                            >
+                                <X className="w-3 h-3" aria-hidden="true" />
+                                <span>Bỏ lọc</span>
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {/* Dòng bộ lọc phụ: HSD & Mức độ tra cứu & Sắp xếp */}
                 <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100 text-xs">
@@ -281,6 +346,8 @@ export default function KnowledgeManagerTab({
                             onClick={() => {
                                 setSearchQuery('');
                                 setSelectedCategory('ALL');
+                                setSelectedTag(null);
+                                setUsageFilter('ALL');
                             }}
                             className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
                         >
@@ -301,6 +368,7 @@ export default function KnowledgeManagerTab({
                             isAdmin={isAdmin}
                             onAskFromDoc={() => handleAskFromDoc(doc.title, doc.id)}
                             onToggleActive={handleToggleActive}
+                            onSelectTag={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
                             onEdit={(targetDoc) => {
                                 setEditingDoc(targetDoc);
                                 setShowEditor(true);

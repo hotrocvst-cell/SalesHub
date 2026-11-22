@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchAdminGeminiKeyCloud } from '../../data-update/services/geminiApiKeyService';
 import { fetchStores, type StoreItem } from '../../../core/lib/storage';
 import {
@@ -155,10 +155,29 @@ export function useAiAssistant(params: {
         }
     };
 
-    const quickPrompts = documents
-        .filter((d) => d.is_active)
-        .slice(0, 4)
-        .map((d) => `Tra cứu "${d.title}"`);
+    const quickPrompts = useMemo(() => {
+        const tagMap = new Map<string, number>();
+        documents
+            .filter((d) => d.is_active)
+            .forEach((d) => {
+                (d.tags || []).forEach((t) => {
+                    const clean = t.trim();
+                    if (clean) tagMap.set(clean, (tagMap.get(clean) || 0) + 1);
+                });
+            });
+
+        const popularTags = Array.from(tagMap.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 2)
+            .map(([t]) => `Tra cứu quy định về ${t.replace(/^#/, '')}`);
+
+        const docPrompts = documents
+            .filter((d) => d.is_active)
+            .slice(0, 4 - popularTags.length)
+            .map((d) => `Tra cứu "${d.title}"`);
+
+        return [...popularTags, ...docPrompts].slice(0, 4);
+    }, [documents]);
 
     return {
         activeTab,

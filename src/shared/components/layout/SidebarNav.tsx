@@ -46,7 +46,8 @@ import {
     LayoutGrid,
     FileText,
     Briefcase,
-    Flower2
+    Flower2,
+    QrCode
 } from 'lucide-react';
 
 export interface NavItem {
@@ -353,6 +354,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/kiem-quy',
                 icon: Banknote,
                 badge: '💵 Mới'
+            },
+            {
+                name: 'Tạo QRcode',
+                path: '/tao-qrcode',
+                icon: QrCode,
+                badge: '⚡ Tự động'
             }
         ]
     },

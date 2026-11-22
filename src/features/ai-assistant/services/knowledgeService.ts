@@ -68,6 +68,24 @@ export async function fetchKnowledgeDocuments(params: {
 }
 
 /**
+ * Trích xuất danh sách các hashtag duy nhất cùng tần suất xuất hiện, sắp xếp theo số lượng giảm dần
+ */
+export function extractUniqueTagsFromDocuments(docs: KnowledgeDocument[]): Array<{ tag: string; count: number }> {
+    const map = new Map<string, number>();
+    docs.forEach((d) => {
+        (d.tags || []).forEach((t) => {
+            const clean = t.trim();
+            if (clean) {
+                map.set(clean, (map.get(clean) || 0) + 1);
+            }
+        });
+    });
+    return Array.from(map.entries())
+        .map(([tag, count]) => ({ tag, count }))
+        .sort((a, b) => b.count - a.count);
+}
+
+/**
  * Lưu tài liệu mới hoặc cập nhật tài liệu + tự động cắt đoạn & đánh chỉ mục search_text
  */
 export async function saveKnowledgeDocument(params: {
@@ -80,6 +98,7 @@ export async function saveKnowledgeDocument(params: {
     allowed_roles: string[];
     allowed_stores: string[];
     valid_until?: string;
+    tags?: string[];
     is_active?: boolean;
     created_by: string;
 }): Promise<{ success: boolean; document?: KnowledgeDocument; chunkCount?: number; error?: string }> {
@@ -93,6 +112,16 @@ export async function saveKnowledgeDocument(params: {
     const stores = params.allowed_stores.length > 0 ? params.allowed_stores : ['ALL'];
     const summary = cleanContent.replace(/[#*|>\-\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
 
+    // Chuẩn hóa danh sách hashtag: loại bỏ rỗng, đảm bảo có tiền tố #, viết thường không khoảng trắng
+    const cleanTags = Array.from(
+        new Set(
+            (params.tags || [])
+                .map((t) => t.trim().toLowerCase())
+                .filter(Boolean)
+                .map((t) => (t.startsWith('#') ? t : `#${t}`))
+        )
+    );
+
     try {
         let savedDoc: KnowledgeDocument | null = null;
         const payload: any = {
@@ -105,6 +134,7 @@ export async function saveKnowledgeDocument(params: {
             allowed_roles: roles,
             allowed_stores: stores,
             valid_until: params.valid_until || DEFAULT_DOCUMENT_VALID_UNTIL,
+            tags: cleanTags,
             is_active: params.is_active ?? true,
             created_by: params.created_by,
             updated_at: new Date().toISOString()
@@ -130,7 +160,7 @@ export async function saveKnowledgeDocument(params: {
             savedDoc = data as KnowledgeDocument;
         }
 
-        const chunks = chunkMarkdownContent(cleanTitle, cleanContent, 950);
+        const chunks = chunkMarkdownContent(cleanTitle, cleanContent, 950, cleanTags);
         const primaryImage = params.image_paths?.[0] || null;
         const chunkRows = chunks.map((ch, idx) => ({
             document_id: savedDoc!.id,
@@ -178,7 +208,7 @@ export async function deleteKnowledgeDocument(doc: KnowledgeDocument): Promise<{
 }
 
 const CHUNK_SELECT_COLS =
-    'id, document_id, chunk_index, section_title, content, search_text, image_path, allowed_roles, allowed_stores, knowledge_documents!inner(title, category, source_type, is_active, valid_until, image_paths)';
+    'id, document_id, chunk_index, section_title, content, search_text, image_path, allowed_roles, allowed_stores, knowledge_documents!inner(title, category, source_type, is_active, valid_until, image_paths, tags)';
 
 /**
  * Tìm kiếm các đoạn tri thức khớp nhất cho người dùng (2 bước: Khớp ĐỦ TỪ KHÓA ưu tiên trước, sau đó mới mở rộng + chấm điểm lọc nhiễu)

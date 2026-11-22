@@ -19,6 +19,7 @@ interface Props {
     onToggleActive: (doc: KnowledgeDocument) => void;
     onEdit: (doc: KnowledgeDocument) => void;
     onDelete: (doc: KnowledgeDocument) => void;
+    onSelectTag?: (tag: string) => void;
 }
 
 /**
@@ -30,7 +31,8 @@ export default function KnowledgeDocCard({
     onAskFromDoc,
     onToggleActive,
     onEdit,
-    onDelete
+    onDelete,
+    onSelectTag
 }: Props) {
     return (
         <div
@@ -65,6 +67,31 @@ export default function KnowledgeDocCard({
                 <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
                     {doc.summary || doc.raw_content.slice(0, 140)}
                 </p>
+
+                {/* Hashtags (#tag) */}
+                {doc.tags && doc.tags.length > 0 && (
+                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                        {doc.tags.slice(0, 3).map((tag) => (
+                            <button
+                                key={tag}
+                                type="button"
+                                onClick={() => onSelectTag?.(tag)}
+                                className="px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-[9.5px] font-bold transition cursor-pointer"
+                                title={`Lọc các tài liệu có ${tag}`}
+                            >
+                                {tag.startsWith('#') ? tag : `#${tag}`}
+                            </button>
+                        ))}
+                        {doc.tags.length > 3 && (
+                            <span
+                                className="text-[9.5px] text-slate-500 font-bold px-1 py-0.5 rounded bg-slate-50 border border-slate-200"
+                                title={doc.tags.slice(3).join(', ')}
+                            >
+                                +{doc.tags.length - 3}
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 {/* HSD và Lượt tra cứu */}
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">

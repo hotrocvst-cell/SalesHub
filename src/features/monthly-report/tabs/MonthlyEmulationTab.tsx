@@ -206,16 +206,16 @@ export default function MonthlyEmulationTab({
                 ? currentRecord.forecastCompletionRate
                 : pctHT;
 
-            let txt = `📊 TÓM TẮT TÌNH HÌNH KINH DOANH THÁNG ${selectedMonth}/${selectedYear} - ${storeLabel}\n`;
-            txt += `(Số liệu lũy kế đến ngày ${formatDate(currentRecord.reportDate)} - Tiến độ ${currentRecord.passedDays}/${currentRecord.totalDays} ngày)\n\n`;
+            let txt = `📊 SỨC KHỎE SIÊU THỊ THÁNG ${selectedMonth}/${selectedYear}\n${storeLabel}\n`;
+            txt += `(Lũy kế đến ngày ${formatDate(currentRecord.reportDate)} - Tiến độ ${currentRecord.passedDays}/${currentRecord.totalDays} ngày)\n\n`;
 
-            txt += `💰 DOANH THU & TIẾN ĐỘ:\n`;
-            txt += `- DTQĐ Thực hiện: ${formatValue(actual)} / Target: ${formatValue(target)} (${pctHT.toFixed(1)}% HT)\n`;
-            txt += `- Dự kiến hoàn thành tháng: ${pctDK.toFixed(1)}% DK\n`;
+            txt += `💰 DOANH THU:\n`;
+            txt += `- DTQĐ: ${formatValue(actual)} / Target: ${formatValue(target)} (HT ${pctHT.toFixed(1)}%)\n`;
+            txt += `- DKHT: ${pctDK.toFixed(1)}%\n`;
 
             const hasInstallmentRate = (currentRecord.installmentRate || 0) > 0;
             if (hasInstallmentRate) {
-                txt += `- Doanh thu trả góp: ${formatValue(Number(currentRecord.revenueInstallment) || 0)} (${Number(currentRecord.installmentRate).toFixed(1)}%)\n`;
+                txt += `- DT trả góp: ${formatValue(Number(currentRecord.revenueInstallment) || 0)} (${Number(currentRecord.installmentRate).toFixed(1)}%)\n`;
             }
 
             if (emulationRowList.length > 0) {

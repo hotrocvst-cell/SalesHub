@@ -63,6 +63,7 @@ export interface KnowledgeDocument {
     allowed_roles: string[];
     allowed_stores: string[];
     valid_until?: string;               // YYYY-MM-DD (Mặc định '2030-12-31')
+    tags?: string[];                    // Mảng hashtag đa chiều (#tragop, #homecredit...)
     view_count?: number;                // Số lần tra cứu tích lũy
     last_viewed_at?: string | null;     // Thời điểm tra cứu gần nhất
     is_active: boolean;
@@ -85,6 +86,7 @@ export interface KnowledgeChunk {
     document_title?: string;
     category?: string;
     source_type?: KnowledgeSourceType;
+    tags?: string[];
     score?: number;
 }
 

@@ -97,6 +97,16 @@ export function scoreAndFilterKnowledgeChunks(
         // Thưởng lớn theo độ phủ từ khóa để tài liệu khớp đủ chữ luôn vượt xa tài liệu chỉ ăn ké 1 chữ (vd: "qr")
         score += Math.round(keywordCoverage * 35);
 
+        // Thưởng lớn khi câu hỏi người dùng khớp trực tiếp với #Hashtag (Golden Keywords)
+        const docTags: string[] = Array.isArray(docInfo.tags) ? docInfo.tags : [];
+        docTags.forEach((t) => {
+            const cleanTag = removeVietnameseTones(t.replace(/^#+/, '')).trim();
+            if (!cleanTag) return;
+            if (normalizedQuery.includes(cleanTag) || keywords.includes(cleanTag)) {
+                score += 35;
+            }
+        });
+
         const fallbackImg = Array.isArray(docInfo.image_paths) && docInfo.image_paths.length > 0 ? docInfo.image_paths[0] : null;
         return {
             id: row.id,
@@ -111,6 +121,7 @@ export function scoreAndFilterKnowledgeChunks(
             document_title: docInfo.title || 'Tài liệu nội bộ',
             category: docInfo.category || '',
             source_type: docInfo.source_type,
+            tags: docTags,
             score,
             keywordCoverage,
             titleExactMatch

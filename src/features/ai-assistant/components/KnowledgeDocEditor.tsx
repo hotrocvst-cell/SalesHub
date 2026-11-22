@@ -8,7 +8,8 @@ import {
     FileText,
     Loader2,
     Trash2,
-    Calendar
+    Calendar,
+    Hash
 } from 'lucide-react';
 import {
     KNOWLEDGE_CATEGORIES,
@@ -22,9 +23,20 @@ import { saveKnowledgeDocument } from '../services/knowledgeService';
 import type { StoreItem } from '../../../core/lib/storage';
 import RoleStoreScopeSelector from './RoleStoreScopeSelector';
 
+function normalizeTag(raw: string): string {
+    const cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replace(/^#+/, '')
+        .replace(/\s+/g, '_')
+        .replace(/[^a-z0-9_à-ỹ]/gi, '');
+    return cleaned ? `#${cleaned}` : '';
+}
+
 interface Props {
     editingDoc?: KnowledgeDocument | null;
     availableStores: StoreItem[];
+    availableTags?: string[];
     currentUserName: string;
     onSaved: () => void;
     onCancel: () => void;
@@ -34,6 +46,7 @@ interface Props {
 export default function KnowledgeDocEditor({
     editingDoc,
     availableStores,
+    availableTags = [],
     currentUserName,
     onSaved,
     onCancel,
@@ -44,6 +57,8 @@ export default function KnowledgeDocEditor({
 
     const [title, setTitle] = useState(editingDoc?.title || '');
     const [category, setCategory] = useState<string>(editingDoc?.category || KNOWLEDGE_CATEGORIES[0]);
+    const [tags, setTags] = useState<string[]>(editingDoc?.tags || []);
+    const [tagInput, setTagInput] = useState('');
     const [sourceType, setSourceType] = useState<KnowledgeSourceType>(editingDoc?.source_type || 'TEXT');
     const [rawContent, setRawContent] = useState(editingDoc?.raw_content || '');
     const [imagePaths, setImagePaths] = useState<string[]>(editingDoc?.image_paths || []);
@@ -132,6 +147,37 @@ export default function KnowledgeDocEditor({
         }
     };
 
+    const handleAddTag = (raw: string) => {
+        const normalized = normalizeTag(raw);
+        if (!normalized) return;
+        if (!tags.includes(normalized)) {
+            setTags((prev) => [...prev, normalized]);
+        }
+    };
+
+    const handleAddTagFromInput = () => {
+        if (!tagInput.trim()) return;
+        const tokens = tagInput.split(/[,;\s]+/);
+        tokens.forEach(handleAddTag);
+        setTagInput('');
+    };
+
+    const handleTagKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Enter' || e.key === ',' || e.key === ' ') {
+            e.preventDefault();
+            handleAddTagFromInput();
+        }
+    };
+
+    const handleRemoveTag = (t: string) => {
+        setTags((prev) => prev.filter((item) => item !== t));
+    };
+
+    const availableSuggestions = React.useMemo(() => {
+        const set = new Set(tags);
+        return (availableTags || []).filter((t) => !set.has(t)).slice(0, 6);
+    }, [availableTags, tags]);
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!title.trim() || !rawContent.trim()) {
@@ -149,6 +195,7 @@ export default function KnowledgeDocEditor({
             allowed_roles: allowedRoles,
             allowed_stores: allowedStores,
             valid_until: validUntil,
+            tags,
             is_active: editingDoc?.is_active ?? true,
             created_by: currentUserName
         });
@@ -244,6 +291,82 @@ export default function KnowledgeDocEditor({
                         ))}
                     </select>
                 </div>
+            </div>
+
+            {/* Hashtags (#tag) */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <label htmlFor="doc-tag-input" className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                        <Hash className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                        <span>Hashtags đa chiều (#tag):</span>
+                    </label>
+                    <span className="text-[10px] text-slate-500">
+                        Nhấn <strong>Enter</strong>, <strong>dấu phẩy (,)</strong> hoặc <strong>cách (Space)</strong> để thêm tag
+                    </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs select-none">#</span>
+                        <input
+                            id="doc-tag-input"
+                            type="text"
+                            value={tagInput}
+                            onChange={(e) => setTagInput(e.target.value)}
+                            onKeyDown={handleTagKeyDown}
+                            placeholder="ví dụ: tragop, homecredit, tet2026..."
+                            className="w-full pl-6 pr-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleAddTagFromInput}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+                    >
+                        + Thêm tag
+                    </button>
+                </div>
+
+                {/* Danh sách tag đã gắn */}
+                {tags.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                        <span className="text-[10px] font-bold text-slate-500">Đã gắn:</span>
+                        {tags.map((t) => (
+                            <span
+                                key={t}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-bold"
+                            >
+                                <span>{t}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => handleRemoveTag(t)}
+                                    className="p-0.5 hover:bg-blue-200/60 rounded text-blue-600 hover:text-rose-600 transition cursor-pointer"
+                                    title={`Xóa tag ${t}`}
+                                    aria-label={`Xóa tag ${t}`}
+                                >
+                                    <X className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                {/* Gợi ý tag sẵn có */}
+                {availableSuggestions.length > 0 && (
+                    <div className="flex items-center gap-1 flex-wrap pt-0.5 text-[11px] text-slate-600">
+                        <span className="text-[10px] text-slate-500">Gợi ý tag:</span>
+                        {availableSuggestions.map((st) => (
+                            <button
+                                key={st}
+                                type="button"
+                                onClick={() => handleAddTag(st)}
+                                className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[10.5px] font-semibold transition cursor-pointer"
+                            >
+                                +{st}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* Bộ chọn phân quyền 4 cấp & phạm vi ST */}

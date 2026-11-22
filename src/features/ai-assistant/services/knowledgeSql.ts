@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.knowledge_documents (
     allowed_roles TEXT[] NOT NULL DEFAULT '{ALL}'::TEXT[],
     allowed_stores TEXT[] NOT NULL DEFAULT '{ALL}'::TEXT[],
     valid_until DATE NOT NULL DEFAULT '2030-12-31',  -- Thời hạn áp dụng (Mặc định 31/12/2030)
+    tags TEXT[] DEFAULT '{}'::TEXT[],                -- Hashtags đa chiều (#tragop, #homecredit...)
     view_count INTEGER NOT NULL DEFAULT 0,           -- Lượt tra cứu tích lũy toàn thời gian
     last_viewed_at TIMESTAMPTZ DEFAULT NULL,         -- Lần tra cứu gần nhất
     is_active BOOLEAN NOT NULL DEFAULT true,
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.knowledge_documents (
 -- CẬP NHẬT AN TOÀN CHO HỆ THỐNG ĐÃ TỒN TẠI BẢNG TRƯỚC ĐÓ:
 ALTER TABLE public.knowledge_documents
     ADD COLUMN IF NOT EXISTS valid_until DATE NOT NULL DEFAULT '2030-12-31',
+    ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}'::TEXT[],
     ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS last_viewed_at TIMESTAMPTZ DEFAULT NULL;
 
@@ -83,6 +85,7 @@ CREATE TABLE IF NOT EXISTS public.ai_chat_sessions (
 -- 6. CHỈ MỤC TĂNG TỐC TÌM KIẾM & LỌC PHÂN QUYỀN
 CREATE INDEX IF NOT EXISTS idx_kdocs_roles ON public.knowledge_documents USING GIN (allowed_roles);
 CREATE INDEX IF NOT EXISTS idx_kdocs_stores ON public.knowledge_documents USING GIN (allowed_stores);
+CREATE INDEX IF NOT EXISTS idx_kdocs_tags ON public.knowledge_documents USING GIN (tags);
 CREATE INDEX IF NOT EXISTS idx_kdocs_active ON public.knowledge_documents (is_active, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_kdocs_validity ON public.knowledge_documents (is_active, valid_until, view_count DESC);
 CREATE INDEX IF NOT EXISTS idx_kdaily_date ON public.knowledge_daily_stats (view_date DESC);

@@ -41,6 +41,7 @@ const EmployeeCumulativeRankingPage = lazy(() => import('./features/employee-cum
 const CampaignDirectoryPage = lazy(() => import('./features/campaign-directory/CampaignDirectoryPage'));
 const InventoryBalancingPage = lazy(() => import('./features/inventory-balancing/InventoryBalancingPage'));
 const CashCounterPage = lazy(() => import('./features/cash-counter/CashCounterPage'));
+const QrGeneratorPage = lazy(() => import('./features/qr-generator/QrGeneratorPage'));
 const GuestAccountsPage = lazy(() => import('./features/admin-config/GuestAccountsPage'));
 const CampaignOffsetPage = lazy(() => import('./features/campaign-offset/CampaignOffsetPage'));
 const SampleDataPage = lazy(() => import('./features/sample-data/SampleDataPage'));
@@ -298,6 +299,11 @@ export default function App() {
                                 <Route path="/kiem-quy" element={
                                     <ProtectedRoute path="/kiem-quy">
                                         <CashCounterPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/tao-qrcode" element={
+                                    <ProtectedRoute path="/tao-qrcode">
+                                        <QrGeneratorPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/tro-ly-ai" element={
