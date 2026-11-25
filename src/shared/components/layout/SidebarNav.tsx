@@ -297,6 +297,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/phat-loa-ghi-hinh-km',
                 icon: Radio,
                 badge: '📹 Mới'
+            },
+            {
+                name: 'Giờ Vàng Giá Sốc',
+                path: '/gio-vang-gia-soc',
+                icon: Zap,
+                badge: '⚡ Mới'
             }
         ]
     },

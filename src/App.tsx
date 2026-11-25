@@ -29,6 +29,7 @@ const CampaignSummaryPage = lazy(() => import('./features/campaign-summary/Campa
 const CampaignProgressPage = lazy(() => import('./features/campaign-progress/CampaignProgressPage'));
 const SystemAdminPage = lazy(() => import('./features/admin-config/SystemAdminPage'));
 const SystemBackupPage = lazy(() => import('./features/backup/SystemBackupPage'));
+const FlashSalePage = lazy(() => import('./features/flash-sale/FlashSalePage'));
 const UserManagementPage = lazy(() => import('./features/admin-config/UserManagementPage'));
 const UserStorePermissionPage = lazy(() => import('./features/admin-config/UserStorePermissionPage'));
 const DataStatusPage = lazy(() => import('./features/data-status/DataStatusPage'));
@@ -378,6 +379,12 @@ export default function App() {
                                 <Route path="/sao-luu-he-thong" element={
                                     <ProtectedRoute path="/sao-luu-he-thong">
                                         <SystemBackupPage />
+                                    </ProtectedRoute>
+                                } />
+
+                                <Route path="/gio-vang-gia-soc" element={
+                                    <ProtectedRoute path="/gio-vang-gia-soc">
+                                        <FlashSalePage />
                                     </ProtectedRoute>
                                 } />
 

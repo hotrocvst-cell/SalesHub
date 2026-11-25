@@ -762,6 +762,21 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_icon: '💾',
         badge_text: 'Backup',
         badge_color: 'blue'
+    },
+    {
+        page_key: 'gio_vang_gia_soc',
+        page_name: 'Giờ Vàng Giá Sốc',
+        path: '/gio-vang-gia-soc',
+        group_title: 'TIỆN ÍCH BÁN HÀNG',
+        description: 'Tự động bóc tách, khử trùng lặp file Excel/Word sản phẩm Giờ Vàng Giá Sốc và lọc nhanh theo nhóm hàng',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 18,
+        badge_enabled: true,
+        badge_icon: '⚡',
+        badge_text: 'Mới',
+        badge_color: 'rose'
     }
 ];
 
