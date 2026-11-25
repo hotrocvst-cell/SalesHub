@@ -54,3 +54,12 @@
   background-color: rgba(59, 130, 246, 0.06);
 }
 
+/* Đồng nhất font Times New Roman cho các biên bản in ấn */
+#sal-print-paper.font-times,
+#sal-print-paper[data-is-record='true'],
+#sal-print-paper.font-times *,
+#sal-print-paper[data-is-record='true'] * {
+  font-family: 'Times New Roman', Times, serif !important;
+}
+
+

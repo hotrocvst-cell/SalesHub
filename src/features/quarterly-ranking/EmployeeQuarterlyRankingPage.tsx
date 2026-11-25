@@ -2,7 +2,6 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
 import { useExcelExportPermission } from '../../shared/hooks/useExcelExportPermission';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
 import { useQuarterlyRankingData } from './hooks/useQuarterlyRankingData';
 import QuarterlyFilterBar from './components/QuarterlyFilterBar';
 import QuarterlyKpiCards from './components/QuarterlyKpiCards';
@@ -13,7 +12,8 @@ import { exportQuarterlyRankingToExcel } from './utils/quarterlyExcelExport';
 import { getCurrentQuarterPreset } from './utils/quarterlyAggregator';
 import { EMPLOYEE_DATA_SESSIONS_SQL } from '../employee-cumulative/utils/sessionStorage';
 import type { QuarterPreset, QuarterlyTab, FilterCategory, SortField } from './types';
-import { getShortStoreName } from '../../core/lib/formatters';
+import { getShortStoreName, getYesterdayDateString, formatDate } from '../../core/lib/formatters';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import html2canvas from 'html2canvas';
 import { calculate8KScale, buildReportImageFileName } from '../../shared/utils/exportImage';
 import { Trophy, Award, Calendar } from 'lucide-react';
@@ -68,6 +68,21 @@ export default function EmployeeQuarterlyRankingPage() {
         customEndMonth,
         isGuest
     });
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    React.useEffect(() => {
+        const handleRefresh = () => {
+            refresh();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
+    }, [refresh]);
 
     // Phân quyền chọn ST
     const { allowedStores, isLockedToSingleStore, canViewAllStores } = useUserStoreFilter(
@@ -244,16 +259,23 @@ export default function EmployeeQuarterlyRankingPage() {
                 </div>
             )}
 
-            {/* BANNER ĐỒNG BỘ CLOUD (RULE 8: DATA-HTML2CANVAS-IGNORE="TRUE") */}
-            <CloudDataSyncStatusBanner
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={summary?.latestReportDate || getYesterdayDateString()}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={`Kỳ Quý ${presetInfo.label} (${selectedYear})`}
+                lastUpdatedAt={summary?.latestUpdatedAt}
+                lastUpdatedBy={summary?.latestCreatedBy}
+                storeName={selectedStore === 'all' ? 'Toàn Cụm ST' : selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || '')}
                 storageType="cloud"
                 syncStatus="synced"
                 tableReady={hasTable}
                 tableName="employee_data_sessions"
-                unsyncedCount={0}
                 onSyncNow={refresh}
                 sqlDdl={EMPLOYEE_DATA_SESSIONS_SQL}
-                customMessage="Dữ liệu phiên xếp hạng nhân viên được lưu trữ và truy vấn trực tiếp từ Supabase Cloud"
             />
 
             {/* BỘ LỌC ĐA NĂNG */}

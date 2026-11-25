@@ -22,12 +22,15 @@ import ReorderSidebarModal from './components/ReorderSidebarModal';
 import ChangeGroupModal from './components/ChangeGroupModal';
 import EditPageModal from './components/EditPageModal';
 import ExcelExportPermissionModal from './components/ExcelExportPermissionModal';
+import ThemeConfigModal from './components/ThemeConfigModal';
+import { SYSTEM_THEME_CONFIG_SQL } from '../../core/services/themeService';
 import { getBadgeStyles } from '../../core/lib/badgeConfig';
 import {
     ShieldCheck,
     Save,
     RotateCcw,
     Database,
+    Palette,
     Search,
     CheckCircle2,
     AlertCircle,
@@ -70,8 +73,9 @@ export default function SystemAdminPage() {
     const [isApprovalModalOpen, setIsApprovalModalOpen] = useState<boolean>(false);
     const [isAddPageModalOpen, setIsAddPageModalOpen] = useState<boolean>(false);
     const [isReorderModalOpen, setIsReorderModalOpen] = useState<boolean>(false);
+    const [isThemeModalOpen, setIsThemeModalOpen] = useState<boolean>(false);
     const [reorderModalTab, setReorderModalTab] = useState<'GROUPS' | 'PAGES'>('GROUPS');
-    const [sqlTab, setSqlTab] = useState<'PERMISSIONS' | 'BADGE' | 'AUTH' | 'SESSIONS' | 'CLUSTER' | 'ALL'>('PERMISSIONS');
+    const [sqlTab, setSqlTab] = useState<'PERMISSIONS' | 'BADGE' | 'AUTH' | 'SESSIONS' | 'CLUSTER' | 'THEME' | 'ALL'>('PERMISSIONS');
     const [isCopied, setIsCopied] = useState<boolean>(false);
 
     // Quản lý phân quyền theo ST cho từng trang
@@ -228,12 +232,14 @@ export default function SystemAdminPage() {
         if (sqlTab === 'AUTH') return AUTH_SYSTEM_SQL;
         if (sqlTab === 'SESSIONS') return EMPLOYEE_DATA_SESSIONS_SQL;
         if (sqlTab === 'CLUSTER') return CLUSTER_REPORT_SQL;
+        if (sqlTab === 'THEME') return SYSTEM_THEME_CONFIG_SQL;
         return `-- ==================================================\n-- TOÀN BỘ LỆNH TẠO BẢNG SQL CHO SALES HUB\n-- ==================================================\n\n` +
             SYSTEM_PAGE_PERMISSIONS_SQL + '\n\n' +
             BADGE_MIGRATION_SQL + '\n\n' +
             AUTH_SYSTEM_SQL + '\n\n' +
             EMPLOYEE_DATA_SESSIONS_SQL + '\n\n' +
-            CLUSTER_REPORT_SQL;
+            CLUSTER_REPORT_SQL + '\n\n' +
+            SYSTEM_THEME_CONFIG_SQL;
     };
 
     // Đồng bộ khi permissions từ context thay đổi lần đầu
@@ -542,6 +548,16 @@ export default function SystemAdminPage() {
                     >
                         <MoveVertical className="w-3.5 h-3.5 text-indigo-600" />
                         <span>Sắp Xếp Sidebar</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setIsThemeModalOpen(true)}
+                        className="px-3.5 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                        title="Đổi chủ đề Giáng Sinh, Tết Âm Lịch và quản trị giao diện toàn hệ thống"
+                    >
+                        <Palette className="w-3.5 h-3.5 text-yellow-300" />
+                        <span>Chủ Đề & Giao Diện</span>
                     </button>
 
                     <button
@@ -1325,6 +1341,16 @@ export default function SystemAdminPage() {
                             </button>
                             <button
                                 type="button"
+                                onClick={() => setSqlTab('THEME')}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${sqlTab === 'THEME'
+                                    ? 'bg-rose-600 text-white shadow-xs'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                    }`}
+                            >
+                                5. Chủ Đề Giao Diện (system_theme_config)
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => setSqlTab('ALL')}
                                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${sqlTab === 'ALL'
                                     ? 'bg-blue-600 text-white shadow-xs'
@@ -1454,6 +1480,12 @@ export default function SystemAdminPage() {
                 }}
                 page={selectedPageForExcel}
                 onSave={handleSavePageExcel}
+            />
+
+            {/* Modal Quản Trị Chủ Đề & Giao Diện */}
+            <ThemeConfigModal
+                isOpen={isThemeModalOpen}
+                onClose={() => setIsThemeModalOpen(false)}
             />
         </div>
     );

@@ -56,17 +56,22 @@
     3. *Mô hình Dữ liệu & Lưu trữ Supabase (Bảng DDL, RLS, trạng thái Cloud)*.
     4. *Kế hoạch đồng bộ 4 điểm chốt chặn và phân quyền*.
   - **Sau khi Boss xem xét và xác nhận thông qua kế hoạch, Agent mới được phép tiến hành code.**
-- **MẶC ĐỊNH PHÂN QUYỀN TRANG MỚI: CHỈ DUY NHẤT ADMIN (DEFAULT ADMIN-ONLY ACCESS)**:
-  - Các trang mới phát triển đều ở trong giai đoạn thử nghiệm (beta/testing), vì vậy cấu hình phân quyền ban đầu **MẶC ĐỊNH CHỈ MỞ DUY NHẤT CHO VAI TRÒ ADMIN**:
-    `allowed_roles: ['ADMIN']` trong `src/core/lib/permissions.ts` (`APP_SYSTEM_PAGES_REGISTRY` và `DEFAULT_PAGE_PERMISSIONS`).
-  - Khi tính năng đã vận hành ổn định và có chỉ đạo từ Boss, mới tiến hành cấp quyền mở rộng cho các vai trò khác (`QUAN_LY`, `TRUONG_CA`, `NHAN_VIEN`).
+- **MẶC ĐỊNH PHÂN QUYỀN TRANG / TÍNH NĂNG MỚI (PILOT / TESTING ACCESS - ADMIN & TRƯỞNG CA CỤM 290 TCD)**:
+  - Các trang/tính năng mới phát triển trong giai đoạn thử nghiệm (beta/pilot): bên cạnh vai trò **ADMIN**, **ĐỒNG THỜI MỞ THÊM CHO USER TRƯỞNG CA (`TRUONG_CA`) CỦA CỤM 290 TRƯƠNG CÔNG ĐỊNH** (bao gồm TGD mã `111` và Topzone mã `10335`):
+    ```ts
+    allowed_roles: ['ADMIN', 'TRUONG_CA'],
+    allowed_stores: CLUSTER_290_TCD_STORES
+    ```
+  - Cấu hình này sử dụng hằng số `CLUSTER_290_TCD_STORES` trong `src/core/config/constants.ts`.
+  - Nhờ cơ chế kiểm soát của `PermissionContext`, tài khoản `ADMIN` luôn có toàn quyền truy cập từ bất kỳ ST nào; tài khoản `TRUONG_CA` chỉ được cấp quyền khi thuộc cụm 290 Trương Công Định (các ST khác hoặc vai trò khác sẽ bị khóa/ẩn menu).
+  - Khi tính năng đã vận hành ổn định và có chỉ đạo từ Boss, mới tiến hành mở rộng toàn hệ thống cho các vai trò khác (`QUAN_LY`, `NHAN_VIEN`) và tất cả các ST.
 - **BẮT BUỘC ĐỒNG BỘ 4 ĐIỂM CHỐT CHẶN (MANDATORY 4-POINT REGISTRATION)**:
   Mỗi khi tạo bất kỳ trang, phân hệ, hoặc tuyến đường (route) mới nào trên hệ thống SalesHub, nhà phát triển và Agent **BẮT BUỘC PHẢI KHAI BÁO ĐỒNG BỘ TẠI 4 VỊ TRÍ**, tuyệt đối không được bỏ sót:
   1. **Router thực thi chính (`src/App.tsx`)**:
      - Khai báo import trang dạng `lazy()` và đăng ký thẻ `<Route path="/duong-dan" element={<ProtectedRoute path="/duong-dan"><TrangMoi /></ProtectedRoute>} />`.
      - *Lưu ý*: `App.tsx` là Router chính điều hướng của ứng dụng và thực thi `ProtectedRoute`, bắt buộc phải có route tại đây.
   2. **Quản trị phân quyền (`src/core/lib/permissions.ts`)**:
-     - Khai báo trang vào `APP_SYSTEM_PAGES_REGISTRY` và `DEFAULT_PAGE_PERMISSIONS` với đầy đủ: `page_key`, `page_name`, `path`, `group_title`, `description`, `is_enabled: true`, `allowed_roles: ['ADMIN']` (mặc định Admin) và `order_index`.
+     - Khai báo trang vào `APP_SYSTEM_PAGES_REGISTRY` và `DEFAULT_PAGE_PERMISSIONS` với đầy đủ: `page_key`, `page_name`, `path`, `group_title`, `description`, `is_enabled: true`, `allowed_roles: ['ADMIN', 'TRUONG_CA']`, `allowed_stores: CLUSTER_290_TCD_STORES` (mặc định Admin & Trưởng ca cụm 290 TCD) và `order_index`.
      - Tránh tuyệt đối việc trang bị chặn bởi `ProtectedRoute` do không tìm thấy định nghĩa phân quyền hoặc chưa có vai trò được phép.
   3. **Menu điều hướng Sidebar (`src/shared/components/layout/SidebarNav.tsx`)**:
      - Thêm mục điều hướng (name, path, icon, badge) vào đúng nhóm chức năng tương ứng trong `NAVIGATION_GROUPS`.
@@ -124,15 +129,23 @@
     2. Tài khoản người dùng có vai trò (`role`) nằm trong danh sách được cấp phép xuất dữ liệu (`allowed_excel_roles`, hoặc mặc định vai trò Quản trị viên `ADMIN` khi trang được mở khóa).
   - Sử dụng hook chuẩn `useExcelExportPermission(pagePath)` để kiểm soát hiển thị nút Excel trên từng giao diện báo cáo/danh mục.
 
-## 10. QUY CHUẨN BỐ CỤC BỘ LỌC BÁO CÁO & ĐẦU TRANG 4 TẦNG (STANDARDIZED 4-TIER REPORT HEADER & FILTER CONVENTION)
-- **CẤU TRÚC ĐẦU TRANG 4 TẦNG ĐỒNG BỘ TOÀN BỘ BÁO CÁO**:
-  - Mọi trang báo cáo kinh doanh (Báo Cáo Ngày Realtime, Báo Cáo Tháng Lũy Kế, Báo Cáo Doanh Thu Nhân Viên, Báo Cáo Cụm ST, v.v.) bắt buộc tuân thủ thứ tự 4 tầng từ trên xuống dưới (chi tiết tại `.agents/rules/report_header_layout_rules.md`):
-    1. **Tầng 1 - Trạng thái Cloud**: `CloudDataSyncStatusBanner` (`compact={true}`, bỏ qua khi xuất ảnh).
-    2. **Tầng 2 - Chi tiết phiên & Độ mới dữ liệu**: `RealtimeSessionBanner` (Realtime) hoặc `ReportDataFreshnessBar` (Lũy kế/Nhân viên).
-    3. **Tầng 3 - Tiêu đề báo cáo & Phân nhóm**: Tiêu đề H1, Sub-tabs segmented switcher (nếu có), Nút thao tác nhanh toàn cục.
-    4. **Tầng 4 - Thanh bộ lọc chuẩn Smartphone (2 dòng)**:
+## 10. QUY CHUẨN BỐ CỤC BỘ LỌC BÁO CÁO & ĐẦU TRANG TINH GỌN 3 TẦNG (STANDARDIZED 3-TIER REPORT HEADER & FILTER CONVENTION)
+- **CẤU TRÚC ĐẦU TRANG 3 TẦNG TINH GỌN ĐỒNG BỘ TOÀN BỘ BÁO CÁO**:
+  - Mọi trang báo cáo kinh doanh (Báo Cáo Ngày Realtime, Báo Cáo Tháng Lũy Kế, Báo Cáo Doanh Thu Nhân Viên, Báo Cáo Cụm ST, Xếp Hạng Nhân Viên, Thi Đua, v.v.) bắt buộc tuân thủ thứ tự 3 tầng tinh gọn từ trên xuống dưới (chi tiết tại `.agents/rules/report_header_layout_rules.md`):
+    1. **Tầng 1 - Dải trạng thái dữ liệu & Đồng bộ phiên tinh gọn (`UnifiedReportStatusBar`)**:
+       - Hợp nhất trạng thái Cloud Sync và Chi tiết độ mới phiên vào 1 dải thanh siêu mỏng duy nhất (`py-1.5 px-3 rounded-xl`).
+       - Màu sắc trung tính thanh lịch `bg-slate-100/80 border-slate-200/90 text-slate-700`, không dùng nền màu chói mắt.
+       - Trạng thái phiên biểu thị bằng **Status Dot** (🟢 Mới nhất, 🟡 Chậm phiên, 🔴 Chưa có phiên) + Ngày chốt + Giờ và Người cập nhật.
+       - Tích hợp trạng thái Cloud Sync (Cloud/Local), nút Đồng bộ, nút SQL modal cho Admin (dạng icon nhỏ) và nút Cập nhật số liệu LK/NV dạng pill.
+       - Luôn gắn thuộc tính `data-html2canvas-ignore="true"` và `data-export-ignore="true"` bỏ qua khi xuất ảnh.
+    2. **Tầng 2 - Tiêu đề báo cáo & Phân nhóm chế độ (`PageHeaderCard` / Sub-Tabs)**:
+       - Tiêu đề H1 đanh thép, font UTM-Avo / Roboto font-black, kèm badge kỳ báo cáo tinh gọn.
+       - Sub-tabs segmented switcher (nếu có các tab chế độ xem con) phẳng, gọn, tối ưu vùng bấm trên mobile.
+       - Tuyệt đối loại bỏ các đoạn văn bản mô tả dài dòng làm tăng chiều cao vô ích.
+    3. **Tầng 3 - Thanh bộ lọc chuẩn Smartphone (2 dòng)**:
        - **Dòng 1**: Bộ lọc xem theo **ST / Cụm** (Store / Cluster) **BẮT BUỘC ĐẶT Ở VỊ TRÍ LỰA CHỌN ĐẦU TIÊN VÀ NẰM RIÊNG LẺ TRÊN 1 DÒNG ĐỘC LẬP**, có thể kết hợp cùng các nút thao tác trực tiếp theo ST (Nạp số liệu, Sửa số liệu, Điểm danh ca, Cấu hình Target).
        - **Dòng 2**: Các tiêu chí bộ lọc khác (Kỳ tháng, Ngày chốt, Lịch tuần Thứ Hai, Chế độ xem, Phạm vi xuất) kết hợp cụm nút hành động xuất báo cáo (`ReportActionButtons`).
+  - **Mục đích**: Giảm hơn 50% chiều cao đầu trang trên smartphone, triệt tiêu xung đột màu sắc, giúp Quản lý và Nhân viên mở trang là thấy ngay số liệu trọng tâm mà không cần cuộn trang.
   - **Mục đích**: Người dùng (Quản lý khu vực, Quản lý ST, Nhân viên) luôn chủ động xác định đúng phạm vi đơn vị (ST/cụm) mình đang phụ trách trước tiên, trực quan, không bị lẫn với các tiêu chí thời gian hay tùy chọn phức tạp.
 
 ## 11. QUY CHUẨN HIỂN THỊ CỘT NHÂN VIÊN TRONG BẢNG DỮ LIỆU (EMPLOYEE COLUMN STANDARD)
@@ -169,6 +182,9 @@
 - **NGOẠI LỆ ĐẶC BIỆT DÀNH CHO BẢNG BÁO CÁO & XUẤT ẢNH: FONT UTM-AVO (UTM-AVO EXCEPTION FOR REPORTS)**:
   - Các module, bảng dữ liệu kết quả kinh doanh và vùng xuất ảnh đã được cấu hình font **UTM-Avo** (`.report-table`, `[data-report-table="true"]`, `.font-avo`) **TUYỆT ĐỐI GIỮ NGUYÊN FONT UTM-AVO**.
   - Font UTM-Avo mang tính nhận diện thương hiệu đặc thù cho các báo cáo xuất gửi Messaging App, đảm bảo số liệu kinh doanh hiển thị rõ nét, cân đối và tương thích tuyệt đối khi render canvas/hình ảnh.
+- **NGOẠI LỆ ĐẶC BIỆT DÀNH CHO BIÊN BẢN IN ẤN: FONT TIMES NEW ROMAN (TIMES NEW ROMAN FOR PRINT RECORDS)**:
+  - Toàn bộ nội dung của các biên bản in ấn hành chính / pháp lý ST (Biên bản sự cố nhận hàng, Biên bản hủy hàng,...) **ĐỒNG NHẤT 100% SỬ DỤNG FONT TIMES NEW ROMAN** (`font-family: 'Times New Roman', Times, serif !important`).
+  - Áp dụng xuyên suốt từ tiêu đề, nội dung điều khoản, bảng kê hàng hóa, ô nhập liệu đến khung chữ ký các bên để đảm bảo tính chuẩn mực văn bản pháp lý.
 
 ## 14. QUY CHUẨN DANH XƯNG & TỪ NGỮ HỆ THỐNG (SYSTEM TERMINOLOGY & NAMING CONVENTIONS)
 - **THAY THẾ TOÀN BỘ TỪ "SIÊU THỊ" BẰNG "ST" (STORE ABBREVIATION STANDARD)**:

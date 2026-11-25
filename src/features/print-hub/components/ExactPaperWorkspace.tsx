@@ -265,6 +265,8 @@ export const ExactPaperWorkspace = React.forwardRef<
               <div
                 id="sal-print-paper"
                 ref={paperRef}
+                className={variantRel.includes('bb-') || variantRel.includes('bien-ban') ? 'font-times' : undefined}
+                data-is-record={variantRel.includes('bb-') || variantRel.includes('bien-ban') ? 'true' : undefined}
                 style={{
                   transform: `scale(${effectiveScale})`,
                   transformOrigin: 'top left',

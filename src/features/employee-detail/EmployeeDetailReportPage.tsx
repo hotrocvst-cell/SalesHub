@@ -45,7 +45,7 @@ import {
 } from '../../core/lib/formatters';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import {
     UserCheck,
     Store,
@@ -344,6 +344,21 @@ export default function EmployeeDetailReportPage() {
 
     useEffect(() => {
         loadAllData();
+    }, [selectedMonth, selectedYear]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            loadAllData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
     }, [selectedMonth, selectedYear]);
 
     // 4. DANH SÁCH NHÂN VIÊN THEO PHẠM VI ST ĐƯỢC CHỌN (LỌC BỎ NGHỈ VIỆC & KHÔNG CÓ TARGET)
@@ -1416,13 +1431,31 @@ export default function EmployeeDetailReportPage() {
                 </div>
             )}
 
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={employeeLatestSessionRecord?.session?.report_date}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={employeeLatestSessionRecord?.session?.session_title}
+                lastUpdatedAt={employeeLatestSessionRecord?.session?.created_at}
+                lastUpdatedBy={employeeLatestSessionRecord?.session?.created_by}
+                storeName={selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={canConfigure || isAdmin}
+                storageType="cloud"
+                syncStatus={loading ? 'syncing' : availableSessions.length > 0 ? 'synced' : 'unsynced'}
+                tableReady={true}
+                tableName="employee_data_sessions"
+                onSyncNow={loadAllData}
+            />
+
             {/* 1. THANH ĐIỀU HƯỚNG & HÀNH ĐỘNG HỆ THỐNG */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/90 shadow-2xs min-w-0">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                     <button
                         type="button"
                         onClick={() => navigate('/bao-cao-hieu-qua-nhan-vien')}
-                        className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        className="p-1.5 sm:p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
                         title="Quay lại Báo Cáo Hiệu Quả Nhân Viên"
                         aria-label="Quay lại Bảng Hiệu Quả"
                     >
@@ -1430,16 +1463,13 @@ export default function EmployeeDetailReportPage() {
                         <span className="hidden sm:inline">Quay Lại Bảng Hiệu Quả</span>
                     </button>
 
-                    <div className="h-6 w-px bg-slate-200 hidden sm:block shrink-0" />
+                    <div className="h-5 w-px bg-slate-200 hidden sm:block shrink-0" />
 
                     <div className="min-w-0">
-                        <h1 className="text-sm sm:text-lg font-black text-slate-900 flex items-center gap-2 truncate">
-                            <UserCheck className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+                        <h1 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-1.5 truncate">
+                            <UserCheck className="w-4.5 h-4.5 text-emerald-600 shrink-0" aria-hidden="true" />
                             <span className="truncate">Báo Cáo Chi Tiết Nhân Viên</span>
                         </h1>
-                        <p className="text-xs text-slate-600 hidden sm:block">
-                            Lũy kế doanh thu, tiến độ thi đua &amp; phân tích hiệu quả từng nhân sự
-                        </p>
                     </div>
                 </div>
 
@@ -1785,19 +1815,6 @@ export default function EmployeeDetailReportPage() {
                         data-report-container="true"
                         className="w-full max-w-[660px] bg-white rounded-3xl p-3 sm:p-5 pb-8 border border-slate-200/90 shadow-sm space-y-4 font-avo"
                     >
-                        {/* THANH TRẠNG THÁI CẬP NHẬT PHIÊN DỮ LIỆU */}
-                        <ReportDataFreshnessBar
-                            latestDataDate={employeeLatestSessionRecord?.session?.report_date}
-                            expectedDate={getYesterdayDateString()}
-                            sessionTitle={employeeLatestSessionRecord?.session?.session_title}
-                            lastUpdatedAt={employeeLatestSessionRecord?.session?.created_at}
-                            lastUpdatedBy={employeeLatestSessionRecord?.session?.created_by}
-                            storeName={selectedStore}
-                            actionUrl="/cap-nhat-nhan-vien-ocr"
-                            actionLabel="Cập nhật số liệu NV"
-                            canUpdate={canConfigure || isAdmin}
-                        />
-
                         {/* 3.1. HERO HEADER BANNER */}
                         <div className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-800 text-white rounded-2xl p-4 sm:p-6 shadow-md border border-emerald-600/50 text-center relative overflow-hidden">
                             <div className="absolute -top-12 -right-12 w-48 h-48 bg-white/5 rounded-full blur-2xl pointer-events-none" />
@@ -2396,7 +2413,7 @@ export default function EmployeeDetailReportPage() {
 
                         <div>
                             <h3 id="batch-export-modal-title" className="text-lg font-black text-slate-900">
-                                Đang Xuất Ảnh Báo Cáo 8K
+                                Đang Xuất Ảnh Báo Cáo
                             </h3>
                             <p className="text-xs text-slate-600 mt-1 flex items-center justify-center gap-1.5 flex-wrap">
                                 <span>ST: <strong className="text-slate-800">{selectedStore === 'all' ? 'Tất cả ST' : getShortStoreName(selectedStore)}</strong></span>
@@ -2429,7 +2446,7 @@ export default function EmployeeDetailReportPage() {
                         </div>
 
                         <p className="text-[11px] text-slate-600 italic">
-                            Các file ảnh PNG độ nét cao (8K) sẽ tự động tải về máy. Vui lòng giữ tab này hoạt động.
+                            Các file ảnh sẽ tự động tải về máy. Vui lòng giữ tab này hoạt động.
                         </p>
 
                         <button

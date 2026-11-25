@@ -556,7 +556,7 @@ export async function extractStoreMobileEmulationCardsBatch(
     let detectedTime = '';
 
     const total = files.length;
-    onProgress?.(`Đang bóc tách đồng thời ${total} ảnh thẻ thi đua qua Canvas & AI...`, 20);
+    onProgress?.(`Đang bóc tách đồng thời ${total} ảnh thẻ thi đua...`, 20);
 
     const results = await Promise.all(
         files.map(async (file, i) => {
@@ -917,7 +917,7 @@ export async function extractAndMergeAllImages(
     } else if (files.emulationFiles && files.emulationFiles.length > 0) {
         // Chế độ mặc định: Nạp cả cụm (nhiều ST đồng thời trong bảng Dark Mode)
         const totalEmu = files.emulationFiles.length;
-        onProgress?.(`Đang bóc tách đồng thời ${totalEmu} bảng thi đua cụm qua Canvas & AI...`, 60);
+        onProgress?.(`Đang bóc tách đồng thời ${totalEmu} bảng thi đua cụm...`, 60);
 
         const emuResults = await Promise.all(
             files.emulationFiles.map(async (emuFile, i) => {

@@ -21,7 +21,7 @@ import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
 import CampaignSummaryTable from './components/CampaignSummaryTable';
 import CampaignRemarksModal from './components/CampaignRemarksModal';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import ReportActionButtons, { type AssessmentTemplate } from '../../shared/components/report/ReportActionButtons';
 import {
     Sparkles,
@@ -179,6 +179,21 @@ export default function CampaignSummaryPage() {
 
     useEffect(() => {
         loadSystemData();
+    }, [selectedMonth, selectedYear]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            loadSystemData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
     }, [selectedMonth, selectedYear]);
 
     // Tự động tải lại danh sách cấn trừ và điểm cộng khi đổi ST
@@ -739,7 +754,7 @@ export default function CampaignSummaryPage() {
     }, [campaignData, campaignDict, selectedStore]);
 
     return (
-        <div className="max-w-[1720px] mx-auto space-y-4 pb-12 font-sans">
+        <div className="max-w-[1720px] mx-auto space-y-3 pb-12 font-sans">
             {/* Toast Thông Báo */}
             {toast && (
                 <div role="status" aria-live="polite" className="fixed top-5 right-5 z-50 max-w-sm p-4 bg-slate-900 text-white rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs border border-slate-700">
@@ -751,6 +766,19 @@ export default function CampaignSummaryPage() {
                     <span className="font-semibold">{toast.message}</span>
                 </div>
             )}
+
+            {/* TẦNG 1: THANH TRẠNG THÁI THỐNG NHẤT TINH GỌN (QUY CHUẨN 10) */}
+            <UnifiedReportStatusBar
+                latestDataDate={campaignData?.report_date || activeSession?.report_date || availableSessions[0]?.report_date || campaignData?.date_display}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={activeSession?.session_title || availableSessions[0]?.session_title}
+                lastUpdatedAt={activeSession?.created_at || availableSessions[0]?.created_at}
+                lastUpdatedBy={activeSession?.created_by || availableSessions[0]?.created_by}
+                storeName={selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={canManage}
+            />
 
             {/* Thanh công cụ lọc: Tháng/Năm, ST, Chọn Phiên, Tìm kiếm, Xuất Excel */}
             <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm space-y-3 text-xs">
@@ -1007,19 +1035,6 @@ export default function CampaignSummaryPage() {
             ) : (
                 /* TRƯỜNG HỢP 2: CÓ DỮ LIỆU TỪ PHIÊN HỆ THỐNG -> HIỂN THỊ BẢNG CHUẨN XÁC THEO ẢNH */
                 <div ref={reportRef} data-report-table="true" className="space-y-3 bg-white p-2.5 sm:p-4 rounded-3xl border border-slate-200 shadow-sm font-avo">
-                    {/* THANH TRẠNG THÁI CẬP NHẬT PHIÊN DỮ LIỆU */}
-                    <ReportDataFreshnessBar
-                        latestDataDate={campaignData?.report_date || activeSession?.report_date || availableSessions[0]?.report_date || campaignData?.date_display}
-                        expectedDate={getYesterdayDateString()}
-                        sessionTitle={activeSession?.session_title || availableSessions[0]?.session_title}
-                        lastUpdatedAt={activeSession?.created_at || availableSessions[0]?.created_at}
-                        lastUpdatedBy={activeSession?.created_by || availableSessions[0]?.created_by}
-                        storeName={selectedStore}
-                        actionUrl="/cap-nhat-nhan-vien-ocr"
-                        actionLabel="Cập nhật số liệu NV"
-                        canUpdate={canManage}
-                    />
-
                     {/* 1. HEADER BANNER XANH LỤC ĐẬM ĐỈNH CAO VỚI CHỮ VÀNG GOLD */}
                     <div className="rounded-2xl p-4 sm:p-6 bg-gradient-to-b from-[#005a43] to-[#004735] text-white shadow-md relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-4">
                         {/* Hiệu ứng nền */}

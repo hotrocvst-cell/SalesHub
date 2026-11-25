@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Target, CheckCircle2, AlertTriangle } from 'lucide-react';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
+import { getYesterdayDateString, formatDate } from '../../core/lib/formatters';
 import { CAMPAIGN_WATCHLIST_DDL_SQL } from './services/campaignWatchlistService';
 import { useFocusCampaignData } from './hooks/useFocusCampaignData';
 import FocusCampaignFilterBar from './components/FocusCampaignFilterBar';
@@ -72,6 +73,25 @@ export default function FocusCampaignPage() {
         );
     };
 
+    const activeSession = React.useMemo(() => {
+        return availableSessions.find(s => s.id === selectedSessionId) || availableSessions[0] || null;
+    }, [availableSessions, selectedSessionId]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            reloadData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
+    }, [reloadData]);
+
     const handleExportImage = async () => {
         if (!reportRef.current) return;
         setIsExporting(true);
@@ -115,14 +135,22 @@ export default function FocusCampaignPage() {
 
     return (
         <div className="space-y-4 pb-12 font-sans max-w-7xl mx-auto px-2 sm:px-4 pt-3">
-            {/* 1. BANNER TRẠNG THÁI CLOUD SUPABASE (QUY CHUẨN 8 & 12) */}
-            <CloudDataSyncStatusBanner
+            {/* 1. DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={activeSession?.report_date || availableSessions[0]?.report_date || getYesterdayDateString()}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={activeSession?.session_title || availableSessions[0]?.session_title}
+                lastUpdatedAt={activeSession?.created_at || availableSessions[0]?.created_at}
+                lastUpdatedBy={activeSession?.created_by || availableSessions[0]?.created_by}
+                storeName={storeDisplay}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={canSelectAllStores}
                 storageType={isCloudReady ? 'cloud' : 'local'}
                 syncStatus="synced"
                 tableReady={isCloudReady}
                 tableName="campaign_watchlists"
                 sqlDdl={CAMPAIGN_WATCHLIST_DDL_SQL}
-                lastSyncTime={lastSyncTime}
                 onSyncNow={reloadData}
             />
 

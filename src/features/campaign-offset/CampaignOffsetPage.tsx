@@ -17,6 +17,7 @@ import {
     saveCampaignOffsets,
     deleteCampaignOffset,
     calculateSmartAutoOffsets,
+    CAMPAIGN_OFFSETS_SQL,
     type CampaignOffsetItem,
     type SmartOffsetSuggestion
 } from './services/campaignOffsetService';
@@ -25,7 +26,7 @@ import { isGuestDemoStore } from '../../core/lib/guestDemoStoreService';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
 import { useExcelExportPermission } from '../../shared/hooks/useExcelExportPermission';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import CampaignOffsetTable from './components/CampaignOffsetTable';
 import SmartAutoOffsetModal from './components/SmartAutoOffsetModal';
 import ManualAddOffsetModal from './components/ManualAddOffsetModal';
@@ -370,19 +371,21 @@ export default function CampaignOffsetPage() {
                 </div>
             )}
 
-            {/* Banner trạng thái đồng bộ dữ liệu Cloud (Quy chuẩn 8) */}
-            <div data-html2canvas-ignore="true" data-export-ignore="true">
-                <ReportDataFreshnessBar
-                    latestDataDate={latestSession?.report_date}
-                    expectedDate={getYesterdayDateString()}
-                    sessionTitle={latestSession?.session_title}
-                    lastUpdatedAt={latestSession?.created_at}
-                    lastUpdatedBy={latestSession?.created_by}
-                    storeName={selectedStore}
-                    actionUrl="/cap-nhat-nhan-vien-ocr"
-                    actionLabel="Cập nhật số liệu"
-                />
-            </div>
+            {/* TẦNG 1: THANH TRẠNG THÁI THỐNG NHẤT TINH GỌN (QUY CHUẨN 10) */}
+            <UnifiedReportStatusBar
+                latestDataDate={latestSession?.report_date}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={latestSession?.session_title}
+                lastUpdatedAt={latestSession?.created_at}
+                lastUpdatedBy={latestSession?.created_by}
+                storeName={selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu"
+                storageType="cloud"
+                syncStatus="synced"
+                tableName="employee_campaign_offsets"
+                sqlDdl={CAMPAIGN_OFFSETS_SQL}
+            />
 
             {/* THANH BỘ LỌC CHUYÊN NGHIỆP */}
             <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3" data-html2canvas-ignore="true" data-export-ignore="true">

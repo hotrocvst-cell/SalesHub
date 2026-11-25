@@ -6,7 +6,7 @@ import {
     copyReportCanvasToClipboard,
     buildReportImageFileName
 } from '../../shared/utils/exportImage';
-import { formatValue, getShortStoreName, formatDate } from '../../core/lib/formatters';
+import { formatValue, getShortStoreName, formatDate, getYesterdayDateString, isStoreMatch } from '../../core/lib/formatters';
 import { GUEST_DEMO_STORE } from '../../core/lib/guestDemoStoreService';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import {
@@ -20,8 +20,7 @@ import {
     Layers,
     Target
 } from 'lucide-react';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
 
 import { useRevenueTrendData } from './hooks/useRevenueTrendData';
@@ -94,6 +93,48 @@ export default function RevenueTrendPage() {
             setSelectedStore(canViewAllStores ? 'Tổng' : storeList[0]);
         }
     }, [isGuest, isLockedToSingleStore, storeList, selectedStore, canViewAllStores]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRecordsUpdated = () => {
+            loadData();
+        };
+        const handleWindowFocus = () => {
+            loadData();
+        };
+
+        window.addEventListener('saleshub:records-updated', handleRecordsUpdated);
+        window.addEventListener('focus', handleWindowFocus);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRecordsUpdated);
+            window.removeEventListener('focus', handleWindowFocus);
+        };
+    }, [loadData]);
+
+    // Metadata phiên cập nhật mới nhất theo ngày chốt và ST đang chọn
+    const latestRecordMeta = useMemo(() => {
+        if (!rawRecords || rawRecords.length === 0) {
+            return { updatedAt: null as string | null, updatedBy: null as string | null };
+        }
+        let matched = rawRecords;
+        if (metrics.latestDate) {
+            const inDate = matched.filter(r => r.reportDate === metrics.latestDate);
+            if (inDate.length > 0) matched = inDate;
+        }
+        if (selectedStore !== 'Tổng') {
+            const inStore = matched.filter(r => getShortStoreName(r.storeName) === selectedStore || isStoreMatch(r.storeName, selectedStore));
+            if (inStore.length > 0) matched = inStore;
+        }
+        const sorted = [...matched].sort((a, b) => {
+            const timeA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+            const timeB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+            return timeB - timeA;
+        });
+        return {
+            updatedAt: sorted[0]?.updatedAt || null,
+            updatedBy: sorted[0]?.updatedBy || null
+        };
+    }, [rawRecords, metrics.latestDate, selectedStore]);
 
     // CHỤP BÁO CÁO CHUẨN 8K VỚI AUTO-SAFETY CLAMP (KHUNG XUẤT 960px KHÔNG CẮT CỘT MOBILE)
     const handleCapture = async () => {
@@ -293,25 +334,26 @@ export default function RevenueTrendPage() {
 
     return (
         <div className="p-3.5 sm:p-5 md:p-6 space-y-3.5 max-w-full mx-auto w-full">
-            {/* TẦNG 1: BANNER TRẠNG THÁI CLOUD */}
-            <CloudDataSyncStatusBanner
-                compact={true}
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={metrics.latestDate}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={
+                    metrics.latestDate
+                        ? `Nhịp lũy kế T${selectedMonth}/${selectedYear} • Mốc ngày ${formatDate(metrics.latestDate)} (${timelineData.length} ngày)`
+                        : `Chưa có phiên dữ liệu tháng ${selectedMonth}/${selectedYear}`
+                }
+                lastUpdatedAt={latestRecordMeta.updatedAt}
+                lastUpdatedBy={latestRecordMeta.updatedBy}
+                storeName={selectedStore === 'Tổng' ? 'Toàn Cụm ST' : selectedStore}
+                actionUrl="/cap-nhat-ocr"
+                actionLabel="Cập nhật số liệu LK"
+                canUpdate={!isGuest && (isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || ''))}
                 storageType="cloud"
                 syncStatus={loading ? 'syncing' : rawRecords.length > 0 ? 'synced' : 'unsynced'}
                 tableReady={true}
                 tableName="daily_business_records"
-            />
-
-            {/* TẦNG 2: THANH ĐỘ MỚI DỮ LIỆU & PHIÊN CHỐT SỐ */}
-            <ReportDataFreshnessBar
-                latestDataDate={metrics.latestDate}
-                sessionTitle={
-                    metrics.latestDate
-                        ? `Nhịp lũy kế T${selectedMonth}/${selectedYear} • Mốc ngày ${formatDate(metrics.latestDate)} (${timelineData.length} ngày ghi nhận)`
-                        : `Chưa có phiên dữ liệu tháng ${selectedMonth}/${selectedYear}`
-                }
-                storeName={selectedStore === 'Tổng' ? 'Toàn Cụm ST' : selectedStore}
-                compact={true}
+                onSyncNow={loadData}
             />
 
             {/* TẦNG 3: CARD TIÊU ĐỀ H1 & CHUYỂN ĐỔI CHẾ ĐỘ XEM */}

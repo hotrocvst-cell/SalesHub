@@ -19,6 +19,7 @@ import {
     History,
     Award,
     ShieldCheck,
+    HardDrive,
     Users,
     Building2,
     BarChart3,
@@ -28,6 +29,7 @@ import {
     Tag,
     Medal,
     Sparkles,
+    FileCheck,
     Layers,
     Music,
     Gamepad2,
@@ -47,7 +49,8 @@ import {
     FileText,
     Briefcase,
     Flower2,
-    QrCode
+    QrCode,
+    Calculator
 } from 'lucide-react';
 
 export interface NavItem {
@@ -260,6 +263,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 badge: '⚡ Mới'
             },
             {
+                name: 'Trả chậm & Bảo hiểm',
+                path: '/tra-cham-bao-hiem',
+                icon: Calculator,
+                badge: '⚡ Mới'
+            },
+            {
                 name: 'Xmusic Playlist',
                 path: '/xmusic-playlist',
                 icon: Music,
@@ -319,13 +328,19 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 name: 'Công Việc ST',
                 path: '/in-an/cong-viec',
                 icon: Briefcase,
-                badge: '💼 4 mẫu'
+                badge: '💼 3 mẫu'
             },
             {
                 name: 'In Trang Trí',
                 path: '/in-an/trang-tri',
                 icon: Flower2,
                 badge: '🎨 28 mẫu'
+            },
+            {
+                name: 'Biên Bản Các Loại',
+                path: '/in-an/bien-ban',
+                icon: FileCheck,
+                badge: '📑 2 mẫu'
             }
         ]
     },
@@ -408,6 +423,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/quan-tri-he-thong',
                 icon: ShieldCheck,
                 badge: '⚙️ Cấu hình'
+            },
+            {
+                name: 'Sao lưu & Khôi phục',
+                path: '/sao-luu-he-thong',
+                icon: HardDrive,
+                badge: '💾 Backup'
             }
         ]
     }

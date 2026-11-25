@@ -148,26 +148,39 @@ Chỉ trả về JSON thuần, không bọc markdown \`\`\`json.
  */
 export function buildInstallmentRateOcrPrompt(): string {
     return `
-Bạn là chuyên gia phân tích dữ liệu kinh doanh bán lẻ từ ảnh chụp màn hình ứng dụng BI ("Báo cáo trả chậm").
+Bạn là chuyên gia phân tích dữ liệu kinh doanh bán lẻ từ ảnh chụp màn hình ứng dụng BI Mobile ("Báo cáo trả chậm" / Tab "Tỷ trọng trả góp").
 
-CẤU TRÚC ẢNH MẪU:
-- Tiêu đề: "Báo cáo trả chậm", có dòng "Cập nhật lúc: HH:mm:ss DD/MM/YYYY" ở góc trên bên phải.
-- Bảng dữ liệu gồm cột "Nhân viên" (chỉ hiển thị họ tên đầy đủ như "Trần Thị Tuyết Nga", "Nguyễn Thị Hồng Phúc", "Lâm Mỹ Huệ",..., "Nguyễn Thị Kim Anh"; không có Mã NV) và cột "Tỷ trọng trả chậm %" (ví dụ: "60.48%", "50.98%", "48.2%", "0%").
+CẤU TRÚC GIAO DIỆN TRÊN ẢNH:
+1. TIÊU ĐỀ TRÊN CÙNG: "Báo cáo trả chậm" (hoặc bị cắt ngắn thành "Báo cáo trả ch..."). Có dòng "Cập nhật lúc: HH:mm:ss DD/MM/YYYY" ở góc trên bên phải.
+2. CÁC TAB & TÙY CHỌN:
+   - Tab đang chọn: "Tỷ trọng trả góp" (có gạch xanh bên dưới).
+   - Cấp hiển thị: Nút "Nhân viên" đang được chọn (màu xanh đậm).
+   - Dòng breadcrumb vị trí bên dưới các nút: "Tất cả vùng > [Tên ST/Shop] - [Địa chỉ]" (ví dụ: "Tất cả vùng > AAR_BRV_VTA - 290 Trương Công Định", "Tất cả vùng > TGD_BRV_VTA - 290 Trương Công Định").
+3. BẢNG DỮ LIỆU CHÍNH:
+   - Cột 1: "Nhân viên" (tiêu đề nền xám, bên dưới chỉ hiển thị họ và tên nhân viên như "Lê Quang Vinh", "Vũ Trọng Khiêm", "Nguyễn Thị Ánh Tuyết", "Trần Thị Tuyết Nga"...; không có mã số NV).
+   - Cột 2: "Tỷ trọng trả chậm %" (tiêu đề có icon mũi tên sắp xếp, bên dưới là tỷ lệ phần trăm như "62.55%", "99.27%", "90.89%", "50.0%", "0%").
+   - Cột 3 (nếu có bị che khuất ở mép phải): "% trong... Home..." -> BỎ QUA CỘT NÀY.
 
-YÊU CẦU TRÍCH XUẤT BẮT BUỘC:
-1. BỎ QUA HOÀN TOÀN các chữ mờ watermark in chéo trên ảnh ("26479 - Đào Bá Linh",...), dòng "Tổng", dòng phân trang ("1-15 / Tổng 15 dòng").
-2. Trích xuất TẤT CẢ các dòng nhân viên trong bảng:
-   - employeeId: null (hoặc mã NV nếu ảnh có hiển thị)
-   - fullName: Họ và tên chính xác ở cột "Nhân viên"
-   - installmentRate: Số phần trăm ở cột "Tỷ trọng trả chậm %" (bỏ dấu %, giữ nguyên thập phân, ví dụ "60.48%" -> 60.48, "48.2%" -> 48.2, "0%" -> 0).
-3. THỜI GIAN CHỤP: Trích xuất dòng "Cập nhật lúc: HH:mm:ss DD/MM/YYYY" vào "screenshotTimestamp" nếu có.
+YÊU CẦU TRÍCH XUẤT CỰC KỲ QUAN TRỌNG:
+1. XỬ LÝ CHỮ WATERMARK MỜ (BẮT BUỘC):
+   - Trên ảnh có watermark chữ mờ in chéo nền (ví dụ: "26479 - Đào Bá Linh", "26479", "Đào Bá Linh").
+   - TUYỆT ĐỐI KHÔNG trích xuất watermark này thành nhân viên!
+   - Nếu watermark đè lên dòng chữ tên nhân viên (ví dụ chữ "26479" hoặc "Đào Bá Linh" đè chéo lên chữ "Lê Quang Vinh" hay "Vũ Trọng Khiêm"), HÃY NHÌN XUYÊN QUA LỚP WATERMARK MỜ để đọc chính xác họ và tên nhân viên ở dòng bảng thực tế.
+2. BỎ QUA HOÀN TOÀN: dòng "Tổng", dòng phân trang (ví dụ "1-1 / Tổng 1 dòng", "1-2 / Tổng 2 dòng", "1-15 / Tổng 15 dòng").
+3. Trích xuất TẤT CẢ các dòng nhân viên trong bảng:
+   - fullName: Họ và tên nhân viên đầy đủ và chính xác tại cột "Nhân viên" (ví dụ: "Lê Quang Vinh", "Vũ Trọng Khiêm", "Nguyễn Thị Ánh Tuyết").
+   - installmentRate: Số phần trăm ở cột "Tỷ trọng trả chậm %" (bỏ dấu %, giữ nguyên số thập phân, ví dụ: "62.55%" -> 62.55, "99.27%" -> 99.27, "90.89%" -> 90.89, "0%" -> 0).
+4. THỜI GIAN & ĐỊA ĐIỂM:
+   - screenshotTimestamp: Chuỗi sau chữ "Cập nhật lúc:" (ví dụ "12:04:04 24/11/2026").
+   - storeBreadcrumb: Tên ST ở dòng breadcrumb (ví dụ "AAR_BRV_VTA - 290 Trương Công Định" hoặc "TGD_BRV_VTA - 290 Trương Công Định").
 
 Trả về DUY NHẤT một khối JSON thuần:
 {
   "screenshotTimestamp": string | null,
+  "storeBreadcrumb": string | null,
   "employees": [
     {
-      "employeeId": string | null,
+      "employeeId": null,
       "fullName": string,
       "installmentRate": number
     }

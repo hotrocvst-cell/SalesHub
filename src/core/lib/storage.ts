@@ -273,6 +273,9 @@ export async function deleteBusinessRecordsByDate(reportDate: string) {
             .eq('report_date', reportDate.trim());
 
         if (error) throw error;
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('saleshub:records-updated', { detail: { reportDate } }));
+        }
         return { success: true, data };
     } catch (err: any) {
         console.error('Lỗi deleteBusinessRecordsByDate:', err);
@@ -349,6 +352,15 @@ export async function syncBatchDailyRecordsToSupabase(
             .select();
 
         if (saveResult.error) throw saveResult.error;
+
+        // Phát sự kiện toàn cục để các trang báo cáo đang mở tự động cập nhật phiên dữ liệu mới
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('saleshub:records-updated', { detail: { count: payloads.length, reportDate: targetReportDate } }));
+            try {
+                localStorage.setItem('saleshub_last_records_sync', String(Date.now()));
+            } catch {}
+        }
+
         return { success: true, data: saveResult.data, count: payloads.length };
     } catch (err: any) {
         console.error('Lỗi syncBatchDailyRecordsToSupabase:', err);
@@ -384,6 +396,9 @@ export async function upsertBusinessRecord(record: BusinessDayRecord) {
             .upsert(payload, { onConflict: 'store_name,report_date' });
 
         if (error) throw error;
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('saleshub:records-updated', { detail: { reportDate: record.reportDate } }));
+        }
         return { success: true, data };
     } catch (err: any) {
         console.error('Lỗi upsertBusinessRecord:', err);
@@ -400,6 +415,9 @@ export async function deleteBusinessRecordById(id: string) {
             .eq('id', id);
 
         if (error) throw error;
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('saleshub:records-updated', { detail: { id } }));
+        }
         return { success: true, data };
     } catch (err: any) {
         console.error('Lỗi deleteBusinessRecordById:', err);
@@ -417,6 +435,9 @@ export async function deleteBusinessRecord(storeName: string, reportDate: string
             .eq('report_date', reportDate.trim());
 
         if (error) throw error;
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('saleshub:records-updated', { detail: { storeName, reportDate } }));
+        }
         return { success: true, data };
     } catch (err: any) {
         console.error('Lỗi deleteBusinessRecord:', err);

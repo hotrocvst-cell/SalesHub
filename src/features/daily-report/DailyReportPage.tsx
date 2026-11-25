@@ -29,10 +29,12 @@ import {
     Info,
     Edit3,
     Camera,
-    Copy
+    Copy,
+    RefreshCw,
+    Settings
 } from 'lucide-react';
 import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import type { AssessmentTemplate } from '../../shared/components/report/ReportAssessmentModal';
 
 import {
@@ -44,10 +46,10 @@ import {
 import {
     fetchRealtimeStoreSessions,
     convertSessionsToDailyReportState,
+    REALTIME_STORE_SESSIONS_SQL,
     type RealtimeStoreSessionRecord,
     type RealtimeSessionSummary
 } from './services/realtimeSessionService';
-import RealtimeSessionBanner from './components/RealtimeSessionBanner';
 import RealtimeDataUpdateModal from './components/RealtimeDataUpdateModal';
 import RealtimeSessionManagerModal from './components/RealtimeSessionManagerModal';
 
@@ -429,45 +431,73 @@ export default function DailyReportPage() {
                 </div>
             )}
 
-            {/* BANNER BÁO CÁO TRẠNG THÁI LƯU TRỮ DỮ LIỆU & ĐỒNG BỘ CLOUD (QUY CHUẨN 8) */}
-            <div data-html2canvas-ignore="true" data-export-ignore="true">
-                <CloudDataSyncStatusBanner
-                    storageType="cloud"
-                    syncStatus={isLoadingSessions ? 'syncing' : (sessionSummary?.isCloud ? 'synced' : 'unsynced')}
-                    tableReady={!isTableMissing}
-                    tableName="realtime_store_sessions"
-                    customMessage={sessionSummary
-                        ? `Phiên Realtime: ${sessionSummary.screenshotTimeStr || (sessionSummary.sessionTime ? new Date(sessionSummary.sessionTime).toLocaleTimeString('vi-VN') : '')} (${sessionSummary.storeCount} ST)`
-                        : 'Bảng realtime_store_sessions (Mỗi ST lưu 1 phiên duy nhất)'
-                    }
-                    compact={true}
-                />
-            </div>
-
-            {/* BANNER THỜI GIAN PHIÊN DỮ LIỆU REALTIME TỪ CLOUD (QUY CHUẨN REALTIME SESSION) */}
-            <RealtimeSessionBanner
-                sessionSummary={sessionSummary}
-                selectedStore={selectedStore}
-                isLoading={isLoadingSessions}
-                isTableMissing={isTableMissing}
-                isAdmin={isAdmin}
-                onRefresh={() => loadRealtimeSessions()}
-                onOpenUpdateModal={() => setIsUpdateModalOpen(true)}
-                onOpenManagerModal={() => setIsManagerModalOpen(true)}
+            {/* TẦNG 1: THANH TRẠNG THÁI THỐNG NHẤT TINH GỌN (QUY CHUẨN 10) */}
+            <UnifiedReportStatusBar
+                latestDataDate={sessionSummary?.sessionTime ? sessionSummary.sessionTime.slice(0, 10) : undefined}
+                expectedDate={new Date().toISOString().slice(0, 10)}
+                sessionTitle={sessionSummary?.screenshotTimeStr || (sessionSummary?.sessionTime ? `Phiên ${new Date(sessionSummary.sessionTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : undefined)}
+                lastUpdatedAt={sessionSummary?.sessionTime}
+                storeName={selectedStore}
+                storageType={sessionSummary?.isCloud ? 'cloud' : 'local'}
+                syncStatus={isLoadingSessions ? 'syncing' : (sessionSummary?.isCloud ? 'synced' : 'unsynced')}
+                tableReady={!isTableMissing}
+                tableName="realtime_store_sessions"
+                sqlDdl={REALTIME_STORE_SESSIONS_SQL}
+                actionLabel="Nạp số liệu"
+                onActionClick={() => {
+                    setUpdateModalInitialTab('ocr');
+                    setIsUpdateModalOpen(true);
+                }}
+                canUpdate={true}
+                alwaysShowAction={true}
+                customStatusLabel={
+                    <span>
+                        Phiên Realtime: <strong className="font-mono text-blue-900 font-black">{sessionSummary?.screenshotTimeStr || (sessionSummary?.sessionTime ? new Date(sessionSummary.sessionTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Chưa có phiên')}</strong>
+                        {sessionSummary?.sessionTime && (
+                            <span className="text-slate-500 font-normal"> ({formatDate(sessionSummary.sessionTime)})</span>
+                        )}
+                        {sessionSummary && (
+                            <span className="text-slate-600 font-normal"> • <strong className="text-slate-800 font-bold">{sessionSummary.storeCount} ST</strong></span>
+                        )}
+                    </span>
+                }
+                extraActions={
+                    <div className="flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={() => loadRealtimeSessions()}
+                            disabled={isLoadingSessions}
+                            className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition cursor-pointer"
+                            title="Tải lại phiên Realtime từ Cloud"
+                        >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingSessions ? 'animate-spin text-blue-600' : ''}`} />
+                        </button>
+                        {isAdmin && (
+                            <button
+                                type="button"
+                                onClick={() => setIsManagerModalOpen(true)}
+                                className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition cursor-pointer"
+                                title="Quản lý các phiên Realtime (Admin-only)"
+                            >
+                                <Settings className="w-3.5 h-3.5 text-slate-600" />
+                            </button>
+                        )}
+                    </div>
+                }
             />
 
             {/* HEADER CÔNG CỤ & TAB SEGMENTED SWITCHER */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-3 sm:p-4 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-xl text-white flex items-center justify-center font-bold shadow-sm shrink-0 ${activeTab === 'remaining'
+                    <div className={`w-9 h-9 rounded-xl text-white flex items-center justify-center font-bold shadow-sm shrink-0 ${activeTab === 'remaining'
                         ? 'bg-amber-700'
                         : 'bg-blue-600'
                         }`}>
-                        {activeTab === 'remaining' ? <Target className="w-5 h-5 text-white" aria-hidden="true" /> : <Zap className="w-5 h-5 text-white" aria-hidden="true" />}
+                        {activeTab === 'remaining' ? <Target className="w-4 h-4 text-white" aria-hidden="true" /> : <Zap className="w-4 h-4 text-white" aria-hidden="true" />}
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                            <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
                                 {activeTab === 'remaining'
                                     ? 'Báo Cáo Realtime - Mục Tiêu Còn Lại'
                                     : 'Báo Cáo Doanh Thu & Thi Đua Realtime'
@@ -480,12 +510,6 @@ export default function DailyReportPage() {
                                 {activeTab === 'remaining' ? 'Nâng Cao' : 'Tiêu Chuẩn'}
                             </span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                            {activeTab === 'remaining'
-                                ? 'Tính toán Target ngày linh hoạt theo target còn lại.'
-                                : 'Đánh giá Doanh thu, Thi đua trong ngày theo target chuẩn.'
-                            }
-                        </p>
                     </div>
                 </div>
 

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   Briefcase,
+  FileCheck,
   FileText,
   Flower2,
   LayoutGrid,
@@ -20,6 +21,7 @@ const CATEGORY_ICONS: Record<PrintCategoryKey, React.FC<{ className?: string }>>
   sales: FileText,
   work: Briefcase,
   decor: Flower2,
+  record: FileCheck,
 };
 
 interface PrintHubCatalogHeaderProps {

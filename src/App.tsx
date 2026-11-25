@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { ZoomProvider } from './shared/contexts/ZoomContext';
 import { AuthProvider } from './shared/contexts/AuthContext';
 import { PermissionProvider } from './shared/contexts/PermissionContext';
+import { ThemeProvider } from './shared/contexts/ThemeContext';
 import MainLayout from './shared/components/layout/MainLayout';
 import ProtectedRoute from './shared/components/layout/ProtectedRoute';
 import UnauthorizedAccessView from './shared/components/layout/UnauthorizedAccessView';
@@ -27,6 +28,7 @@ const EmployeeSessionManagerPage = lazy(() => import('./features/employee-cumula
 const CampaignSummaryPage = lazy(() => import('./features/campaign-summary/CampaignSummaryPage'));
 const CampaignProgressPage = lazy(() => import('./features/campaign-progress/CampaignProgressPage'));
 const SystemAdminPage = lazy(() => import('./features/admin-config/SystemAdminPage'));
+const SystemBackupPage = lazy(() => import('./features/backup/SystemBackupPage'));
 const UserManagementPage = lazy(() => import('./features/admin-config/UserManagementPage'));
 const UserStorePermissionPage = lazy(() => import('./features/admin-config/UserStorePermissionPage'));
 const DataStatusPage = lazy(() => import('./features/data-status/DataStatusPage'));
@@ -52,8 +54,10 @@ const PrintPopupPage = lazy(() => import('./features/print-hub/PrintPopupPage'))
 const PrintSalesPage = lazy(() => import('./features/print-hub/PrintSalesPage'));
 const PrintWorkPage = lazy(() => import('./features/print-hub/PrintWorkPage'));
 const PrintDecorPage = lazy(() => import('./features/print-hub/PrintDecorPage'));
+const PrintRecordPage = lazy(() => import('./features/print-hub/PrintRecordPage'));
 const BatchReportExportPage = lazy(() => import('./features/batch-report-export/BatchReportExportPage'));
 const StorePromoMediaPage = lazy(() => import('./features/store-media/StorePromoMediaPage'));
+const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/InstallmentInsurancePage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -68,11 +72,12 @@ export default function App() {
         <AuthProvider>
             <PermissionProvider>
                 <ZoomProvider>
-                    <Suspense fallback={
-                        <div className="flex h-screen w-screen items-center justify-center bg-slate-50 text-slate-500 font-bold text-sm">
-                            Đang nạp hệ thống Sales Hub...
-                        </div>
-                    }>
+                    <ThemeProvider>
+                        <Suspense fallback={
+                            <div className="flex h-screen w-screen items-center justify-center bg-slate-50 text-slate-500 font-bold text-sm">
+                                Đang nạp hệ thống Sales Hub...
+                            </div>
+                        }>
                         <Routes>
                             {/* Phân hệ Xác thực & Thiết lập Tài khoản (Ngoài MainLayout) */}
                             <Route path="/dang-nhap" element={<LoginPage />} />
@@ -240,6 +245,11 @@ export default function App() {
                                         <OrderCodeGeneratorPage />
                                     </ProtectedRoute>
                                 } />
+                                <Route path="/tra-cham-bao-hiem" element={
+                                    <ProtectedRoute path="/tra-cham-bao-hiem">
+                                        <InstallmentInsurancePage />
+                                    </ProtectedRoute>
+                                } />
                                 <Route path="/xmusic-playlist" element={
                                     <ProtectedRoute path="/xmusic-playlist">
                                         <XmusicPlaylistPage />
@@ -294,6 +304,11 @@ export default function App() {
                                 <Route path="/in-an/trang-tri" element={
                                     <ProtectedRoute path="/in-an/trang-tri">
                                         <PrintDecorPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/in-an/bien-ban" element={
+                                    <ProtectedRoute path="/in-an/bien-ban">
+                                        <PrintRecordPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/kiem-quy" element={
@@ -360,6 +375,12 @@ export default function App() {
                                     </ProtectedRoute>
                                 } />
 
+                                <Route path="/sao-luu-he-thong" element={
+                                    <ProtectedRoute path="/sao-luu-he-thong">
+                                        <SystemBackupPage />
+                                    </ProtectedRoute>
+                                } />
+
                                 <Route path="/quan-tri-he-thong/tai-khoan-trai-nghiem" element={
                                     <ProtectedRoute path="/quan-tri-he-thong/tai-khoan-trai-nghiem">
                                         <GuestAccountsPage />
@@ -379,6 +400,7 @@ export default function App() {
                             </Route>
                         </Routes>
                     </Suspense>
+                    </ThemeProvider>
                 </ZoomProvider>
             </PermissionProvider>
         </AuthProvider>

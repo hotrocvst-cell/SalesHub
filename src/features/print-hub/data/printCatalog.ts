@@ -2,6 +2,7 @@ import stickerTemplates from './exact/stickerTemplates.json';
 import popupTemplates from './exact/popupTemplates.json';
 import salesTemplates from './exact/salesTemplates.json';
 import workTemplates from './exact/workTemplates.json';
+import recordTemplates from './exact/recordTemplates.json';
 import type { ExactTemplateEntry, PrintCategoryKey, PrintToolMeta } from '../types';
 
 export interface PrintCategoryMeta {
@@ -29,12 +30,17 @@ export const PRINT_CATEGORIES: PrintCategoryMeta[] = [
   {
     key: 'work',
     label: 'Công Việc ST',
-    description: 'Bảng tên NV, Code QR/Barcode túi chuẩn POS, Biên bản nhận hàng & Dán máy',
+    description: 'Bảng tên NV, Code QR/Barcode túi chuẩn POS và Sticker dán máy',
   },
   {
     key: 'decor',
     label: 'Trang Trí ST',
     description: 'Dây treo trần (01–04) và 24 mẫu họa tiết cắt dán',
+  },
+  {
+    key: 'record',
+    label: 'Biên Bản Các Loại',
+    description: 'Biên bản sự cố nhận hàng, Biên bản hủy hàng chuẩn A4 & lưu trữ',
   },
 ];
 
@@ -268,13 +274,6 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     variants: [{ label: 'Chuẩn POS 3 cột A4', rel: 'in-cong-viec/in-code-tui.html' }],
   },
   {
-    id: 'wrk_bienban',
-    category: 'work',
-    name: 'Biên Bản Sự Cố Nhận Hàng',
-    shortDesc: 'Tự động điền giờ/ngày hiện tại, ST nhận (Bên B) & đồng bộ chữ ký',
-    variants: [{ label: 'Bản chuẩn A4', rel: 'in-cong-viec/in-bb-nhan-hang.html' }],
-  },
-  {
     id: 'wrk_stickermay',
     category: 'work',
     name: 'Sticker Dán Máy Trải Nghiệm',
@@ -300,6 +299,22 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     shortDesc: 'Hoa (01–05), Ngôi sao (01–04), Ong (01–07), Bướm (01–08)',
     variants: [{ label: 'Chọn bộ 24 họa tiết', rel: 'decor/cutouts' }],
   },
+
+  // 6. BIÊN BẢN CÁC LOẠI (2 công cụ, khổ A4 chuẩn)
+  {
+    id: 'rec_bb_nhanhang',
+    category: 'record',
+    name: 'Biên Bản Sự Cố Nhận Hàng',
+    shortDesc: 'Tự động điền giờ/ngày hiện tại, ST nhận (Bên B) & đồng bộ chữ ký',
+    variants: [{ label: 'Bản chuẩn A4', rel: 'in-cong-viec/in-bb-nhan-hang.html' }],
+  },
+  {
+    id: 'rec_bb_huyhang',
+    category: 'record',
+    name: 'Biên Bản Hủy Hàng',
+    shortDesc: 'Hội đồng hủy hàng ST: danh mục, hình thức, bảng kê chi tiết & 3 chữ ký',
+    variants: [{ label: 'Bản chuẩn A4', rel: 'in-bien-ban/in-bb-huy-hang.html' }],
+  },
 ];
 
 const ALL_EXACT_TEMPLATES: ExactTemplateEntry[] = [
@@ -307,6 +322,7 @@ const ALL_EXACT_TEMPLATES: ExactTemplateEntry[] = [
   ...(popupTemplates as ExactTemplateEntry[]),
   ...(salesTemplates as ExactTemplateEntry[]),
   ...(workTemplates as ExactTemplateEntry[]),
+  ...(recordTemplates as ExactTemplateEntry[]),
 ];
 
 export function getExactTemplateByRel(rel: string): ExactTemplateEntry | undefined {

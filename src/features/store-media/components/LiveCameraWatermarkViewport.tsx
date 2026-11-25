@@ -7,8 +7,8 @@ import {
     Zap,
     ZapOff,
     MapPin,
+    RefreshCw,
     AlertTriangle,
-    ShieldCheck,
     Check,
     X
 } from 'lucide-react';
@@ -30,6 +30,8 @@ interface Props {
     isTorchOn: boolean;
     cameraError: string | null;
     geoInfo: GeoLocationInfo;
+    isRefreshingLocation: boolean;
+    onRefreshLocation: () => void;
     storeName: string;
     storeCode: string;
     onOpenCamera: () => void;
@@ -53,6 +55,8 @@ export default function LiveCameraWatermarkViewport({
     isTorchOn,
     cameraError,
     geoInfo,
+    isRefreshingLocation,
+    onRefreshLocation,
     onOpenCamera,
     onPinRearCamera,
     onResetAutoCamera,
@@ -123,26 +127,48 @@ export default function LiveCameraWatermarkViewport({
 
             {/* Thanh công cụ nổi trên đầu khung hình */}
             <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
-                {/* Huy hiệu định vị GPS */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-md border border-slate-700/60 text-white text-[10.5px] font-bold shadow-md">
-                    {geoInfo.latitude !== null ? (
-                        geoInfo.isWithinStoreRange ? (
-                            <span className="flex items-center gap-1 text-emerald-400">
-                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                                <span>Đúng ST ({geoInfo.accuracy ? `±${geoInfo.accuracy}m` : 'GPS'})</span>
+                {/* Huy hiệu định vị GPS & Địa chỉ thực tế + Nút chủ động cập nhật */}
+                <div className="flex items-center gap-1.5 max-w-[66%] sm:max-w-[72%] min-w-0">
+                    <div
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-md border border-slate-700/60 text-white text-[10.5px] font-bold shadow-md min-w-0"
+                        title={geoInfo.streetAddress || 'Vị trí GPS hiện tại'}
+                    >
+                        {geoInfo.latitude !== null ? (
+                            <span className="flex items-center gap-1 text-emerald-400 min-w-0">
+                                <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                                <span className="truncate">
+                                    {geoInfo.streetAddress || `GPS (${geoInfo.accuracy ? `±${geoInfo.accuracy}m` : 'Sẵn sàng'})`}
+                                </span>
+                                {geoInfo.streetAddress && geoInfo.accuracy !== null && (
+                                    <span className="text-sky-300 shrink-0 hidden sm:inline">
+                                        (±{geoInfo.accuracy}m)
+                                    </span>
+                                )}
                             </span>
                         ) : (
-                            <span className="flex items-center gap-1 text-amber-400">
-                                <MapPin className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                                <span>Ngoài ST ({geoInfo.accuracy ? `±${geoInfo.accuracy}m` : 'GPS'})</span>
+                            <span className="flex items-center gap-1 text-slate-400 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-slate-400 animate-pulse shrink-0" />
+                                <span className="truncate">{geoInfo.error || 'Đang định vị GPS...'}</span>
                             </span>
-                        )
-                    ) : (
-                        <span className="flex items-center gap-1 text-slate-400">
-                            <span className="w-2 h-2 rounded-full bg-slate-400 animate-pulse" />
-                            <span>Đang định vị GPS...</span>
+                        )}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onRefreshLocation}
+                        disabled={isRefreshingLocation}
+                        aria-label="Cập nhật lại địa chỉ và vị trí GPS"
+                        title="Chủ động cập nhật lại địa chỉ & vị trí GPS hiện tại"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-900/80 hover:bg-slate-800 active:scale-95 backdrop-blur-md border border-slate-700/60 text-sky-300 hover:text-white text-[10.5px] font-bold transition cursor-pointer disabled:opacity-60 disabled:cursor-wait shadow-md shrink-0"
+                    >
+                        <RefreshCw
+                            className={`w-3.5 h-3.5 ${isRefreshingLocation ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                        />
+                        <span className="hidden sm:inline">
+                            {isRefreshingLocation ? 'Đang lấy...' : 'Cập nhật GPS'}
                         </span>
-                    )}
+                    </button>
                 </div>
 
                 {/* Chỉ báo Camera chính 1x & nút đèn Flash */}

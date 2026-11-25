@@ -132,8 +132,8 @@ export default function StorePromoMediaPage() {
         return [...localPlaylist, ...cloudPlaylist];
     }, [localPlaylist, cloudPlaylist]);
 
-    // 4. Hook Định vị GPS & Đối soát ST
-    const geoInfo = useGeolocationTracker(currentStore);
+    // 4. Hook Định vị GPS & Địa chỉ thực tế
+    const { geoInfo, isRefreshing: isRefreshingLocation, refreshLocation } = useGeolocationTracker(currentStore);
 
     // 5. Hook Trình phát Audio Loa KM (hỗ trợ phát liên tục & lặp cả danh sách nhiều file)
     const audioPlayer = usePromoAudioPlayer(combinedPlaylist);
@@ -289,6 +289,8 @@ export default function StorePromoMediaPage() {
                 isTorchOn={recorder.isTorchOn}
                 cameraError={recorder.cameraError}
                 geoInfo={geoInfo}
+                isRefreshingLocation={isRefreshingLocation}
+                onRefreshLocation={refreshLocation}
                 storeName={currentStore?.name || selectedStoreName}
                 storeCode={currentStoreCode}
                 onOpenCamera={recorder.openCamera}

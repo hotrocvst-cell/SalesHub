@@ -1,11 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { Outlet, useLocation, Navigate, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSystemTheme } from '../../contexts/ThemeContext';
 import RolePermissionModal from '../../../features/store-management/components/RolePermissionModal';
 import NotificationBell from '../../../features/auth/components/NotificationBell';
 import AdminTestingBar from './AdminTestingBar';
 import SidebarNav, { NAVIGATION_GROUPS } from './SidebarNav';
 import { recordPageVisit } from '../../../core/lib/pageVisitService';
+import FestiveBanner from '../theme/FestiveBanner';
+import FallingEffectsCanvas from '../theme/FallingEffectsCanvas';
+import FestiveLogoDecorator from '../theme/FestiveLogoDecorator';
+import FestiveSceneDecorations from '../theme/FestiveSceneDecorations';
+import ThemeConfigModal from '../../../features/admin-config/components/ThemeConfigModal';
 import {
     Store,
     ChevronRight,
@@ -16,7 +22,10 @@ import {
     LogOut,
     LogIn,
     FlaskConical,
-    RotateCcw
+    RotateCcw,
+    Palette,
+    Smartphone,
+    Monitor
 } from 'lucide-react';
 import GuestTrialNoticeBanner from './GuestTrialNoticeBanner';
 
@@ -48,6 +57,11 @@ export default function MainLayout() {
     // Trạng thái mở menu trên Mobile (drawer)
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+    const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
+    const isInsideMobileFrame = typeof window !== 'undefined' && window.self !== window.top;
+    const [isMobilePreview, setIsMobilePreview] = useState(false);
+    const [mobileViewportWidth, setMobileViewportWidth] = useState<375 | 390 | 430>(390);
+    const { activeTheme } = useSystemTheme();
 
     // Trạng thái bật/tắt thanh công cụ Testing Bar dành cho Admin
     const [isTestingBarOpen, setIsTestingBarOpen] = useState<boolean>(() => {
@@ -146,11 +160,35 @@ export default function MainLayout() {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 flex flex-col antialiased text-slate-800">
+        <div className="min-h-screen bg-slate-100 flex flex-col antialiased text-slate-800 relative">
+            {/* DẢI BANNER LỄ HỘI CHÚC MỪNG (NẾU ĐƯỢC BẬT) */}
+            <FestiveBanner />
+
             {/* ========================================================= */}
             {/* 1. TOPBAR (HEADER CHÍNH)                                  */}
             {/* ========================================================= */}
-            <header className="h-14 bg-white border-b border-slate-200 sticky top-0 z-40 flex items-center justify-between px-3 sm:px-5 shadow-2xs">
+            <header
+                className={`h-14 sticky top-0 z-40 flex items-center justify-between px-3 sm:px-5 shadow-2xs relative transition-colors ${
+                    activeTheme === 'CHRISTMAS'
+                        ? 'bg-gradient-to-r from-red-50/95 via-white to-emerald-50/95 border-b border-red-200/80'
+                        : activeTheme === 'TET_LUNAR_NEW_YEAR'
+                        ? 'bg-gradient-to-r from-red-50/95 via-amber-50/70 to-yellow-50/95 border-b border-amber-300/80'
+                        : 'bg-white border-b border-slate-200'
+                }`}
+            >
+                {/* Viền chỉ lễ hội tinh gọn dọc mép dưới Topbar (tránh rối mắt) */}
+                {activeTheme === 'CHRISTMAS' && (
+                    <div
+                        className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-red-500 via-amber-400 to-emerald-500 opacity-80"
+                        aria-hidden="true"
+                    />
+                )}
+                {activeTheme === 'TET_LUNAR_NEW_YEAR' && (
+                    <div
+                        className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-red-500 via-amber-400 to-red-500 opacity-75"
+                        aria-hidden="true"
+                    />
+                )}
                 <div className="flex items-center gap-2 sm:gap-3">
                     {/* Nút bật tắt Drawer trên Mobile */}
                     <button
@@ -177,13 +215,16 @@ export default function MainLayout() {
                         )}
                     </button>
 
-                    {/* Logo Brand */}
-                    <Link to="/" className="flex items-center gap-2 pl-1 sm:pl-0 hover:opacity-90 transition group cursor-pointer" title="Trở về Trang Chủ">
-                        <div className="w-8 h-8 rounded-xl bg-blue-600 group-hover:bg-blue-700 flex items-center justify-center text-white shadow-xs font-black transition">
+                    {/* Logo Brand với trang trí lễ hội */}
+                    <Link to="/" className="flex items-center gap-2 pl-1 sm:pl-0 hover:opacity-90 transition group cursor-pointer relative" title="Trở về Trang Chủ">
+                        <div className="w-8 h-8 rounded-xl bg-blue-600 group-hover:bg-blue-700 flex items-center justify-center text-white shadow-xs font-black transition relative">
                             <Store className="w-4 h-4" />
+                            <FestiveLogoDecorator />
                         </div>
-                        <span className="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg">
+                        <span className="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg flex items-center gap-1">
                             SALES<span className="text-blue-600">HUB</span>
+                            {activeTheme === 'CHRISTMAS' && <span className="text-xs select-none">🎄</span>}
+                            {activeTheme === 'TET_LUNAR_NEW_YEAR' && <span className="text-xs select-none">🌸</span>}
                         </span>
                     </Link>
 
@@ -267,6 +308,44 @@ export default function MainLayout() {
                                         >
                                             <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
                                             <span className="hidden sm:inline">Giả Lập Testing</span>
+                                        </button>
+                                    )}
+
+                                    {/* Nút Quản Trị Chủ Đề Giao Diện Lễ Hội (Chỉ dành cho Admin) */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsThemeModalOpen(true)}
+                                        className="px-2.5 py-1 rounded-full bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:from-red-700 hover:to-amber-600 text-white text-xs font-black transition shadow-2xs flex items-center gap-1.5 cursor-pointer border border-white/20"
+                                        title="Admin: Quản trị giao diện & chủ đề Giáng Sinh / Tết toàn hệ thống"
+                                    >
+                                        <Palette className="w-3.5 h-3.5 text-yellow-200" />
+                                        <span className="hidden xl:inline text-[11px]">Chủ Đề</span>
+                                    </button>
+
+                                    {/* Nút Chuyển đổi chế độ xem PC vs Mobile (Chỉ dành cho Admin) */}
+                                    {!isInsideMobileFrame && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsMobilePreview(prev => !prev)}
+                                            className={`px-2.5 py-1 rounded-full border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                                                isMobilePreview
+                                                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                                                    : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+                                            }`}
+                                            title={isMobilePreview ? 'Chuyển về chế độ xem PC toàn màn hình' : 'Chuyển sang chế độ xem giả lập Smartphone (Mobile)'}
+                                            aria-label={isMobilePreview ? 'Chuyển về chế độ xem PC' : 'Chuyển sang chế độ xem Mobile'}
+                                        >
+                                            {isMobilePreview ? (
+                                                <>
+                                                    <Monitor className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                    <span className="hidden xl:inline text-[11px]">Xem PC</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Smartphone className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                                                    <span className="hidden xl:inline text-[11px]">Xem Mobile</span>
+                                                </>
+                                            )}
                                         </button>
                                     )}
                                 </div>
@@ -425,6 +504,74 @@ export default function MainLayout() {
                     <Outlet />
                 </main>
             </div>
+
+            {/* HIỆU ỨNG RƠI LỄ HỘI (TUYẾT HOẶC CÁNH HOA) */}
+            <FallingEffectsCanvas />
+
+            {/* CỤM TRANG TRÍ GIÁNG SINH (NHÀ TUYẾT, CÂY THÔNG, ÔNG GIÀ NOEL) */}
+            <FestiveSceneDecorations />
+
+            {/* MODAL QUẢN TRỊ CHỦ ĐỀ GIAO DIỆN (CHỈ DÀNH CHO ADMIN) */}
+            {isActualAdmin && (
+                <ThemeConfigModal
+                    isOpen={isThemeModalOpen}
+                    onClose={() => setIsThemeModalOpen(false)}
+                />
+            )}
+
+            {/* CHẾ ĐỘ XEM MOBILE GIẢ LẬP SMARTPHONE THỰC TẾ (CHỈ DÀNH CHO ADMIN) */}
+            {isActualAdmin && isMobilePreview && !isInsideMobileFrame && (
+                <div
+                    className="fixed inset-0 z-[9990] bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-3 gap-2.5 animate-in fade-in duration-150"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Chế độ xem Mobile cho Admin"
+                >
+                    <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-900 border border-slate-700/80 rounded-2xl px-3 py-2 text-white text-xs shadow-xl w-full max-w-md">
+                        <div className="flex items-center gap-1.5 font-bold">
+                            <Smartphone className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                            <span>Mobile ({mobileViewportWidth}px)</span>
+                        </div>
+
+                        <div className="flex items-center gap-1 bg-slate-800 p-0.5 rounded-xl border border-slate-700">
+                            {([375, 390, 430] as const).map(w => (
+                                <button
+                                    key={w}
+                                    type="button"
+                                    onClick={() => setMobileViewportWidth(w)}
+                                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                        mobileViewportWidth === w
+                                            ? 'bg-blue-600 text-white'
+                                            : 'text-slate-300 hover:text-white'
+                                    }`}
+                                >
+                                    {w}px
+                                </button>
+                            ))}
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setIsMobilePreview(false)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] transition cursor-pointer"
+                        >
+                            <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Về PC</span>
+                        </button>
+                    </div>
+
+                    <div
+                        style={{ width: `${mobileViewportWidth}px` }}
+                        className="max-w-full flex-1 max-h-[85vh] rounded-[2rem] border-[6px] border-slate-800 bg-white shadow-2xl overflow-hidden ring-1 ring-white/15 transition-all duration-200"
+                    >
+                        <iframe
+                            src={window.location.href}
+                            title="Chế độ xem Mobile SalesHub"
+                            className="w-full h-full border-0 bg-slate-100"
+                        />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

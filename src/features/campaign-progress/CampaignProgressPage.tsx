@@ -8,7 +8,7 @@ import CampaignMultiSelectDropdown from './components/CampaignMultiSelectDropdow
 import CampaignProgressCard from './components/CampaignProgressCard';
 import { AlertTriangle, CheckCircle2, ListFilter } from 'lucide-react';
 import { getYesterdayDateString } from '../../core/lib/formatters';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 
 export default function CampaignProgressPage() {
     const reportRef = useRef<HTMLDivElement>(null);
@@ -117,6 +117,19 @@ export default function CampaignProgressPage() {
 
     return (
         <div className="space-y-3 pb-12 max-w-5xl mx-auto px-2 sm:px-4 pt-2 font-avo">
+            {/* TẦNG 1: THANH TRẠNG THÁI THỐNG NHẤT TINH GỌN (QUY CHUẨN 10) */}
+            <UnifiedReportStatusBar
+                latestDataDate={activeSession?.report_date}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={activeSession?.session_title}
+                lastUpdatedAt={activeSession?.created_at}
+                lastUpdatedBy={activeSession?.created_by}
+                storeName={selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={canExportAllTables}
+            />
+
             {/* 1. Header Điều Khiển Tinh Gọn */}
             <CampaignProgressHeader
                 selectedMonth={selectedMonth}
@@ -210,19 +223,6 @@ export default function CampaignProgressPage() {
 
             {/* 3. Vùng Nội Dung Báo Cáo - Danh Sách Thẻ Thi Đua Theo Chuẩn Ảnh Mẫu */}
             <div id="campaign-progress-capture-area" ref={reportRef} className="space-y-4 pt-1">
-                {/* THANH TRẠNG THÁI CẬP NHẬT PHIÊN DỮ LIỆU */}
-                <ReportDataFreshnessBar
-                    latestDataDate={activeSession?.report_date}
-                    expectedDate={getYesterdayDateString()}
-                    sessionTitle={activeSession?.session_title}
-                    lastUpdatedAt={activeSession?.created_at}
-                    lastUpdatedBy={activeSession?.created_by}
-                    storeName={selectedStore}
-                    actionUrl="/cap-nhat-nhan-vien-ocr"
-                    actionLabel="Cập nhật số liệu NV"
-                    canUpdate={canExportAllTables}
-                />
-
                 {loading ? (
                     <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 text-xs">
                         Đang đồng bộ dữ liệu chỉ tiêu và tiến độ thi đua...

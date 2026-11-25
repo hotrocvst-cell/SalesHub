@@ -11,7 +11,7 @@ import {
     type EmployeeDataSession
 } from '../employee-cumulative/utils/sessionStorage';
 import { getYesterdayDateString, isStoreMatch } from '../../core/lib/formatters';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import type { EmployeePerformanceRow, StorePerformanceSummary } from './types';
 import PerformanceKpiCards from './components/PerformanceKpiCards';
 import PerformanceTable from './components/PerformanceTable';
@@ -276,6 +276,21 @@ export default function EmployeePerformanceReportPage() {
 
     useEffect(() => {
         loadAllData();
+    }, [selectedStore, selectedMonth, selectedYear]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            loadAllData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
     }, [selectedStore, selectedMonth, selectedYear]);
 
     // 2. HỢP NHẤT DỮ LIỆU HIỆU QUẢ THEO TỪNG NHÂN VIÊN VỚI RÚT GỌN TÊN CHUẨN
@@ -815,20 +830,35 @@ export default function EmployeePerformanceReportPage() {
                 </div>
             )}
 
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={latestSession?.report_date}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={latestSession?.session_title}
+                lastUpdatedAt={latestSession?.created_at}
+                lastUpdatedBy={latestSession?.created_by}
+                storeName={selectedStore === 'all' ? 'Toàn Cụm ST' : selectedStore}
+                actionUrl="/cap-nhat-nhan-vien-ocr"
+                actionLabel="Cập nhật số liệu NV"
+                canUpdate={canManage}
+                storageType="cloud"
+                syncStatus={loading ? 'syncing' : latestSession ? 'synced' : 'unsynced'}
+                tableReady={true}
+                tableName="employee_data_sessions"
+                onSyncNow={loadAllData}
+            />
+
             {/* Header Phân Hệ */}
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
                 <div>
                     <div className="flex items-center gap-2">
-                        <span className="p-2 rounded-xl bg-amber-100 text-amber-800 shadow-sm" aria-hidden="true">
-                            <Trophy className="w-5 h-5" />
+                        <span className="p-1.5 rounded-xl bg-amber-100 text-amber-800 shadow-2xs" aria-hidden="true">
+                            <Trophy className="w-4.5 h-4.5" />
                         </span>
-                        <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                        <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
                             Hiệu Quả Doanh Thu Nhân Viên
                         </h1>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1">
-                        Xếp hạng nhân viên, vinh danh cá nhân xuất sắc và đánh giá tiến độ hoàn thành mục tiêu.
-                    </p>
                 </div>
 
                 <div className="flex items-center gap-2 self-stretch sm:self-auto flex-wrap">
@@ -1185,21 +1215,6 @@ export default function EmployeePerformanceReportPage() {
 
             {/* Container xuất ảnh chuẩn 8K */}
             <div ref={reportRef} data-report-table="true" className="space-y-4 bg-slate-50/50 p-1.5 rounded-2xl">
-                {/* THANH TRẠNG THÁI CẬP NHẬT PHIÊN DỮ LIỆU (hiển thị Roboto, tự loại khi xuất ảnh) */}
-                <div className="font-sans" data-export-ignore="true" data-html2canvas-ignore="true">
-                    <ReportDataFreshnessBar
-                        latestDataDate={latestSession?.report_date}
-                        expectedDate={getYesterdayDateString()}
-                        sessionTitle={latestSession?.session_title}
-                        lastUpdatedAt={latestSession?.created_at}
-                        lastUpdatedBy={latestSession?.created_by}
-                        storeName={selectedStore}
-                        actionUrl="/cap-nhat-nhan-vien-ocr"
-                        actionLabel="Cập nhật số liệu NV"
-                        canUpdate={canManage}
-                    />
-                </div>
-
                 {loading && performanceRows.length === 0 ? (
                     <div aria-busy="true" className="space-y-4">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">

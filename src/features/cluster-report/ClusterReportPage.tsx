@@ -31,8 +31,7 @@ import {
 } from './services/clusterTargetService';
 import { extractStoreRevenueDetailsWithReal } from './utils/revenueExtractor';
 import ClusterTargetConfigModal from './components/ClusterTargetConfigModal';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
 import type { AssessmentTemplate } from '../../shared/components/report/ReportAssessmentModal';
 import {
@@ -209,6 +208,19 @@ export default function ClusterReportPage() {
 
     useEffect(() => {
         loadAllData();
+    }, [selectedMonth, selectedYear]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            loadAllData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
     }, [selectedMonth, selectedYear]);
 
     // 2a. Danh sách ST mà user được phân quyền trong kỳ này
@@ -811,8 +823,26 @@ export default function ClusterReportPage() {
                 </div>
             )}
 
-            {/* HEADER THANH ĐIỀU KHIỂN CHÍNH */}
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 border border-slate-200/80 shadow-xs space-y-3">
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
+                latestDataDate={effectiveDate}
+                expectedDate={getYesterdayDateString()}
+                sessionTitle={effectiveDate ? `Phiên chốt ngày ${formatDate(effectiveDate)}` : undefined}
+                lastUpdatedAt={latestRecordMeta.updatedAt}
+                lastUpdatedBy={latestRecordMeta.updatedBy}
+                storeName={selectedStore === 'all' ? 'Toàn cụm ST phụ trách' : selectedStore}
+                actionUrl="/cap-nhat-ocr"
+                actionLabel="Cập nhật số liệu LK"
+                canUpdate={canConfigureTarget}
+                storageType="cloud"
+                syncStatus={loadError ? 'error' : loading ? 'syncing' : 'synced'}
+                tableReady={!loadError}
+                tableName="daily_business_records"
+                onSyncNow={loadAllData}
+            />
+
+            {/* TẦNG 2: TIÊU ĐỀ BÁO CÁO & THANH ĐIỀU KHIỂN CHÍNH */}
+            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/90 shadow-2xs space-y-2.5">
                 {/* Band 1: Tiêu đề & Subtitle */}
                 <div className="flex items-start gap-3">
                     <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-200 shrink-0">
@@ -1080,31 +1110,6 @@ export default function ClusterReportPage() {
                 </div>
                 </div>
             </div>
-
-            {/* TRẠNG THÁI LƯU TRỮ CLOUD & ĐỘ MỚI DỮ LIỆU (BỊ BỎ QUA KHI XUẤT ẢNH) */}
-            <CloudDataSyncStatusBanner
-                compact={true}
-                storageType="cloud"
-                syncStatus={loadError ? 'error' : loading ? 'syncing' : 'synced'}
-                tableReady={!loadError}
-                tableName="daily_business_records & system_performance_configs"
-                lastSyncTime={lastLoadedAt}
-                onSyncNow={loadAllData}
-                customMessage={loadError || undefined}
-            />
-
-            {!loading && !loadError && availableDates.length > 0 && (
-                <ReportDataFreshnessBar
-                    latestDataDate={effectiveDate}
-                    lastUpdatedAt={latestRecordMeta.updatedAt}
-                    lastUpdatedBy={latestRecordMeta.updatedBy}
-                    storeName={selectedStore === 'all' ? 'Toàn cụm ST phụ trách' : selectedStore}
-                    actionUrl="/cap-nhat-ocr"
-                    actionLabel="Cập nhật số liệu LK"
-                    canUpdate={canConfigureTarget}
-                    compact={true}
-                />
-            )}
 
             {loadError ? (
                 <div className="bg-white rounded-2xl border border-rose-200 p-6 sm:p-8 text-center space-y-3 shadow-xs">

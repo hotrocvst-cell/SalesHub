@@ -470,8 +470,11 @@ export async function extractDailyEmployeeRevenueImagesBatch(
                         }
                     }
 
-                    // 3. Đối chiếu danh bạ nhân sự ST
-                    const dictMatch = findDirectoryEmployeeByName(rawName, directoryForNameMatch);
+                    // 3. Đối chiếu danh bạ nhân sự ST (ưu tiên ST hiện tại, sau đó fallback toàn bộ hệ thống)
+                    let dictMatch = findDirectoryEmployeeByName(rawName, directoryForNameMatch);
+                    if (!dictMatch && directoryForNameMatch !== employeesDirectory) {
+                        dictMatch = findDirectoryEmployeeByName(rawName, employeesDirectory);
+                    }
                     if (dictMatch?.emp?.employee_id) {
                         const dictId = String(dictMatch.emp.employee_id).trim();
                         const existingById = empMap.get(dictId);

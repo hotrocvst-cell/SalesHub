@@ -198,20 +198,6 @@
     100% { transform: scale(1); opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .dice-tumbling,
-    .dice-landed,
-    .yn-blink,
-    .yn-ring-pulse,
-    .yn-reveal-pop,
-    .vt-shake,
-    .vt-pop,
-    .gift-opening,
-    .modal-pop {
-        animation: none !important;
-    }
-}
-
 /* ==========================================================================
    ÁP DỤNG FONT UTM-AVO CHO TẤT CẢ CÁC BẢNG BÁO CÁO KẾT QUẢ
    ========================================================================== */
@@ -238,4 +224,59 @@
     font-family: 'UTM Avo', 'UTM-Avo', monospace, sans-serif !important;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
+}
+
+/* ==========================================================================
+   HIỆU ỨNG LỄ HỘI GIÁNG SINH & TẾT ÂM LỊCH
+   ========================================================================== */
+@keyframes festive-twinkle {
+    0%, 100% {
+        opacity: 0.25;
+        transform: scale(0.85);
+        filter: brightness(0.7);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.18);
+        filter: brightness(1.35);
+    }
+}
+
+@keyframes festive-sway {
+    0%, 100% {
+        transform: rotate(-6deg);
+    }
+    50% {
+        transform: rotate(6deg);
+    }
+}
+
+@keyframes festive-shimmer {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(200%);
+    }
+}
+
+.animate-festive-twinkle {
+    animation: festive-twinkle 1.6s ease-in-out infinite;
+    will-change: opacity, transform;
+}
+
+.animate-festive-sway {
+    transform-origin: top center;
+    animation: festive-sway 3.2s ease-in-out infinite;
+}
+
+.animate-festive-shimmer {
+    animation: festive-shimmer 4.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-festive-sway,
+    .animate-festive-shimmer {
+        animation: none !important;
+    }
 }

@@ -46,7 +46,7 @@ export function useWatermarkVideoRecorder({
     const [hasTorch, setHasTorch] = useState<boolean>(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
 
-    const [recordingMode, setRecordingMode] = useState<VideoAudioRecordingMode>('microphone');
+    const [recordingMode, setRecordingMode] = useState<VideoAudioRecordingMode>('both');
     const [isRecording, setIsRecording] = useState<boolean>(false);
     const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
     const timerRef = useRef<number | null>(null);
@@ -202,8 +202,52 @@ export function useWatermarkVideoRecorder({
                 // 1. Vẽ khung hình camera gốc
                 ctx.drawImage(video, 0, 0, w, h);
 
-                // 2. Vẽ dải nền Watermark mờ đen ở đáy (3 lớp)
-                const bannerHeight = Math.max(120, h * 0.16);
+                // 2. Chuẩn bị thông số hiển thị Watermark theo vị trí thực tế đang quay
+                const now = new Date();
+                const timeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+                const latStr = geoInfo.latitude !== null ? `${geoInfo.latitude}°N` : 'Đang tìm...';
+                const lonStr = geoInfo.longitude !== null ? `${geoInfo.longitude}°E` : 'Đang tìm...';
+                const accStr = geoInfo.accuracy !== null ? `±${geoInfo.accuracy}m` : '±--m';
+                const addrStr =
+                    geoInfo.streetAddress ||
+                    (geoInfo.latitude !== null
+                        ? `Đang xác định số nhà, tên đường (${latStr}, ${lonStr})...`
+                        : 'Đang xác định vị trí GPS...');
+                const empStr = employeeName ? `${employeeId ? `[${employeeId}] ` : ''}${employeeName}` : 'Quản lý ST';
+
+                const fontSize = Math.max(13, Math.round(w / 38));
+                ctx.font = `bold ${fontSize}px 'Roboto', sans-serif`;
+                const maxTextWidth = Math.max(200, w - 44);
+
+                // Chia tối đa 2 dòng cho số nhà + tên đường nếu địa chỉ dài trên khung hình dọc
+                const fullAddrText = `📍 ${addrStr}`;
+                const addrLines: string[] = [];
+                if (ctx.measureText(fullAddrText).width <= maxTextWidth) {
+                    addrLines.push(fullAddrText);
+                } else {
+                    const words = fullAddrText.split(' ');
+                    let currentLine = '';
+                    for (let i = 0; i < words.length; i++) {
+                        const word = words[i];
+                        const testLine = currentLine ? `${currentLine} ${word}` : word;
+                        if (ctx.measureText(testLine).width <= maxTextWidth || !currentLine) {
+                            currentLine = testLine;
+                        } else {
+                            addrLines.push(currentLine);
+                            currentLine = words.slice(i).join(' ');
+                            break;
+                        }
+                    }
+                    if (currentLine) {
+                        addrLines.push(currentLine);
+                    }
+                }
+
+                // 3. Vẽ dải nền Watermark mờ đen ở đáy (tự co giãn theo số dòng địa chỉ)
+                const lineSpacing = fontSize * 1.45;
+                const totalLines = addrLines.length + 2;
+                const bannerHeight = Math.max(120, Math.round(totalLines * lineSpacing + fontSize * 1.15));
                 const bannerY = h - bannerHeight;
 
                 const gradient = ctx.createLinearGradient(0, bannerY - 30, 0, h);
@@ -222,30 +266,24 @@ export function useWatermarkVideoRecorder({
                 ctx.lineTo(w - 16, bannerY);
                 ctx.stroke();
 
-                // 3. Thông số hiển thị
-                const now = new Date();
-                const timeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+                // 4. Vẽ từng dòng chữ Watermark
+                let textY = bannerY + fontSize * 1.45;
 
-                const latStr = geoInfo.latitude !== null ? `${geoInfo.latitude}°N` : 'Đang tìm...';
-                const lonStr = geoInfo.longitude !== null ? `${geoInfo.longitude}°E` : 'Đang tìm...';
-                const accStr = geoInfo.accuracy !== null ? `±${geoInfo.accuracy}m` : '±--m';
-                const addrStr = geoInfo.streetAddress || storeName || 'Chưa xác định ST';
-                const empStr = employeeName ? `${employeeId ? `[${employeeId}] ` : ''}${employeeName}` : 'Quản lý ST';
-
-                const fontSize = Math.max(13, Math.round(w / 38));
-                ctx.font = `bold ${fontSize}px 'Roboto', sans-serif`;
-
-                // Dòng 1: Địa chỉ ST & Tên đường
+                // Dòng 1 (+2 nếu dài): Số nhà, tên đường tại vị trí đang thực hiện
                 ctx.fillStyle = '#f8fafc';
-                ctx.fillText(`📍 ${addrStr} (${storeCode ? `ST ${storeCode}` : 'ST'})`, 22, bannerY + fontSize * 1.5);
+                for (const line of addrLines) {
+                    ctx.fillText(line, 22, textY, maxTextWidth);
+                    textY += lineSpacing;
+                }
 
-                // Dòng 2: Tọa độ Lat / Long + Bán kính sai số GPS
+                // Dòng tiếp theo: Tọa độ Lat / Long + Bán kính sai số GPS
                 ctx.fillStyle = '#38bdf8';
-                ctx.fillText(`🌐 ${latStr}, ${lonStr} · Sai số GPS: ${accStr}`, 22, bannerY + fontSize * 3.0);
+                ctx.fillText(`🌐 ${latStr}, ${lonStr} · Sai số GPS: ${accStr}`, 22, textY, maxTextWidth);
+                textY += lineSpacing;
 
-                // Dòng 3: Dấu thời gian thực + Nhân viên
+                // Dòng cuối: Dấu thời gian thực + Nhân viên
                 ctx.fillStyle = '#fbbf24';
-                ctx.fillText(`🕒 ${timeStr} · NV: ${empStr}`, 22, bannerY + fontSize * 4.5);
+                ctx.fillText(`🕒 ${timeStr} · NV: ${empStr}`, 22, textY, maxTextWidth);
             }
 
             animFrameRef.current = requestAnimationFrame(renderFrame);

@@ -373,6 +373,13 @@ export async function saveEmployeeDataSession(
         };
     }
 
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saleshub:employee-sessions-updated', { detail: { session: newSession } }));
+        try {
+            localStorage.setItem('saleshub_last_emp_sessions_sync', String(Date.now()));
+        } catch {}
+    }
+
     return { success: true, session: newSession };
 }
 
@@ -504,6 +511,13 @@ export async function updateEmployeeDataSession(
             session: updatedSession,
             error: 'Đã cập nhật cục bộ nhưng lỗi mạng Cloud: ' + (err.message || String(err))
         };
+    }
+
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saleshub:employee-sessions-updated', { detail: { session: updatedSession } }));
+        try {
+            localStorage.setItem('saleshub_last_emp_sessions_sync', String(Date.now()));
+        } catch {}
     }
 
     return { success: true, session: updatedSession };

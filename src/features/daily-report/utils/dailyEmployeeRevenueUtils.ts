@@ -309,15 +309,19 @@ export function generateDailyZaloText(
     belowAvg: DailyReportEmployeeRow[],
     zeroOrNeg: DailyReportEmployeeRow[],
     zeroInstallment: DailyReportEmployeeRow[],
-    hasInstallmentData: boolean = true
+    hasInstallmentRevenue: boolean = true,
+    hasInstallmentRate: boolean = true
 ): string {
     const formattedDate = formatDate(reportDate) || reportDate;
 
     // Top 30% text
     const topText = top30.map((e) => {
         const medal = e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : `🎖️ #${e.rank}`;
-        if (hasInstallmentData) {
-            return `   ${medal} ${e.display_name}: ${formatValue(e.revenue_qd)} tr | ${formatValue(e.installment_revenue)} tr (${e.installment_rate}%)`;
+        if (hasInstallmentRevenue) {
+            const instInfo = hasInstallmentRate
+                ? ` | ${formatValue(e.installment_revenue)} tr (${e.installment_rate}%)`
+                : ` | ${formatValue(e.installment_revenue)} tr TG`;
+            return `   ${medal} ${e.display_name}: ${formatValue(e.revenue_qd)} tr${instInfo}`;
         }
         return `   ${medal} ${e.display_name}: ${formatValue(e.revenue_qd)} tr`;
     }).join('\n');
@@ -341,7 +345,7 @@ export function generateDailyZaloText(
 
     // 0% Trả góp text
     let zeroInstallmentNames = '';
-    if (hasInstallmentData) {
+    if (hasInstallmentRate) {
         if (zeroInstallment.length > 0) {
             zeroInstallmentNames = zeroInstallment.map(e => `${e.short_name} (${formatValue(e.revenue_qd)} tr)`).join('\n   👉 ');
         } else if (summary.totalEmployees === 0 || summary.activeCount === 0) {
@@ -360,11 +364,13 @@ export function generateDailyZaloText(
         txt += `\n🔄 DTQĐ Nhập Trả: ${formatValue(summary.totalRevenueReturnQd)} tr`;
     }
 
-    if (hasInstallmentData) {
-        txt += `\n💳 DT Trả Góp QĐ: ${formatValue(summary.totalInstallmentRevenue)} tr (Tỷ trọng TG: ${summary.avgInstallmentRate}%)`;
+    if (hasInstallmentRevenue) {
+        txt += hasInstallmentRate
+            ? `\n💳 DT Trả Góp QĐ: ${formatValue(summary.totalInstallmentRevenue)} tr (Tỷ trọng TG: ${summary.avgInstallmentRate}%)`
+            : `\n💳 DT Trả Góp QĐ: ${formatValue(summary.totalInstallmentRevenue)} tr`;
     }
 
-    txt += `\n\n🏆 TOP DẪN ĐẦU: ${hasInstallmentData ? '(DTQĐ | Trả góp QĐ)' : '(DTQĐ)'}\n${topText}`;
+    txt += `\n\n🏆 TOP DẪN ĐẦU: ${hasInstallmentRevenue ? '(DTQĐ | Trả góp QĐ)' : '(DTQĐ)'}\n${topText}`;
 
     txt += `\n\n⚡ CẦN QUAN TÂM:
 ⚠️ 1. Nhóm DTQĐ dưới trung bình (${summary.belowAvgCount} bạn < ${formatValue(summary.avgRevenueQd)} tr):
@@ -373,7 +379,7 @@ export function generateDailyZaloText(
 🚨 2. Nhóm DT bất ổn (${summary.zeroOrNegCount} bạn):
    👉 ${zeroOrNegNames}`;
 
-    if (hasInstallmentData) {
+    if (hasInstallmentRate) {
         txt += `\n\n💳 3. Nhóm chưa có trả góp (${summary.zeroInstallmentCount} bạn):\n   👉 ${zeroInstallmentNames}`;
     }
 

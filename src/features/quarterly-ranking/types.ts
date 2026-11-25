@@ -135,4 +135,9 @@ export interface QuarterlySummary {
         target?: number; // Mục tiêu
         rate: number;
     } | null;
+
+    // Metadata phiên cập nhật mới nhất trong kỳ quý (phục vụ ReportDataFreshnessBar Tầng 2)
+    latestReportDate?: string | null;
+    latestUpdatedAt?: string | null;
+    latestCreatedBy?: string | null;
 }

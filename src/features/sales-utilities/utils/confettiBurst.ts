@@ -29,7 +29,6 @@ export function triggerConfettiBurst(options?: {
     particleCount?: number;
 }): void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     const count = Math.min(130, Math.max(24, options?.particleCount ?? 75));
     const originXRatio = options?.originX ?? 0.5;

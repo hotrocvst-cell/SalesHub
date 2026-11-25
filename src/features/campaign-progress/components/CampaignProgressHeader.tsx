@@ -67,9 +67,6 @@ export default function CampaignProgressHeader({
                             BÁO CÁO TIẾN ĐỘ THI ĐUA NHÂN VIÊN
                         </h1>
                     </div>
-                    <p className="text-xs text-slate-500">
-                        Theo dõi chỉ tiêu, tiến độ hoàn thành và dự kiến về đích các chương trình thi đua theo nhân sự
-                    </p>
                 </div>
 
                 <div className="flex items-center gap-2 self-end sm:self-auto">

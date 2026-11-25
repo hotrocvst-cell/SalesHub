@@ -33,6 +33,7 @@ export default function CalendarWidget() {
     const today = useMemo(() => new Date(), []);
     const [viewDate, setViewDate] = useState<Date>(new Date(today.getFullYear(), today.getMonth(), 1));
     const [selectedDate, setSelectedDate] = useState<Date>(today);
+    const [isMobileCalendarOpen, setIsMobileCalendarOpen] = useState<boolean>(false);
 
     // Ref tham chiếu đến vùng hiển thị bảng công việc cần làm để scroll mượt
     const taskSectionRef = useRef<HTMLDivElement | null>(null);
@@ -373,8 +374,19 @@ export default function CalendarWidget() {
                                 </div>
                             </div>
 
+                            {/* Nút bật/tắt Lịch tháng trên màn hình Mobile để tiết kiệm không gian cuộn dọc */}
+                            <div className="block lg:hidden pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsMobileCalendarOpen(prev => !prev)}
+                                    className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-[0.99] text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                >
+                                    <span>{isMobileCalendarOpen ? '▲ Thu gọn bảng lịch tháng' : `▼ Mở rộng lịch tháng ${month + 1}/${year} (Âm & Dương)`}</span>
+                                </button>
+                            </div>
+
                             {/* BẢNG LƯỚI LỊCH THU GỌN (COMPACT GRID) */}
-                            <div className="space-y-1">
+                            <div className={`${isMobileCalendarOpen ? 'block' : 'hidden lg:block'} space-y-1`}>
                                 {/* Thứ trong tuần */}
                                 <div className="grid grid-cols-7 gap-1 text-center font-black text-[11px] text-slate-600 pb-1">
                                     {WEEKDAY_NAMES.map((name, idx) => (

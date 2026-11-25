@@ -10,7 +10,8 @@ import CumulativeRankingKpiCards from './components/CumulativeRankingKpiCards';
 import CumulativeRankingTable from './components/CumulativeRankingTable';
 import PeriodTargetConfigModal from './components/PeriodTargetConfigModal';
 import PeriodTargetSessionManagerModal from './components/PeriodTargetSessionManagerModal';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
+import { useAuth } from '../../shared/contexts/AuthContext';
 import {
     checkSupabasePeriodTargetTable,
     syncLocalPeriodTargetsToCloud,
@@ -24,6 +25,8 @@ import { calculate8KScale, buildReportImageFileName } from '../../shared/utils/e
 
 export default function EmployeeCumulativeRankingPage() {
     const reportRef = useRef<HTMLDivElement>(null);
+    const { currentUser, isAdmin } = useAuth();
+    const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
     // Quyền xuất file Excel (Mặc định khóa và ẩn hiển thị trừ khi được cấp quyền)
     const { canExportExcel } = useExcelExportPermission('/xep-hang-doanh-thu-luy-ke');
@@ -119,6 +122,7 @@ export default function EmployeeCumulativeRankingPage() {
         if (res.success) {
             setRows(res.rows);
             setSummary(res.summary);
+            setLastUpdatedAt(new Date().toISOString());
         } else {
             showToast(res.error || 'Lỗi khi tải dữ liệu báo cáo');
         }
@@ -127,6 +131,25 @@ export default function EmployeeCumulativeRankingPage() {
 
     useEffect(() => {
         loadReportData();
+    }, [fromDate, toDate, selectedStore, targetMode]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRecordsUpdated = () => {
+            loadReportData();
+        };
+        const handleWindowFocus = () => {
+            loadReportData();
+        };
+
+        window.addEventListener('saleshub:records-updated', handleRecordsUpdated);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRecordsUpdated);
+        window.addEventListener('focus', handleWindowFocus);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRecordsUpdated);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRecordsUpdated);
+            window.removeEventListener('focus', handleWindowFocus);
+        };
     }, [fromDate, toDate, selectedStore, targetMode]);
 
     // Kiểm tra trạng thái Cloud & Local cache
@@ -502,11 +525,32 @@ export default function EmployeeCumulativeRankingPage() {
                 </div>
             )}
 
-            {/* HEADER TIÊU ĐỀ */}
-            <div className={`mx-auto mb-4 bg-white rounded-2xl border border-slate-200 shadow-2xs p-3 sm:p-4 transition-all ${viewMode === 'WITH_DAILY' ? 'max-w-full md:max-w-6xl xl:max-w-7xl' : 'max-w-[960px]'}`}>
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200 shrink-0">
-                        <Trophy className="w-5 h-5" />
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <div className={`mx-auto mb-2.5 transition-all ${viewMode === 'WITH_DAILY' ? 'max-w-full md:max-w-6xl xl:max-w-7xl' : 'max-w-[960px]'}`}>
+                <UnifiedReportStatusBar
+                    latestDataDate={toDate}
+                    expectedDate={getYesterdayDateString()}
+                    sessionTitle={`Kỳ lũy kế ${formatDate(fromDate)} - ${formatDate(toDate)}`}
+                    lastUpdatedAt={lastUpdatedAt}
+                    storeName={selectedStore === 'all' ? 'Toàn Cụm ST' : selectedStore}
+                    actionUrl="/cap-nhat-nhan-vien-ocr"
+                    actionLabel="Cập nhật số liệu NV"
+                    canUpdate={isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || '')}
+                    storageType={summary.isPeriodTargetCloudStored === false ? 'local' : 'cloud'}
+                    syncStatus={unsyncedCount > 0 ? 'unsynced' : 'synced'}
+                    tableReady={tableReady}
+                    tableName="employee_period_targets & daily_business_records"
+                    unsyncedCount={unsyncedCount}
+                    onSyncNow={handleSyncCloud}
+                    sqlDdl={EMPLOYEE_PERIOD_TARGETS_SQL}
+                />
+            </div>
+
+            {/* TẦNG 2: HEADER TIÊU ĐỀ */}
+            <div className={`mx-auto mb-3 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3 sm:p-3.5 transition-all ${viewMode === 'WITH_DAILY' ? 'max-w-full md:max-w-6xl xl:max-w-7xl' : 'max-w-[960px]'}`}>
+                <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200 shrink-0">
+                        <Trophy className="w-4.5 h-4.5" />
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -517,29 +561,8 @@ export default function EmployeeCumulativeRankingPage() {
                                 Sức Khỏe Nhân Viên
                             </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 font-medium">
-                            Xếp hạng doanh thu nhân viên theo mốc thời gian từ ngày A đến ngày B • Số tổng là Doanh thu lũy kế của ST
-                        </p>
                     </div>
                 </div>
-            </div>
-
-            {/* BÁO CÁO TRẠNG THÁI LƯU TRỮ CLOUD & LOCALSTORAGE (MANDATORY RULE) */}
-            <div className={`mx-auto mb-3 transition-all ${viewMode === 'WITH_DAILY' ? 'max-w-full md:max-w-6xl xl:max-w-7xl' : 'max-w-[960px]'}`}>
-                <CloudDataSyncStatusBanner
-                    storageType={summary.isPeriodTargetCloudStored === false ? 'local' : 'cloud'}
-                    syncStatus={unsyncedCount > 0 ? 'unsynced' : 'synced'}
-                    tableReady={tableReady}
-                    tableName="employee_period_targets & daily_business_records"
-                    unsyncedCount={unsyncedCount}
-                    onSyncNow={handleSyncCloud}
-                    sqlDdl={EMPLOYEE_PERIOD_TARGETS_SQL}
-                    customMessage={
-                        summary.targetSource === 'PERIOD'
-                            ? `Đang áp dụng Target giai đoạn "${summary.activePeriodTitle}" (${summary.isPeriodTargetCloudStored ? 'Đã lưu Cloud' : 'Chỉ lưu Local Cache'})`
-                            : 'Target nhân sự tính theo cấu hình tháng hoặc phiên làm việc'
-                    }
-                />
             </div>
 
             {/* THANH ĐIỀU KHIỂN & BỘ LỌC */}

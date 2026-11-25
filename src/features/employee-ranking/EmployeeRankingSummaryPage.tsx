@@ -33,7 +33,7 @@ import { isGuestDemoStore, GUEST_DEMO_STORE } from '../../core/lib/guestDemoStor
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
 import { useExcelExportPermission } from '../../shared/hooks/useExcelExportPermission';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import PerformanceConfigModal from '../employee-performance/components/PerformanceConfigModal';
 import EmployeeRankingKpiCards from './components/EmployeeRankingKpiCards';
 import EmployeeRankingTable, { type SortField } from './components/EmployeeRankingTable';
@@ -294,6 +294,21 @@ export default function EmployeeRankingSummaryPage() {
 
     useEffect(() => {
         loadAllData();
+    }, [selectedStore, selectedMonth, selectedYear]);
+
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRefresh = () => {
+            loadAllData();
+        };
+        window.addEventListener('saleshub:records-updated', handleRefresh);
+        window.addEventListener('saleshub:employee-sessions-updated', handleRefresh);
+        window.addEventListener('focus', handleRefresh);
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRefresh);
+            window.removeEventListener('saleshub:employee-sessions-updated', handleRefresh);
+            window.removeEventListener('focus', handleRefresh);
+        };
     }, [selectedStore, selectedMonth, selectedYear]);
 
     // 4. BẢN ĐỒ NHÂN VIÊN -> ST & MAP DỮ LIỆU TỪ PHIÊN
@@ -936,7 +951,7 @@ export default function EmployeeRankingSummaryPage() {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50/70 p-2 sm:p-4 md:p-6">
+        <div className="min-h-screen bg-slate-50/70 p-2 sm:p-4 md:p-6 space-y-3">
             {/* THÔNG BÁO TOAST */}
             {toastMessage && (
                 <div role="status" aria-live="polite" className="fixed top-4 right-4 z-50 bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-700 text-xs font-bold flex items-center gap-2 backdrop-blur-md">
@@ -945,13 +960,33 @@ export default function EmployeeRankingSummaryPage() {
                 </div>
             )}
 
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <div className="max-w-[960px] mx-auto">
+                <UnifiedReportStatusBar
+                    latestDataDate={latestSession?.report_date || getYesterdayDateString()}
+                    expectedDate={getYesterdayDateString()}
+                    sessionTitle={latestSession?.session_title}
+                    lastUpdatedAt={latestSession?.created_at}
+                    lastUpdatedBy={latestSession?.created_by}
+                    storeName={selectedStore === 'all' ? 'Toàn Cụm ST' : selectedStore}
+                    actionUrl="/cap-nhat-nhan-vien-ocr"
+                    actionLabel="Cập nhật số liệu NV"
+                    canUpdate={canManage}
+                    storageType="cloud"
+                    syncStatus={loading ? 'syncing' : latestSession ? 'synced' : 'unsynced'}
+                    tableReady={true}
+                    tableName="employee_data_sessions"
+                    onSyncNow={loadAllData}
+                />
+            </div>
+
             {/* THANH ĐIỀU KHIỂN & BỘ LỌC (CONTROLS BAR) */}
-            <div className="max-w-[960px] mx-auto mb-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4">
+            <div className="max-w-[960px] mx-auto mb-3.5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3 sm:p-3.5">
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
                     {/* TIÊU ĐỀ & TRẠNG THÁI */}
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-sm shrink-0">
-                            <Trophy className="w-5 h-5" aria-hidden="true" />
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-blue-700 flex items-center justify-center text-white shadow-xs shrink-0">
+                            <Trophy className="w-4.5 h-4.5" aria-hidden="true" />
                         </div>
                         <div>
                             <div className="flex items-center gap-2 flex-wrap">
@@ -962,9 +997,6 @@ export default function EmployeeRankingSummaryPage() {
                                     Sức Khỏe Nhân Sự
                                 </span>
                             </div>
-                            <p className="text-[11px] text-slate-600 font-medium">
-                                Tổng hợp đa chiều: Xếp hạng Doanh thu &amp; Tiến độ Thi đua tổng hợp
-                            </p>
                         </div>
                     </div>
 
@@ -1161,18 +1193,6 @@ export default function EmployeeRankingSummaryPage() {
                         </button>
                     )}
                 </div>
-            </div>
-
-            {/* THANH ĐỘ TƯƠI DỮ LIỆU */}
-            <div className="max-w-[960px] mx-auto mb-3">
-                <ReportDataFreshnessBar
-                    latestDataDate={latestSession?.report_date || getYesterdayDateString()}
-                    lastUpdatedAt={latestSession?.created_at}
-                    lastUpdatedBy={latestSession?.created_by}
-                    sessionTitle={latestSession?.session_title}
-                    storeName={selectedStore === 'all' ? 'Toàn Cụm' : selectedStore}
-                    actionUrl="/cap-nhat-nhan-vien-ocr"
-                />
             </div>
 
             {/* VÙNG XUẤT BÁO CÁO (EXPORT CONTAINER ĐƯỢC CĂN CHỈNH MOBILE-FIRST 960PX) */}

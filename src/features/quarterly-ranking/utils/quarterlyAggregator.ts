@@ -436,6 +436,11 @@ export function aggregateQuarterlyRankingData(params: AggregateParams): {
         rate: sortedByEmu[0].emulation_rate
     } : null;
 
+    // Trích xuất session mới nhất trong kỳ để phục vụ thanh độ mới dữ liệu (Tầng 2)
+    const allSessions = Object.values(monthlySessions).flat();
+    const sortedSessions = [...allSessions].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    const latestSession = sortedSessions[0] || null;
+
     const summary: QuarterlySummary = {
         totalEmployees: totalCount,
         totalRevenueQd: Math.round(totalRevenueQd * 10) / 10,
@@ -453,7 +458,10 @@ export function aggregateQuarterlyRankingData(params: AggregateParams): {
         totalCampaignsTracked,
         fullyAchievedEmulationCount,
         consistentEmulationCount,
-        top1EmulationEmployee: top1Emu
+        top1EmulationEmployee: top1Emu,
+        latestReportDate: latestSession?.report_date || null,
+        latestUpdatedAt: latestSession?.created_at || null,
+        latestCreatedBy: latestSession?.created_by || null
     };
 
     return { rows: rawRows, summary };

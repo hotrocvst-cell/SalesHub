@@ -82,17 +82,16 @@ export default function VideoRecorderActions({
                 <div className="flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700">
                     <button
                         type="button"
-                        onClick={() => onChangeRecordingMode('microphone')}
+                        onClick={() => onChangeRecordingMode('both')}
                         disabled={isRecording}
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1 ${
-                            recordingMode === 'microphone'
-                                ? 'bg-blue-600 text-white shadow-xs'
+                            recordingMode === 'both'
+                                ? 'bg-emerald-600 text-white shadow-xs'
                                 : 'text-slate-400 hover:text-white'
                         }`}
-                        title="Thu âm thực tế qua Micro (thu tiếng loa ngoài + tiếng nhân viên)"
+                        title="Kết hợp cả Micro và Nhạc KM"
                     >
-                        <Mic className="w-3 h-3" />
-                        <span>Microphone</span>
+                        <span>Cả hai</span>
                     </button>
 
                     <button
@@ -106,22 +105,23 @@ export default function VideoRecorderActions({
                         }`}
                         title="Trộn trực tiếp luồng audio KM kỹ thuật số vào video"
                     >
-                        <Radio className="w-3 h-3" />
+                        <Radio className="w-3 h-3" aria-hidden="true" />
                         <span>Trộn Nhạc KM</span>
                     </button>
 
                     <button
                         type="button"
-                        onClick={() => onChangeRecordingMode('both')}
+                        onClick={() => onChangeRecordingMode('microphone')}
                         disabled={isRecording}
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1 ${
-                            recordingMode === 'both'
-                                ? 'bg-emerald-600 text-white shadow-xs'
+                            recordingMode === 'microphone'
+                                ? 'bg-blue-600 text-white shadow-xs'
                                 : 'text-slate-400 hover:text-white'
                         }`}
-                        title="Kết hợp cả Micro và Nhạc KM"
+                        title="Thu âm thực tế qua Micro (thu tiếng loa ngoài + tiếng nhân viên)"
                     >
-                        <span>Cả hai</span>
+                        <Mic className="w-3 h-3" aria-hidden="true" />
+                        <span>Microphone</span>
                     </button>
                 </div>
             </div>

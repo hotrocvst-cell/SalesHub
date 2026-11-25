@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type { UserRole } from '../../shared/contexts/AuthContext';
 import type { BadgeColorTheme } from './badgeConfig';
+import { CLUSTER_290_TCD_STORES } from '../config/constants';
 
 export interface SystemPagePermission {
     id?: string;
@@ -42,7 +43,8 @@ export const GUEST_RESTRICTED_CONFIG_PATHS = [
     '/quan-ly-tai-khoan',
     '/phan-quyen-sieu-thi',
     '/quan-tri-he-thong',
-    '/quan-tri-he-thong/tai-khoan-trai-nghiem'
+    '/quan-tri-he-thong/tai-khoan-trai-nghiem',
+    '/sao-luu-he-thong'
 ];
 
 export function isGuestPathRestricted(path: string): boolean {
@@ -423,6 +425,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allowed_excel_roles: ['ADMIN']
     },
     {
+        page_key: 'tra_cham_bao_hiem',
+        page_name: 'Trả chậm & Bảo hiểm',
+        path: '/tra-cham-bao-hiem',
+        group_title: 'TIỆN ÍCH BÁN HÀNG',
+        description: 'Công cụ tính toán giá bán sản phẩm trả góp/tiền mặt, mua kèm bảo hiểm rơi vỡ, mở rộng, khoản vay & kịch bản chốt deal',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'], // Mặc định Admin & Trưởng ca cụm 290 TCD theo Quy chuẩn 4
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 11.6,
+        badge_enabled: true,
+        badge_icon: '⚡',
+        badge_text: 'Mới',
+        badge_color: 'blue',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
+    {
         page_key: 'xmusic_playlist',
         page_name: 'Xmusic Playlist',
         path: '/xmusic-playlist',
@@ -728,6 +747,21 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_icon: '✨',
         badge_text: 'Demo',
         badge_color: 'amber'
+    },
+    {
+        page_key: 'sao_luu_he_thong',
+        page_name: 'Sao Lưu & Khôi Phục Hệ Thống',
+        path: '/sao-luu-he-thong',
+        group_title: 'HỆ THỐNG & CẤU HÌNH',
+        description: 'Sao lưu toàn bộ 41 bảng dữ liệu Supabase, tự động đẩy về Google Drive và khôi phục sang tài khoản mới',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 17,
+        badge_enabled: true,
+        badge_icon: '💾',
+        badge_text: 'Backup',
+        badge_color: 'blue'
     }
 ];
 

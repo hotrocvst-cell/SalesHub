@@ -1,8 +1,27 @@
+import type { UserRole } from '../../shared/contexts/AuthContext';
+
 // Danh sách ST được cấp quyền vận hành hệ thống
 export const ALLOWED_STORES = [
     'TGD_BRV_VTA - 290 Trương Công Định',
     'AAR_BRV_VTA - 290 Trương Công Định'
 ];
+
+/**
+ * Danh sách định danh ST thuộc Cụm 290 Trương Công Định (bao gồm TGD và Topzone / AAR)
+ * Dùng cho cấu hình phân quyền các trang / tính năng mới (thử nghiệm / pilot)
+ */
+export const CLUSTER_290_TCD_STORES: string[] = [
+    '111 - TGD_BRV_VTA - 290 Trương Công Định',
+    '10335 - AAR_BRV_VTA - 290 Trương Công Định',
+    'TGD_BRV_VTA - 290 Trương Công Định',
+    'AAR_BRV_VTA - 290 Trương Công Định'
+];
+
+/**
+ * Danh sách vai trò mặc định cho các trang / tính năng mới trong giai đoạn thử nghiệm (Pilot)
+ * Bên cạnh mở quyền cho ADMIN, đồng thời mở thêm cho user TC (Trưởng ca) của Cụm 290 Trương Công Định
+ */
+export const DEFAULT_PILOT_ROLES: UserRole[] = ['ADMIN', 'TRUONG_CA'];
 
 // Cấu hình nhận diện từ khóa thi đua ngành hàng
 export const CAMPAIGN_CONFIG = [

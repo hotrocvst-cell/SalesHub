@@ -76,12 +76,6 @@ export default function CoinFlipCard({ soundEnabled }: Props) {
             if (soundEnabled) playFeedbackTone('win');
         };
 
-        const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        if (prefersReducedMotion) {
-            timerRef.current = window.setTimeout(finalize, 260);
-            return;
-        }
-
         const durationMs = 1650;
         const startTime = performance.now();
         let lastHalfTurn = Math.floor(startDeg / 180);

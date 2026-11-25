@@ -26,8 +26,7 @@ import type {
     ClusterTargetConfigItem,
     ClusterAssessmentData
 } from '../cluster-report/types';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
 import type { AssessmentTemplate } from '../../shared/components/report/ReportAssessmentModal';
 
@@ -164,6 +163,32 @@ export default function MonthlyReportPage() {
         setSelectedDate('latest');
     }, [selectedMonth, selectedYear]);
 
+    // Tự động làm mới dữ liệu khi người dùng cập nhật số liệu ở trang khác hoặc quay lại tab này
+    useEffect(() => {
+        const handleRecordsUpdated = () => {
+            loadAllMonthlyData();
+        };
+        const handleWindowFocus = () => {
+            loadAllMonthlyData();
+        };
+
+        window.addEventListener('saleshub:records-updated', handleRecordsUpdated);
+        window.addEventListener('focus', handleWindowFocus);
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                loadAllMonthlyData();
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        return () => {
+            window.removeEventListener('saleshub:records-updated', handleRecordsUpdated);
+            window.removeEventListener('focus', handleWindowFocus);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+    }, [selectedMonth, selectedYear]);
+
     // 5. Danh sách ST phân quyền
     const allStoreList = useMemo(() => {
         const s = new Set<string>();
@@ -247,6 +272,31 @@ export default function MonthlyReportPage() {
         if (!activeReportDate) return [];
         return records.filter(r => r.reportDate === activeReportDate);
     }, [records, activeReportDate]);
+
+    // Metadata phiên cập nhật mới nhất theo ngày đang xem (activeReportDate) và ST đang chọn
+    const latestRecordMeta = useMemo(() => {
+        if (!records || records.length === 0) {
+            return { updatedAt: null as string | null, updatedBy: null as string | null };
+        }
+        let matched = records;
+        if (activeReportDate) {
+            const inDate = matched.filter(r => r.reportDate === activeReportDate);
+            if (inDate.length > 0) matched = inDate;
+        }
+        if (selectedStore !== 'all') {
+            const inStore = matched.filter(r => getShortStoreName(r.storeName) === selectedStore || isStoreMatch(r.storeName, selectedStore));
+            if (inStore.length > 0) matched = inStore;
+        }
+        const sorted = [...matched].sort((a, b) => {
+            const timeA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+            const timeB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+            return timeB - timeA;
+        });
+        return {
+            updatedAt: sorted[0]?.updatedAt || null,
+            updatedBy: sorted[0]?.updatedBy || null
+        };
+    }, [records, activeReportDate, selectedStore]);
 
     const currentRecord = useMemo<BusinessDayRecord | null>(() => {
         if (!activeReportDate || recordsInActiveDay.length === 0) return null;
@@ -357,38 +407,30 @@ export default function MonthlyReportPage() {
                 </div>
             )}
 
-            {/* TẦNG 1: BANNER BÁO CÁO TRẠNG THÁI LƯU TRỮ CLOUD (RULE 8) */}
-            <div data-html2canvas-ignore="true" data-export-ignore="true">
-                <CloudDataSyncStatusBanner
-                    compact={true}
-                    storageType="cloud"
-                    syncStatus={loading ? 'syncing' : records.length > 0 ? 'synced' : 'unsynced'}
-                    tableReady={true}
-                    tableName="daily_business_records"
-                    lastSyncTime={records[0]?.updatedAt}
-                    onSyncNow={loadAllMonthlyData}
-                />
-            </div>
-
-            {/* TẦNG 2: CHI TIẾT PHIÊN DỮ LIỆU & ĐỘ MỚI CLOUD */}
-            <ReportDataFreshnessBar
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
                 latestDataDate={activeReportDate || (availableDates.length > 0 ? availableDates[0] : null)}
                 expectedDate={getYesterdayDateString()}
-                lastUpdatedAt={records[0]?.updatedAt}
-                lastUpdatedBy={records[0]?.updatedBy}
+                sessionTitle={activeReportDate ? `Phiên chốt ngày ${formatDate(activeReportDate)}` : undefined}
+                lastUpdatedAt={latestRecordMeta.updatedAt}
+                lastUpdatedBy={latestRecordMeta.updatedBy}
                 storeName={selectedStore === 'all' ? 'Toàn cụm ST phụ trách' : selectedStore}
                 actionUrl="/cap-nhat-ocr"
                 actionLabel="Cập nhật số liệu LK"
                 canUpdate={!isGuest && (isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || ''))}
-                compact={true}
+                storageType="cloud"
+                syncStatus={loading ? 'syncing' : records.length > 0 ? 'synced' : 'unsynced'}
+                tableReady={true}
+                tableName="daily_business_records"
+                onSyncNow={loadAllMonthlyData}
             />
 
-            {/* TẦNG 3: TIÊU ĐỀ BÁO CÁO & SUB-TABS SEGMENTED CHUYỂN ĐỔI 3 CHẾ ĐỘ */}
-            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-700 font-bold shrink-0">
-                            <Layers className="w-5 h-5" aria-hidden="true" />
+            {/* TẦNG 2: TIÊU ĐỀ BÁO CÁO & SUB-TABS SEGMENTED CHUYỂN ĐỔI 3 CHẾ ĐỘ */}
+            <div className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-700 font-bold shrink-0">
+                            <Layers className="w-4.5 h-4.5" aria-hidden="true" />
                         </div>
                         <div>
                             <div className="flex items-center gap-2 flex-wrap">
@@ -399,9 +441,6 @@ export default function MonthlyReportPage() {
                                     Kỳ T{selectedMonth}/{selectedYear}
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                                Trung tâm phân tích lũy kế: Tiến độ thi đua, Sức khỏe cụm ST và Nhịp bán hàng theo ngày
-                            </p>
                         </div>
                     </div>
 

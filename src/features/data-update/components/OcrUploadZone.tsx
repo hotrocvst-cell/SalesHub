@@ -215,7 +215,7 @@ export default function OcrUploadZone({
                     title="1. Doanh Thu QĐ"
                     description={
                         mode === 'STORE'
-                            ? 'Ảnh Thẻ Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ, Target, TB 3 Tháng, % TT Doanh thu.'
+                            ? 'Ảnh Thẻ Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ,...'
                             : 'Ảnh Lưới Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ (chọn nhiều ảnh nếu cuộn ngang/dọc).'
                     }
                     theme="blue"
@@ -320,7 +320,7 @@ export default function OcrUploadZone({
                             <p className="text-[10.5px] text-purple-900 bg-purple-50/80 border border-purple-200 px-2 py-1 rounded-lg mt-1.5 font-medium leading-relaxed">
                                 {mode === 'STORE' ? (
                                     <>
-                                        <strong>Ảnh thi đua cụm:</strong> Hỗ trợ Ma trận Realtime (cột Target Ngày), Ma trận Lũy kế hoặc bảng dọc Dark Mode.
+                                        <strong>Ảnh thi đua cụm:</strong> Hỗ trợ Ma trận Realtime (cột Target Ngày), Ma trận Lũy kế hoặc bảng dọc.
                                     </>
                                 ) : (
                                     <>

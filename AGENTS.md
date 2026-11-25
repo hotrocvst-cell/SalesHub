@@ -30,7 +30,7 @@ Khi có bất kỳ xung đột nào về quy chuẩn, dữ liệu gợi ý hoặ
 ## 3. Quy trình phối hợp chuẩn theo loại yêu cầu
 
 ### A. Tạo trang, phân hệ hoặc tính năng giao diện mới
-1. **Giữ nguyên Quy tắc #4 (`GEMINI.md` / `.agents/rules/new_page_workflow_rules.md`)**: Tuyệt đối không viết code ngay; luôn trình bày kế hoạch tổng quan (Mục tiêu, Bố cục Mobile-First, Mô hình dữ liệu Supabase Cloud-first, Đồng bộ 4 điểm chốt chặn & quyền mặc định `ADMIN`) để Boss phê duyệt trước.
+1. **Giữ nguyên Quy tắc #4 (`GEMINI.md` / `.agents/rules/new_page_workflow_rules.md`)**: Tuyệt đối không viết code ngay; luôn trình bày kế hoạch tổng quan (Mục tiêu, Bố cục Mobile-First, Mô hình dữ liệu Supabase Cloud-first, Đồng bộ 4 điểm chốt chặn & quyền mặc định `ADMIN` & Trưởng ca cụm 290 TCD) để Boss phê duyệt trước.
 2. **Giai đoạn lên phương án (Planning)**:
    - Dùng `ui-ux-pro-max` tra nhanh UX pattern, cấu trúc biểu đồ hoặc layout mobile phù hợp nếu có thành phần trực quan mới.
    - Dùng tư duy `shape` của `impeccable` (chế độ `Operate`) để chốt luồng đọc dọc trên smartphone, mật độ hiển thị và các trạng thái dữ liệu (`loading`, `empty`, `error`).

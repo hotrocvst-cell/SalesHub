@@ -1,4 +1,4 @@
-export type PrintCategoryKey = 'sticker' | 'popup' | 'sales' | 'work' | 'decor';
+export type PrintCategoryKey = 'sticker' | 'popup' | 'sales' | 'work' | 'decor' | 'record';
 
 export type PaperSize = 'A4' | 'A5';
 

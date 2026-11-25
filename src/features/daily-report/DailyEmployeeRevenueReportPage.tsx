@@ -60,8 +60,7 @@ import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
 import ReportActionButtons, { type AssessmentTemplate } from '../../shared/components/report/ReportActionButtons';
 import { calculate8KScale } from '../../shared/utils/exportImage';
-import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
-import ReportDataFreshnessBar from '../../shared/components/report/ReportDataFreshnessBar';
+import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
 import DailyEmployeeRevenueOcrModal from './components/DailyEmployeeRevenueOcrModal';
 import {
     DAILY_EMPLOYEE_REVENUE_SESSIONS_SQL,
@@ -372,9 +371,17 @@ export default function DailyEmployeeRevenueReportPage() {
         return allShiftEmployees.some(e => (e.quantity || 0) > 0);
     }, [allShiftEmployees]);
 
-    const hasInstallmentData = useMemo(() => {
-        return allShiftEmployees.some(e => (e.installment_revenue || 0) > 0 || (e.installment_rate || 0) > 0);
+    const hasInstallmentRevenue = useMemo(() => {
+        return allShiftEmployees.some(e => (e.installment_revenue || 0) > 0);
     }, [allShiftEmployees]);
+
+    const hasInstallmentRate = useMemo(() => {
+        return allShiftEmployees.some(e => (e.installment_rate || 0) > 0);
+    }, [allShiftEmployees]);
+
+    const hasInstallmentData = useMemo(() => {
+        return hasInstallmentRevenue || hasInstallmentRate;
+    }, [hasInstallmentRevenue, hasInstallmentRate]);
 
     const hasReturnQdData = useMemo(() => {
         return allShiftEmployees.some(e => (e.revenue_return_qd || 0) !== 0);
@@ -385,10 +392,11 @@ export default function DailyEmployeeRevenueReportPage() {
         let width = 218; // STT (34) + Đ.GIÁ (54) + NHÂN VIÊN (130)
         if (hasQuantityData) width += 36;
         if (hasQdData) width += 116; // DTQĐ (72) + % ST (44)
-        if (hasInstallmentData) width += 108; // T.Góp QĐ (64) + % TG (44)
+        if (hasInstallmentRevenue) width += 64; // T.Góp QĐ (64)
+        if (hasInstallmentRate) width += 44; // % TG (44)
         if (hasReturnQdData) width += 68;
         return `${width}px`;
-    }, [hasQuantityData, hasQdData, hasInstallmentData, hasReturnQdData]);
+    }, [hasQuantityData, hasQdData, hasInstallmentRevenue, hasInstallmentRate, hasReturnQdData]);
 
     // Chiều rộng badge mã nhân viên tự động thích ứng theo mã dài nhất trong bảng để thẳng cột thẳng lề
     const maxIdLength = useMemo(() => {
@@ -715,7 +723,8 @@ export default function DailyEmployeeRevenueReportPage() {
                 belowAvgEmployees,
                 zeroOrNegativeEmployees,
                 zeroInstallmentEmployees,
-                hasInstallmentData
+                hasInstallmentRevenue,
+                hasInstallmentRate
             );
 
             await navigator.clipboard.writeText(text);
@@ -738,8 +747,8 @@ export default function DailyEmployeeRevenueReportPage() {
             `----------------------------------------`,
             `💰 DOANH SỐ CA:`,
             `• DT Quy đổi: ${formatValue(summary.totalRevenueQd)} tr`,
-            ...(hasInstallmentData
-                ? [`• DT Trả góp QĐ: ${formatValue(summary.totalInstallmentRevenue)} tr (Tỷ trọng TG: ${summary.avgInstallmentRate}%)`]
+            ...(hasInstallmentRevenue
+                ? [`• DT Trả góp QĐ: ${formatValue(summary.totalInstallmentRevenue)} tr${hasInstallmentRate ? ` (Tỷ trọng TG: ${summary.avgInstallmentRate}%)` : ''}`]
                 : []),
             `• Sản lượng: ${summary.totalQuantity} máy/món`,
             `• TB nhân sự: ${formatValue(summary.avgRevenueQd)} tr/bạn`,
@@ -754,7 +763,7 @@ export default function DailyEmployeeRevenueReportPage() {
             `----------------------------------------`,
             `🥇 TOP NHÂN SỰ DẪN ĐẦU CA:`,
             ...(topLeadingEmployees.length > 0
-                ? topLeadingEmployees.slice(0, 3).map((e, idx) => `  ${idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'} ${getShortenedEmployeeName(e.full_name)}: ${formatValue(e.revenue_qd)} tr${hasInstallmentData ? ` • TG: ${e.installment_rate}%` : ''}`)
+                ? topLeadingEmployees.slice(0, 3).map((e, idx) => `  ${idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'} ${getShortenedEmployeeName(e.full_name)}: ${formatValue(e.revenue_qd)} tr${hasInstallmentRevenue ? ` • TG: ${formatValue(e.installment_revenue)}tr` : ''}${hasInstallmentRate ? ` (${e.installment_rate}%)` : ''}`)
                 : ['  • Đang cập nhật']),
             `----------------------------------------`,
             `⚠️ CÁC BẠN CHƯA CÓ SỐ / CẦN TĂNG TỐC:`,
@@ -774,7 +783,8 @@ export default function DailyEmployeeRevenueReportPage() {
             belowAvgEmployees,
             zeroOrNegativeEmployees,
             zeroInstallmentEmployees,
-            hasInstallmentData
+            hasInstallmentRevenue,
+            hasInstallmentRate
         );
 
         return [
@@ -797,7 +807,7 @@ export default function DailyEmployeeRevenueReportPage() {
                 content: fullZaloText
             }
         ];
-    }, [allShiftEmployees, displayStoreTitle, reportDate, summary, topLeadingEmployees, belowAvgEmployees, zeroOrNegativeEmployees, zeroInstallmentEmployees, hasInstallmentData]);
+    }, [allShiftEmployees, displayStoreTitle, reportDate, summary, topLeadingEmployees, belowAvgEmployees, zeroOrNegativeEmployees, zeroInstallmentEmployees, hasInstallmentRevenue, hasInstallmentRate]);
 
     return (
         <div className="max-w-[1720px] mx-auto space-y-4 pb-16 antialiased">
@@ -813,22 +823,8 @@ export default function DailyEmployeeRevenueReportPage() {
                 </div>
             )}
 
-            {/* TẦNG 1: BANNER BÁO CÁO TRẠNG THÁI LƯU TRỮ CLOUD (RULE 8) */}
-            <div data-html2canvas-ignore="true" data-export-ignore="true">
-                <CloudDataSyncStatusBanner
-                    compact={true}
-                    storageType={cloudSession ? 'cloud' : 'local'}
-                    syncStatus={cloudSession ? 'synced' : 'unsynced'}
-                    tableReady={!isTableMissing}
-                    tableName="daily_employee_revenue_sessions"
-                    sqlDdl={isAdmin ? DAILY_EMPLOYEE_REVENUE_SESSIONS_SQL : undefined}
-                    lastSyncTime={cloudSession?.updated_at || cloudSession?.session_time}
-                    onSyncNow={loadCloudSession}
-                />
-            </div>
-
-            {/* TẦNG 2: CHI TIẾT PHIÊN DỮ LIỆU & ĐỘ MỚI CLOUD */}
-            <ReportDataFreshnessBar
+            {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
+            <UnifiedReportStatusBar
                 latestDataDate={cloudSession?.report_date || reportDate}
                 expectedDate={getYesterdayDateString()}
                 sessionTitle={cloudSession?.screenshot_time_str ? `Phiên ${cloudSession.screenshot_time_str}` : (cloudSession?.session_time ? `Phiên ${new Date(cloudSession.session_time).toLocaleTimeString('vi-VN')}` : undefined)}
@@ -838,34 +834,29 @@ export default function DailyEmployeeRevenueReportPage() {
                 actionUrl="/cap-nhat-nv"
                 actionLabel="Cập nhật phiên NV"
                 canUpdate={!currentUser?.is_guest && (isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || ''))}
-                compact={true}
+                storageType={cloudSession ? 'cloud' : 'local'}
+                syncStatus={cloudSession ? 'synced' : 'unsynced'}
+                tableReady={!isTableMissing}
+                tableName="daily_employee_revenue_sessions"
+                sqlDdl={isAdmin ? DAILY_EMPLOYEE_REVENUE_SESSIONS_SQL : undefined}
+                onSyncNow={loadCloudSession}
             />
 
-            {/* TẦNG 3: KHỐI TIÊU ĐỀ BÁO CÁO */}
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-700 font-bold shrink-0">
-                        <Users className="w-5 h-5" aria-hidden="true" />
+            {/* TẦNG 2: KHỐI TIÊU ĐỀ BÁO CÁO */}
+            <div className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-700 font-bold shrink-0">
+                        <Users className="w-4.5 h-4.5" aria-hidden="true" />
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                            <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
                                 Báo Cáo Doanh Thu Nhân Viên
                             </h1>
                             <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border bg-blue-100 text-blue-900 border-blue-200">
                                 Theo Ca / Ngày
                             </span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                            <span>Kỳ số liệu:</span>
-                            <span className="text-blue-800 font-bold bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded text-[10px]">
-                                Ngày {formatDate(cloudSession?.report_date || reportDate)}
-                            </span>
-                            <span>• ST:</span>
-                            <span className="text-slate-800 font-bold">
-                                {formatStoreDisplayName(selectedStore)}
-                            </span>
-                        </p>
                     </div>
                 </div>
 
@@ -1313,12 +1304,17 @@ export default function DailyEmployeeRevenueReportPage() {
                                         <div className="text-base sm:text-lg font-black text-[#fde047]">{formatValue(summary.totalRevenueQd)} <span className="text-[9px] font-medium text-amber-200">tr</span></div>
                                     </div>
                                 )}
-                                {hasInstallmentData && (
+                                {hasInstallmentRate ? (
                                     <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-2 min-w-[65px]">
                                         <div className="text-[9.5px] text-amber-200 font-bold uppercase">% Trả góp</div>
                                         <div className="text-base sm:text-lg font-black text-white">{summary.avgInstallmentRate}%</div>
                                     </div>
-                                )}
+                                ) : hasInstallmentRevenue ? (
+                                    <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl p-2 min-w-[70px]">
+                                        <div className="text-[9.5px] text-amber-200 font-bold uppercase">DT Trả góp</div>
+                                        <div className="text-base sm:text-lg font-black text-white">{formatValue(summary.totalInstallmentRevenue)} <span className="text-[9px] font-medium text-amber-200">tr</span></div>
+                                    </div>
+                                ) : null}
                             </div>
                         </div>
 
@@ -1347,13 +1343,17 @@ export default function DailyEmployeeRevenueReportPage() {
                                         <CreditCard className="w-4 h-4" aria-hidden="true" />
                                     </div>
                                     <div className="min-w-0">
-                                        <div className="text-[10px] font-extrabold text-purple-900 uppercase truncate">Trả Góp QĐ &amp; % Tỷ Trọng TG</div>
+                                        <div className="text-[10px] font-extrabold text-purple-900 uppercase truncate">
+                                            {hasInstallmentRate ? 'Trả Góp QĐ & % Tỷ Trọng TG' : 'Doanh Thu Trả Góp QĐ'}
+                                        </div>
                                         <div className="text-sm sm:text-base font-black text-purple-800 leading-tight">
                                             {formatValue(summary.totalInstallmentRevenue)} <span className="text-[10px] font-semibold text-purple-700">tr</span>
                                         </div>
-                                        <div className="text-[10px] text-purple-800 font-semibold truncate">
-                                            Tỷ trọng trả góp: {summary.avgInstallmentRate}%
-                                        </div>
+                                        {hasInstallmentRate && (
+                                            <div className="text-[10px] text-purple-800 font-semibold truncate">
+                                                Tỷ trọng trả góp: {summary.avgInstallmentRate}%
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -1438,11 +1438,11 @@ export default function DailyEmployeeRevenueReportPage() {
                                                     )}
 
                                                     {/* DT Trả góp QĐ & % Tỷ trọng */}
-                                                    {hasInstallmentData && (
+                                                    {hasInstallmentRevenue && (
                                                         <div className="flex items-baseline justify-between text-[11px]">
                                                             <span className="text-slate-600 font-semibold">Trả góp QĐ:</span>
                                                             <span className="font-extrabold text-emerald-700">
-                                                                {formatValue(emp.installment_revenue)} tr ({emp.installment_rate}%)
+                                                                {formatValue(emp.installment_revenue)} tr{hasInstallmentRate ? ` (${emp.installment_rate}%)` : ''}
                                                             </span>
                                                         </div>
                                                     )}
@@ -1509,9 +1509,9 @@ export default function DailyEmployeeRevenueReportPage() {
 
                             {/* HIỂN THỊ DẠNG THẺ CHIP CÂN ĐỐI (FLEX-WRAP CHIPS) */}
                             {reminderViewMode === 'CARDS' ? (
-                                <div className={`grid grid-cols-1 ${(hasQdData ? 1 : 0) + (zeroOrNegativeEmployees.length > 0 ? 1 : 0) + (hasInstallmentData ? 1 : 0) >= 3
+                                <div className={`grid grid-cols-1 ${(hasQdData ? 1 : 0) + (zeroOrNegativeEmployees.length > 0 ? 1 : 0) + (hasInstallmentRate ? 1 : 0) >= 3
                                     ? 'sm:grid-cols-3'
-                                    : (hasQdData ? 1 : 0) + (zeroOrNegativeEmployees.length > 0 ? 1 : 0) + (hasInstallmentData ? 1 : 0) === 2
+                                    : (hasQdData ? 1 : 0) + (zeroOrNegativeEmployees.length > 0 ? 1 : 0) + (hasInstallmentRate ? 1 : 0) === 2
                                         ? 'sm:grid-cols-2'
                                         : 'sm:grid-cols-1'
                                     } gap-2.5 items-stretch`}>
@@ -1610,8 +1610,8 @@ export default function DailyEmployeeRevenueReportPage() {
                                         </div>
                                     )}
 
-                                    {/* CỘT 3: CÓ DT NHƯNG 0% TRẢ GÓP - CHỈ HIỂN THỊ KHI CÓ DỮ LIỆU TRẢ GÓP */}
-                                    {hasInstallmentData && (
+                                    {/* CỘT 3: CÓ DT NHƯNG 0% TRẢ GÓP - CHỈ HIỂN THỊ KHI CÓ DỮ LIỆU TỶ TRỌNG TRẢ GÓP */}
+                                    {hasInstallmentRate && (
                                         <div className="bg-gradient-to-b from-blue-50/70 to-white border border-blue-200 rounded-2xl p-3 flex flex-col justify-between shadow-sm space-y-2.5 min-h-[150px]">
                                             <div className="space-y-0.5">
                                                 <div className="flex items-center justify-between">
@@ -1673,7 +1673,7 @@ export default function DailyEmployeeRevenueReportPage() {
                                             </thead>
                                             <tbody className="divide-y divide-slate-100 font-medium">
                                                 {allShiftEmployees
-                                                    .filter(e => e.is_below_avg || e.is_zero_or_negative || (hasInstallmentData && e.is_zero_installment))
+                                                    .filter(e => e.is_below_avg || e.is_zero_or_negative || (hasInstallmentRate && e.is_zero_installment))
                                                     .map(emp => (
                                                         <tr key={emp.employee_id} className="hover:bg-slate-50 transition">
                                                             <td className="py-2 px-2.5 font-extrabold text-slate-900 text-[11.5px] whitespace-nowrap">
@@ -1707,7 +1707,7 @@ export default function DailyEmployeeRevenueReportPage() {
                                                                             Dưới TB (-{formatValue(summary.avgRevenueQd - emp.revenue_qd)})
                                                                         </span>
                                                                     )}
-                                                                    {hasInstallmentData && emp.is_zero_installment && (
+                                                                    {hasInstallmentRate && emp.is_zero_installment && (
                                                                         <span className="px-1.5 py-0.5 bg-blue-100 text-blue-900 rounded text-[9.5px] font-bold">
                                                                             0% Trả góp
                                                                         </span>
@@ -1803,7 +1803,7 @@ export default function DailyEmployeeRevenueReportPage() {
                                         >
                                             &le; 0đ
                                         </button>
-                                        {hasInstallmentData && (
+                                        {hasInstallmentRate && (
                                             <button
                                                 type="button"
                                                 aria-pressed={filterCategory === 'ZERO_INSTALLMENT'}
@@ -1850,12 +1850,8 @@ export default function DailyEmployeeRevenueReportPage() {
                                                     <col style={{ width: '44px' }} />
                                                 </>
                                             )}
-                                            {hasInstallmentData && (
-                                                <>
-                                                    <col style={{ width: '64px' }} />
-                                                    <col style={{ width: '44px' }} />
-                                                </>
-                                            )}
+                                            {hasInstallmentRevenue && <col style={{ width: '64px' }} />}
+                                            {hasInstallmentRate && <col style={{ width: '44px' }} />}
                                             {hasReturnQdData && <col style={{ width: '68px' }} />}
                                         </colgroup>
                                         <thead className="sticky top-0 z-20 shadow-sm select-none">
@@ -1923,24 +1919,25 @@ export default function DailyEmployeeRevenueReportPage() {
                                                     </>
                                                 )}
 
-                                                {/* DT Trả Góp QĐ & % Tỷ Trọng TG (Nếu có) */}
-                                                {hasInstallmentData && (
-                                                    <>
-                                                        <th
-                                                            onClick={() => handleSort('installment')}
-                                                            className="py-1.5 px-1.5 text-right cursor-pointer hover:bg-slate-800 border-r border-slate-800 transition"
-                                                            title="DT Trả góp quy đổi (triệu đồng)"
-                                                        >
-                                                            <div className="flex items-center justify-end gap-0.5">
-                                                                <span>T.Góp</span>
-                                                                <ArrowUpDown className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
-                                                            </div>
-                                                        </th>
+                                                {/* DT Trả Góp QĐ (Nếu có) */}
+                                                {hasInstallmentRevenue && (
+                                                    <th
+                                                        onClick={() => handleSort('installment')}
+                                                        className="py-1.5 px-1.5 text-right cursor-pointer hover:bg-slate-800 border-r border-slate-800 transition"
+                                                        title="DT Trả góp quy đổi (triệu đồng)"
+                                                    >
+                                                        <div className="flex items-center justify-end gap-0.5">
+                                                            <span>T.Góp</span>
+                                                            <ArrowUpDown className="w-2.5 h-2.5 opacity-70" aria-hidden="true" />
+                                                        </div>
+                                                    </th>
+                                                )}
 
-                                                        <th className="py-1.5 px-1 text-right border-r border-slate-800" title="% Tỷ trọng trả góp">
-                                                            % TG
-                                                        </th>
-                                                    </>
+                                                {/* % Tỷ Trọng TG (Nếu có số liệu tỷ trọng bóc tách được) */}
+                                                {hasInstallmentRate && (
+                                                    <th className="py-1.5 px-1 text-right border-r border-slate-800" title="% Tỷ trọng trả góp">
+                                                        % TG
+                                                    </th>
                                                 )}
 
                                                 {/* DTQĐ Nhập trả (Nếu có) */}
@@ -2050,27 +2047,28 @@ export default function DailyEmployeeRevenueReportPage() {
                                                             </>
                                                         )}
 
-                                                        {/* 8. DT Trả Góp & 9. % TG (Nếu có) */}
-                                                        {hasInstallmentData && (
-                                                            <>
-                                                                <td className="py-1.5 px-1.5 text-right font-extrabold text-slate-800 text-[11.5px] border-r border-slate-100">
-                                                                    {row.installment_revenue > 0 ? (
-                                                                        <span className="text-purple-800">{formatValue(row.installment_revenue)}</span>
-                                                                    ) : (
-                                                                        <span className="text-slate-600 font-medium">0</span>
-                                                                    )}
-                                                                </td>
+                                                        {/* 8. DT Trả Góp (Nếu có) */}
+                                                        {hasInstallmentRevenue && (
+                                                            <td className="py-1.5 px-1.5 text-right font-extrabold text-slate-800 text-[11.5px] border-r border-slate-100">
+                                                                {row.installment_revenue > 0 ? (
+                                                                    <span className="text-purple-800">{formatValue(row.installment_revenue)}</span>
+                                                                ) : (
+                                                                    <span className="text-slate-600 font-medium">0</span>
+                                                                )}
+                                                            </td>
+                                                        )}
 
-                                                                <td className="py-1.5 px-1 text-right font-bold text-[11px] border-r border-slate-100">
-                                                                    {row.installment_rate > 0 ? (
-                                                                        <span className={row.installment_rate >= 30 ? 'text-emerald-800 font-black' : 'text-slate-700'}>
-                                                                            {row.installment_rate}%
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-rose-700 font-bold">0%</span>
-                                                                    )}
-                                                                </td>
-                                                            </>
+                                                        {/* 9. % TG (Nếu có số liệu tỷ trọng bóc tách được) */}
+                                                        {hasInstallmentRate && (
+                                                            <td className="py-1.5 px-1 text-right font-bold text-[11px] border-r border-slate-100">
+                                                                {row.installment_rate > 0 ? (
+                                                                    <span className={row.installment_rate >= 30 ? 'text-emerald-800 font-black' : 'text-slate-700'}>
+                                                                        {row.installment_rate}%
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="text-rose-700 font-bold">0%</span>
+                                                                )}
+                                                            </td>
                                                         )}
 
                                                         {/* 6b. DTQĐ Nhập trả (tr) (Nếu có) */}
@@ -2111,15 +2109,15 @@ export default function DailyEmployeeRevenueReportPage() {
                                                         </td>
                                                     </>
                                                 )}
-                                                {hasInstallmentData && (
-                                                    <>
-                                                        <td className="py-1.5 px-1.5 text-right text-purple-300 border-r border-slate-800 text-[11.5px]">
-                                                            {formatValue(summary.totalInstallmentRevenue)}
-                                                        </td>
-                                                        <td className="py-1.5 px-1 text-right text-amber-300 border-r border-slate-800 text-[11px]">
-                                                            {summary.avgInstallmentRate}%
-                                                        </td>
-                                                    </>
+                                                {hasInstallmentRevenue && (
+                                                    <td className="py-1.5 px-1.5 text-right text-purple-300 border-r border-slate-800 text-[11.5px]">
+                                                        {formatValue(summary.totalInstallmentRevenue)}
+                                                    </td>
+                                                )}
+                                                {hasInstallmentRate && (
+                                                    <td className="py-1.5 px-1 text-right text-amber-300 border-r border-slate-800 text-[11px]">
+                                                        {summary.avgInstallmentRate}%
+                                                    </td>
                                                 )}
                                                 {/* TỔNG DTQĐ NHẬP TRẢ */}
                                                 {hasReturnQdData && (

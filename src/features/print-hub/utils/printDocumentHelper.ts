@@ -81,6 +81,12 @@ export function buildStandalonePrintHtml(
     outline: none !important;
     background-color: transparent !important;
   }
+  #sal-print-paper.font-times,
+  #sal-print-paper[data-is-record="true"],
+  #sal-print-paper.font-times *,
+  #sal-print-paper[data-is-record="true"] * {
+    font-family: 'Times New Roman', Times, serif !important;
+  }
   ${scopedCss}
 </style>
 </head>
