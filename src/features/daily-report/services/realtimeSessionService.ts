@@ -329,10 +329,11 @@ export function convertStoreReportingDataToSessions(
                  isStoreMatch(e.store_name, s.storeRawName)
         );
 
-        const hasNewRevenue = (Number(s.revenueQd || 0) > 0 || Number(s.targetQd || 0) > 0 || Number(s.installmentQd || 0) > 0);
+        // Chấp nhận cả doanh thu âm (trường hợp ST nhập trả sản phẩm vượt doanh số bán)
+        const hasNewRevenue = (Number(s.revenueQd || 0) !== 0 || Number(s.targetQd || 0) > 0 || Number(s.installmentQd || 0) !== 0);
         let revItem: RevenueItem;
 
-        if (!hasNewRevenue && existingRecord?.revenue_data && (Number(existingRecord.revenue_data.rev || 0) > 0 || Number(existingRecord.revenue_data.target || 0) > 0)) {
+        if (!hasNewRevenue && existingRecord?.revenue_data && (Number(existingRecord.revenue_data.rev || 0) !== 0 || Number(existingRecord.revenue_data.target || 0) > 0)) {
             // Bảo lưu nguyên vẹn doanh thu đã có
             revItem = { ...(existingRecord.revenue_data as RevenueItem) };
         } else {

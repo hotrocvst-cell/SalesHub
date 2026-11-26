@@ -254,6 +254,16 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     shortDesc: 'Thẻ 240px tổng đài bảo hành — tự động điền tên ST & sửa số Hotline',
     variants: [{ label: 'Bản chuẩn 21 thẻ/A4', rel: 'in-ban-hang/in-phieu-tdbh.html' }],
   },
+  {
+    id: 'sls_vattu',
+    category: 'sales',
+    name: 'Phiếu Vật Tư Máy Lạnh',
+    shortDesc: 'Bảng giá vật tư lắp đặt & dịch vụ phát sinh máy lạnh (bản A5 & máy in nhiệt 80mm)',
+    variants: [
+      { label: 'Giấy in A5 (2 phiếu/trang)', rel: 'in-ban-hang/in-phieu-vat-tu-a5', paperSize: 'A5' },
+      { label: 'Giấy in nhiệt (80mm)', rel: 'in-ban-hang/in-phieu-vat-tu-nhiet', paperSize: 'A4' },
+    ],
+  },
 
   // 4. CÔNG VIỆC ST (4 công cụ, 6 mẫu gốc)
   {
@@ -282,6 +292,13 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
       { label: 'Mẫu 01 (Máy trưng bày)', rel: 'in-cong-viec/in-sticker-may-01.html' },
       { label: 'Mẫu 02 (Liên hệ NV)', rel: 'in-cong-viec/in-sticker-may-02.html' },
     ],
+  },
+  {
+    id: 'wrk_kienchuyenkho',
+    category: 'work',
+    name: 'Tem Kiện Chuyển Kho',
+    shortDesc: 'Tạo & in hàng loạt tem kiện chuyển hàng (6 tem / trang A4)',
+    variants: [{ label: 'Chuẩn 6 tem / trang A4', rel: 'in-cong-viec/in-kien-chuyen-kho' }],
   },
 
   // 5. TRANG TRÍ ST (2 công cụ, 28 mẫu decor)
@@ -314,6 +331,20 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     name: 'Biên Bản Hủy Hàng',
     shortDesc: 'Hội đồng hủy hàng ST: danh mục, hình thức, bảng kê chi tiết & 3 chữ ký',
     variants: [{ label: 'Bản chuẩn A4', rel: 'in-bien-ban/in-bb-huy-hang.html' }],
+  },
+  {
+    id: 'rec_bb_khong_khui_seal',
+    category: 'record',
+    name: 'Biên Bản Không Khui Seal',
+    shortDesc: 'Xác nhận khách hàng yêu cầu không khui hộp/seal kiểm tra tại ST (A4)',
+    variants: [{ label: 'Bản chuẩn A4', rel: 'in-bien-ban/in-bb-khong-khui-seal' }],
+  },
+  {
+    id: 'rec_bb_tinh_trang_hang',
+    category: 'record',
+    name: 'Biên Bản Tình Trạng Hàng Hóa',
+    shortDesc: 'Xác nhận khui seal phát hiện lỗi ngoại quan/thẩm mỹ & phương án xử lý (A4)',
+    variants: [{ label: 'Bản chuẩn A4', rel: 'in-bien-ban/in-bb-tinh-trang-hang' }],
   },
 ];
 

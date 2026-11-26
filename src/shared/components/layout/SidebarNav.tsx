@@ -269,6 +269,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 badge: '⚡ Mới'
             },
             {
+                name: 'Tính Phí Nạp Rút Tiền',
+                path: '/tinh-phi-nap-rut-tien',
+                icon: Banknote,
+                badge: '⚡ Mới'
+            },
+            {
                 name: 'Xmusic Playlist',
                 path: '/xmusic-playlist',
                 icon: Music,
@@ -328,13 +334,13 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 name: 'Phiếu Bán Hàng',
                 path: '/in-an/phieu-ban-hang',
                 icon: FileText,
-                badge: '📝 5 mẫu'
+                badge: '📝 6 mẫu'
             },
             {
                 name: 'Công Việc ST',
                 path: '/in-an/cong-viec',
                 icon: Briefcase,
-                badge: '💼 3 mẫu'
+                badge: '💼 4 mẫu'
             },
             {
                 name: 'In Trang Trí',
@@ -346,7 +352,7 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 name: 'Biên Bản Các Loại',
                 path: '/in-an/bien-ban',
                 icon: FileCheck,
-                badge: '📑 2 mẫu'
+                badge: '📑 4 mẫu'
             }
         ]
     },

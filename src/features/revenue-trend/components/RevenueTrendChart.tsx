@@ -251,7 +251,7 @@ export default function RevenueTrendChart({ timelineData, metrics, selectedStore
 
                         <div className="flex items-center gap-3 sm:gap-4 font-mono text-[11px] font-bold text-slate-600">
                             <div>
-                                <span className="text-slate-400 font-sans font-normal text-[10px] mr-1">Tích lũy:</span>
+                                <span className="text-slate-400 font-sans font-normal text-[10px] mr-1">Tiến độ:</span>
                                 <span>{timelineData.length}/{metrics.totalDays} ngày</span>
                             </div>
                             {metrics.peakDay && (

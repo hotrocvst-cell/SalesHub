@@ -272,6 +272,8 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
     const extracted: FlashSaleItem[] = [];
 
     for (const ws of wb.worksheets) {
+        // Chỉ rà soát dữ liệu từ các sheet đang hiển thị, bỏ qua các sheet bị ẩn (hidden / veryHidden)
+        if (ws.state && ws.state !== 'visible') continue;
         const sheetNorm = normalizeHeader(ws.name);
         // Bỏ qua sheet chỉ chứa danh sách siêu thị áp dụng nếu không có cột giá/sản phẩm
         if (sheetNorm.includes('ds ap dung') || sheetNorm.includes('danh sach sieu thi')) continue;

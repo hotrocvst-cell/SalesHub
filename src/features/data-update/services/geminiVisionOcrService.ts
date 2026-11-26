@@ -226,13 +226,13 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
 2. BỎ QUA HOÀN TOÀN thẻ "Tổng" hoặc "Tổng (n dòng)".
 3. BỎ QUA HOÀN TOÀN các thẻ bị cắt mất phần tiêu đề tên ST ở mép trên cùng ảnh (không ghép nhầm số liệu của thẻ bị cắt vào thẻ phía dưới).
 4. Đọc ngày giờ cập nhật ở góc trên bên phải ảnh ("Cập nhật lúc: HH:mm:ss DD/MM/YYYY") để điền reportDate (YYYY-MM-DD) và reportTime (HH:mm:ss).
-5. Với mỗi thẻ ST đầy đủ tiêu đề, CHỈ lấy đúng 5 chỉ số sau (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn):
+5. Với mỗi thẻ ST đầy đủ tiêu đề, CHỈ lấy đúng 5 chỉ số sau (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn). Nếu chỉ số nào KHÔNG hiển thị trên thẻ (ví dụ thẻ đang ẩn TARGET, TB 3 THÁNG hoặc % TT DOANH THU), trả về 0, TUYỆT ĐỐI KHÔNG lấy số của dòng khác thay thế:
    - storeRawName: Tên đầy đủ của ST trên dải tiêu đề thẻ
-   - revenueQd: Giá trị dòng "DOANH THU QĐ" (ví dụ: "6,554" -> 6554, "3,905" -> 3905). KHÔNG nhầm với "DT DỰ KIẾN".
-   - installmentQd: Giá trị dòng "DT TRẢ GÓP QĐ" (ví dụ: "3,236" -> 3236, "1,262" -> 1262).
-   - targetQd: Giá trị dòng "TARGET" (ví dụ: "12,259" -> 12259, "9,420" -> 9420).
-   - avg3Months: Giá trị dòng "TB 3 THÁNG" (ví dụ: "4,707" -> 4707, "4,365" -> 4365).
-   - pctGrowth: Giá trị dòng "% TT DOANH THU" ở cột phải (ví dụ: "+39.2%" -> 39.2, "- 10.5%" -> -10.5). Giữ nguyên dấu âm nếu là số âm, KHÔNG nhầm với "SSG" hay "% HT TARGET".
+   - revenueQd: Giá trị dòng "DOANH THU QĐ" (ví dụ: "6,554" -> 6554, "231" -> 231, "- 16" -> -16). LƯU Ý: Khi ST có nhập trả lớn hơn bán ra, "DOANH THU QĐ" có thể là SỐ ÂM (có dấu "-" phía trước, ví dụ "- 16" hoặc "-16") -> BẮT BUỘC giữ nguyên dấu âm (-16). KHÔNG nhầm với "DT TRẢ THẲNG QĐ", "DT NHẬP TRẢ QĐ" hay "DT DỰ KIẾN".
+   - installmentQd: Giá trị dòng "DT TRẢ GÓP QĐ" (ví dụ: "3,236" -> 3236, "189" -> 189, "0" -> 0).
+   - targetQd: Giá trị dòng "TARGET" (nếu không hiển thị trên thẻ thì trả về 0).
+   - avg3Months: Giá trị dòng "TB 3 THÁNG" (nếu không hiển thị trên thẻ thì trả về 0).
+   - pctGrowth: Giá trị dòng "% TT DOANH THU" ở cột phải (ví dụ: "+39.2%" -> 39.2, "- 10.5%" -> -10.5). Giữ nguyên dấu âm nếu là số âm, KHÔNG nhầm với "SSG" hay "% HT TARGET" (nếu không hiển thị "% TT DOANH THU" thì trả về 0).
 
 Định dạng JSON trả về duy nhất:
 {
@@ -833,12 +833,12 @@ export async function extractAndMergeAllImages(
             const store = getOrCreateStore(st.storeRawName);
             if (st.revenueQd !== undefined && st.revenueQd !== null) {
                 const val = cleanBiNumber(st.revenueQd);
-                if (val > 0 || store.revenueQd === 0) store.revenueQd = val;
+                if (val !== 0 || store.revenueQd === 0) store.revenueQd = val;
             }
             const rawInstQd = st.installmentQd ?? st.dtTraGopQd;
             if (rawInstQd !== undefined && rawInstQd !== null) {
                 const val = cleanBiNumber(rawInstQd);
-                if (val > 0 || store.installmentQd === 0) store.installmentQd = val;
+                if (val !== 0 || store.installmentQd === 0) store.installmentQd = val;
             }
             if (st.targetQd !== undefined && st.targetQd !== null) {
                 const val = cleanBiNumber(st.targetQd);

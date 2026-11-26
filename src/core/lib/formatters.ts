@@ -549,15 +549,16 @@ export function cleanBiNumber(val: any): number {
     if (typeof val === 'number') {
         if (isNaN(val)) return 0;
         const str = val.toString();
-        const match = str.match(/^(\d+)\.(\d{3})$/);
-        if (match && Number(match[1]) < 100) {
+        const match = str.match(/^(-?\d+)\.(\d{3})$/);
+        if (match && Math.abs(Number(match[1])) < 100) {
             return Number(match[1] + match[2]);
         }
         return val;
     }
 
     if (typeof val === 'string') {
-        let clean = val.trim();
+        // Loại bỏ khoảng trắng thừa (vd "- 16" -> "-16") để parseFloat không trả về NaN
+        let clean = val.trim().replace(/\s+/g, '');
         if (!clean) return 0;
 
         if (clean.includes(',') && clean.includes('.')) {
@@ -565,8 +566,8 @@ export function cleanBiNumber(val: any): number {
         } else if (clean.includes(',')) {
             clean = clean.replace(/,/g, '');
         } else if (clean.includes('.')) {
-            const match = clean.match(/^(\d+)\.(\d{3})$/);
-            if (match && Number(match[1]) < 100) {
+            const match = clean.match(/^(-?\d+)\.(\d{3})$/);
+            if (match && Math.abs(Number(match[1])) < 100) {
                 clean = match[1] + match[2];
             }
         }

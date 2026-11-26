@@ -442,6 +442,22 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allowed_excel_roles: ['ADMIN']
     },
     {
+        page_key: 'tinh_phi_nap_rut_tien',
+        page_name: 'Tính Phí Nạp Rút Tiền',
+        path: '/tinh-phi-nap-rut-tien',
+        group_title: 'TIỆN ÍCH BÁN HÀNG',
+        description: 'Công cụ tính phí nạp tiền/rút tiền tài khoản ngân hàng, ưu đãi VPBank & đối soát tiền thu/chi tại quầy',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'QUAN_LY', 'TRUONG_CA', 'NHAN_VIEN'],
+        order_index: 11.7,
+        badge_enabled: true,
+        badge_icon: '⚡',
+        badge_text: 'Mới',
+        badge_color: 'blue',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
+    {
         page_key: 'xmusic_playlist',
         page_name: 'Xmusic Playlist',
         path: '/xmusic-playlist',

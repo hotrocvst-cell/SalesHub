@@ -36,6 +36,7 @@ const DataStatusPage = lazy(() => import('./features/data-status/DataStatusPage'
 const VoucherClaimPage = lazy(() => import('./features/voucher/VoucherClaimPage'));
 const VoucherAdminPage = lazy(() => import('./features/voucher/VoucherAdminPage'));
 const OrderCodeGeneratorPage = lazy(() => import('./features/order-code-generator/OrderCodeGeneratorPage'));
+const CashTransferFeePage = lazy(() => import('./features/cash-transfer-fee/CashTransferFeePage'));
 const AiAssistantPage = lazy(() => import('./features/ai-assistant/AiAssistantPage'));
 const XmusicPlaylistPage = lazy(() => import('./features/xmusic-playlist/XmusicPlaylistPage'));
 const GameArenaPage = lazy(() => import('./features/game-arena/GameArenaPage'));
@@ -249,6 +250,11 @@ export default function App() {
                                 <Route path="/tra-cham-bao-hiem" element={
                                     <ProtectedRoute path="/tra-cham-bao-hiem">
                                         <InstallmentInsurancePage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/tinh-phi-nap-rut-tien" element={
+                                    <ProtectedRoute path="/tinh-phi-nap-rut-tien">
+                                        <CashTransferFeePage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/xmusic-playlist" element={

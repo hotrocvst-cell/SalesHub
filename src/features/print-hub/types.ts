@@ -28,6 +28,16 @@ export interface BagQrRow {
   name: string;
 }
 
+export interface TransferPackageConfig {
+  noiGui: string;
+  noiNhan: string;
+  soHD: string;
+  ngayThang: string;
+  tuKien: number;
+  denKien: number;
+  noiDung: string;
+}
+
 export interface PrintPresetPayload {
   variantRel: string;
   paperSize: PaperSize;
@@ -35,6 +45,7 @@ export interface PrintPresetPayload {
   checkboxStates?: boolean[];
   editableHtmls?: string[];
   bagRows?: BagQrRow[];
+  transferPackage?: TransferPackageConfig;
   decorVariant?: number;
   decorGroup?: 'hoa' | 'sao' | 'ong' | 'buom';
   decorCopies?: 1 | 2;

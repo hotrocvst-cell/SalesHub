@@ -6,6 +6,7 @@ import { ExactPaperWorkspace } from './ExactPaperWorkspace';
 import { PrintHubCatalogHeader } from './PrintHubCatalogHeader';
 import { PrintPresetBar } from './PrintPresetBar';
 import { QuickBatchFillBar } from './QuickBatchFillBar';
+import { TransferPackageControls } from './TransferPackageControls';
 import { usePrintHubController } from '../hooks/usePrintHubController';
 import { PRINT_PRESETS_SQL_DDL } from '../services/printPresetCloudService';
 import type { PrintCategoryKey } from '../types';
@@ -89,6 +90,13 @@ export const PrintCategoryPage: React.FC<PrintCategoryPageProps> = ({
               onCutoutGroupChange={c.setDecorCutoutGroup}
               onCutoutVariantChange={c.setDecorCutoutVariant}
               onCopiesChange={c.setDecorCopies}
+            />
+          ) : c.activeToolId === 'wrk_kienchuyenkho' ? (
+            <TransferPackageControls
+              config={c.transferPackage}
+              onChange={c.setTransferPackage}
+              allowedStores={c.allowedStores}
+              activeStoreLabel={c.selectedStore !== 'all' ? c.activeStoreShort : undefined}
             />
           ) : (
             <QuickBatchFillBar

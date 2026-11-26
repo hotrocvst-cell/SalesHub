@@ -21,11 +21,25 @@ import type {
   PrintCategoryKey,
   PrintPresetPayload,
   PrintPresetRecord,
+  TransferPackageConfig,
 } from '../types';
 import {
   BAG_PRESET_ALL_COUNTERS,
   renderBagCodeSheetHtml,
 } from '../utils/bagCodeSheetBuilder';
+import {
+  getDefaultTransferPackageConfig,
+  renderTransferPackageSheetHtml,
+  TRANSFER_PACKAGE_SCOPED_CSS,
+} from '../utils/transferPackageSheetBuilder';
+import {
+  MATERIAL_PRICE_SCOPED_CSS,
+  renderMaterialPriceSheetHtml,
+} from '../utils/materialPriceSheetBuilder';
+import {
+  RECORD_EXTRA_SCOPED_CSS,
+  renderExtraRecordTemplateHtml,
+} from '../utils/recordTemplatesBuilder';
 import { injectStorePlaceholders, type BatchFieldSlot } from '../utils/exactSheetEngine';
 import type { ExactPaperHandle } from '../components/ExactPaperWorkspace';
 
@@ -80,6 +94,9 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
 
   const [bagRows, setBagRows] = useState<BagQrRow[]>(() => [...BAG_PRESET_ALL_COUNTERS]);
   const [bagSheetHtml, setBagSheetHtml] = useState('');
+  const [transferPackage, setTransferPackage] = useState<TransferPackageConfig>(() =>
+    getDefaultTransferPackageConfig()
+  );
 
   const [decorCeilingVariant, setDecorCeilingVariant] = useState(1);
   const [decorCutoutGroup, setDecorCutoutGroup] = useState<'hoa' | 'sao' | 'ong' | 'buom'>('hoa');
@@ -202,6 +219,27 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       return { scopedCss: decorCss, renderedHtml: decorHtml };
     }
 
+    if (activeToolId === 'wrk_kienchuyenkho') {
+      return {
+        scopedCss: TRANSFER_PACKAGE_SCOPED_CSS,
+        renderedHtml: renderTransferPackageSheetHtml(transferPackage),
+      };
+    }
+
+    if (activeToolId === 'sls_vattu') {
+      return {
+        scopedCss: MATERIAL_PRICE_SCOPED_CSS,
+        renderedHtml: renderMaterialPriceSheetHtml(activeVariantRel, activeStoreShort),
+      };
+    }
+
+    if (activeToolId === 'rec_bb_khong_khui_seal' || activeToolId === 'rec_bb_tinh_trang_hang') {
+      return {
+        scopedCss: RECORD_EXTRA_SCOPED_CSS,
+        renderedHtml: renderExtraRecordTemplateHtml(activeToolId, activeStoreShort, activeStoreFull),
+      };
+    }
+
     const baseHtml = exactTemplate?.html || '';
     const htmlWithData =
       activeToolId === 'wrk_codetui'
@@ -218,6 +256,8 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     decorCopies,
     exactTemplate,
     bagSheetHtml,
+    transferPackage,
+    activeVariantRel,
     activeStoreShort,
     activeStoreFull,
   ]);
@@ -240,6 +280,7 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       variantRel: activeVariantRel,
       paperSize,
       bagRows: activeToolId === 'wrk_codetui' ? bagRows : undefined,
+      transferPackage: activeToolId === 'wrk_kienchuyenkho' ? transferPackage : undefined,
       decorVariant: activeToolId === 'dec_ceiling' ? decorCeilingVariant : decorCutoutVariant,
       decorGroup: activeToolId === 'dec_cutouts' ? decorCutoutGroup : undefined,
       decorCopies: activeCategory === 'decor' ? decorCopies : undefined,
@@ -269,6 +310,7 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     if (p.variantRel) setActiveVariantRel(p.variantRel);
     setPaperSize(p.paperSize || preset.paper_size || 'A4');
     if (p.bagRows) setBagRows(p.bagRows);
+    if (p.transferPackage) setTransferPackage(p.transferPackage);
     if (p.decorGroup) setDecorCutoutGroup(p.decorGroup);
     if (p.decorVariant) {
       if (activeToolId === 'dec_ceiling') setDecorCeilingVariant(p.decorVariant);
@@ -313,6 +355,8 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     setResetCounter,
     bagRows,
     setBagRows,
+    transferPackage,
+    setTransferPackage,
     decorCeilingVariant,
     setDecorCeilingVariant,
     decorCutoutGroup,
