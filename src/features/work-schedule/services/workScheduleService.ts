@@ -1067,10 +1067,76 @@ export function compareByDepartmentAndName(
     return a.employee_name.localeCompare(b.employee_name, 'vi');
 }
 
+export interface ContiguousShiftBlock {
+    shifts: ShiftNumber[];
+    startShift: ShiftNumber;
+    endShift: ShiftNumber;
+    label: string;
+    timeRange: string;
+    totalHours: number;
+}
+
+/**
+ * Gom nhóm các ca liên tiếp thành từng block (VD: [1,2,3] -> Ca 1-3 (08:00-15:00), [1,2,5] -> 2 block ca gãy)
+ */
+export function groupContiguousShifts(
+    entries: { shift_number: ShiftNumber; hours?: number }[]
+): ContiguousShiftBlock[] {
+    if (!entries || entries.length === 0) return [];
+    const sorted = [...entries].sort((a, b) => a.shift_number - b.shift_number);
+
+    // Loại bỏ trùng shift_number nếu có
+    const unique: { shift_number: ShiftNumber; hours: number }[] = [];
+    for (const item of sorted) {
+        if (!unique.some(u => u.shift_number === item.shift_number)) {
+            const def = SHIFT_DEFINITIONS.find(d => d.shiftNumber === item.shift_number);
+            unique.push({
+                shift_number: item.shift_number,
+                hours: Number(item.hours ?? def?.defaultHours ?? 0)
+            });
+        }
+    }
+
+    const blocks: { shift_number: ShiftNumber; hours: number }[][] = [];
+    for (const item of unique) {
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock[lastBlock.length - 1].shift_number + 1 === item.shift_number) {
+            lastBlock.push(item);
+        } else {
+            blocks.push([item]);
+        }
+    }
+
+    return blocks.map(block => {
+        const startShift = block[0].shift_number;
+        const endShift = block[block.length - 1].shift_number;
+        const startDef = SHIFT_DEFINITIONS.find(d => d.shiftNumber === startShift)!;
+        const endDef = SHIFT_DEFINITIONS.find(d => d.shiftNumber === endShift)!;
+        const startTime = `${String(startDef.startHour).padStart(2, '0')}:${String(startDef.startMinute).padStart(2, '0')}`;
+        const endTime = `${String(endDef.endHour).padStart(2, '0')}:${String(endDef.endMinute).padStart(2, '0')}`;
+        const label = startShift === endShift ? `Ca ${startShift}` : `Ca ${startShift}–${endShift}`;
+        const totalHours = block.reduce((sum, b) => sum + b.hours, 0);
+
+        return {
+            shifts: block.map(b => b.shift_number),
+            startShift,
+            endShift,
+            label,
+            timeRange: `${startTime}–${endTime}`,
+            totalHours
+        };
+    });
+}
+
+export interface FetchStoreSettingsResult {
+    settings: StoreScheduleSettings;
+    tableReady: boolean;
+}
+
 /**
  * Lấy cấu hình cảnh báo thiếu Hành chính của 1 ST (Cloud-first + LocalStorage cache)
  */
-export async function fetchStoreScheduleSettings(storeName: string): Promise<StoreScheduleSettings> {
+export async function fetchStoreScheduleSettings(storeName: string): Promise<FetchStoreSettingsResult> {
     const cachedList = readLocalArray<StoreScheduleSettings>(LS_STORE_SETTINGS_KEY);
     const localFound = cachedList.find(s => s.store_name === storeName);
     const fallback: StoreScheduleSettings = localFound || {
@@ -1078,7 +1144,7 @@ export async function fetchStoreScheduleSettings(storeName: string): Promise<Sto
         require_hc_alert: true
     };
 
-    if (!storeName) return fallback;
+    if (!storeName) return { settings: fallback, tableReady: true };
 
     try {
         const { data, error } = await supabase
@@ -1087,19 +1153,22 @@ export async function fetchStoreScheduleSettings(storeName: string): Promise<Sto
             .eq('store_name', storeName)
             .maybeSingle();
 
-        if (isTableMissingError(error) || error) {
-            return fallback;
+        if (isTableMissingError(error)) {
+            return { settings: fallback, tableReady: false };
+        }
+        if (error) {
+            return { settings: fallback, tableReady: true };
         }
         if (data) {
             const setting = data as StoreScheduleSettings;
             const nextCache = cachedList.filter(s => s.store_name !== storeName);
             nextCache.push(setting);
             writeLocalArray(LS_STORE_SETTINGS_KEY, nextCache);
-            return setting;
+            return { settings: setting, tableReady: true };
         }
-        return fallback;
+        return { settings: fallback, tableReady: true };
     } catch {
-        return fallback;
+        return { settings: fallback, tableReady: true };
     }
 }
 

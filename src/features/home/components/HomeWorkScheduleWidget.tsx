@@ -11,11 +11,13 @@ import {
     ADMIN_ROLE_META,
     getDepartmentMeta,
     compareByDepartmentAndName,
+    groupContiguousShifts,
     fetchSchedulesInRange,
     fetchStoreScheduleSettings,
     getCurrentShiftInfo,
     type WorkScheduleEntry,
-    type ShiftAdminAssignment
+    type ShiftAdminAssignment,
+    type AdminTaskRole
 } from '../../work-schedule/services/workScheduleService';
 
 type MobileRosterTab = 'shift' | 'day';
@@ -66,13 +68,13 @@ export default function HomeWorkScheduleWidget() {
 
     const loadToday = useCallback(async () => {
         if (!selectedStore) return;
-        const [res, settings] = await Promise.all([
+        const [res, settingsRes] = await Promise.all([
             fetchSchedulesInRange([selectedStore], todayStr, todayStr),
             fetchStoreScheduleSettings(selectedStore)
         ]);
         setSchedules(res.schedules);
         setAdminAssignments(res.adminAssignments);
-        setRequireHcAlert(settings.require_hc_alert);
+        setRequireHcAlert(settingsRes.settings.require_hc_alert);
     }, [selectedStore, todayStr]);
 
     useEffect(() => {
@@ -102,6 +104,23 @@ export default function HomeWorkScheduleWidget() {
         () => myTodayShifts.reduce((sum, s) => sum + Number(s.hours || 0), 0),
         [myTodayShifts]
     );
+
+    const myShiftBlocks = useMemo(() => groupContiguousShifts(myTodayShifts), [myTodayShifts]);
+
+    // Gom nhóm ca Hành chính theo vai trò & chuỗi ca liên tiếp (VD: Kho: Ca 1–3)
+    const myGroupedAdmins = useMemo(() => {
+        const byRole = new Map<AdminTaskRole, ShiftAdminAssignment[]>();
+        myTodayAdmins.forEach(adm => {
+            const list = byRole.get(adm.admin_role) || [];
+            list.push(adm);
+            byRole.set(adm.admin_role, list);
+        });
+        return Array.from(byRole.entries()).map(([role, list]) => ({
+            role,
+            meta: ADMIN_ROLE_META[role],
+            blocks: groupContiguousShifts(list)
+        }));
+    }, [myTodayAdmins]);
 
     // Danh sách tổng hợp nhân sự đi làm hôm nay (sắp xếp: All In One -> Quản lý -> Trưởng ca -> Tiếp đón)
     const todayEmployees = useMemo(() => {
@@ -233,79 +252,99 @@ export default function HomeWorkScheduleWidget() {
                     </div>
                 </div>
 
-                {/* Cảnh báo nổi bật nếu bản thân có ca Hành chính Kho / Thu ngân */}
-                {myTodayAdmins.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
-                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
-                        <span className="font-bold">Nhiệm vụ Hành chính hôm nay:</span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            {myTodayAdmins.map(adm => {
-                                const meta = ADMIN_ROLE_META[adm.admin_role];
-                                const shiftDef = SHIFT_DEFINITIONS.find(s => s.shiftNumber === adm.shift_number);
-                                return (
+                {/* Cảnh báo Hành chính rút gọn theo nhóm vai trò & ca liên tiếp */}
+                {myGroupedAdmins.length > 0 && (
+                    <div className="flex items-start gap-2 p-2 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-bold shrink-0">Hành chính hôm nay:</span>
+                            {myGroupedAdmins.map(group =>
+                                group.blocks.map(block => (
                                     <span
-                                        key={`${adm.shift_number}_${adm.admin_role}`}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-bold ${meta.badgeClass}`}
+                                        key={`${group.role}_${block.startShift}_${block.endShift}`}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-bold ${group.meta.badgeClass}`}
                                     >
-                                        {adm.admin_role === 'KHO' ? (
-                                            <Package className="w-3 h-3" aria-hidden="true" />
-                                        ) : adm.admin_role === 'THU_NGAN' ? (
-                                            <Wallet className="w-3 h-3" aria-hidden="true" />
+                                        {group.role === 'KHO' ? (
+                                            <Package className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                        ) : group.role === 'THU_NGAN' ? (
+                                            <Wallet className="w-3 h-3 shrink-0" aria-hidden="true" />
                                         ) : (
-                                            <Briefcase className="w-3 h-3" aria-hidden="true" />
+                                            <Briefcase className="w-3 h-3 shrink-0" aria-hidden="true" />
                                         )}
                                         <span>
-                                            {meta.label} — {shiftDef?.label} ({shiftDef?.timeRange})
+                                            {group.meta.shortLabel}: {block.label} ({block.timeRange})
+                                        </span>
+                                    </span>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Lịch ca cá nhân hôm nay (tiêu đề + Ca gãy + Tổng giờ ngang hàng; chi tiết mỗi ca 1 dòng) */}
+                <div className="space-y-1.5 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-700">
+                            <Clock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                            <span>Lịch của bạn:</span>
+                        </span>
+                        {myTodayShifts.length > 0 && (
+                            <>
+                                {myShiftBlocks.length > 1 && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-900 border border-orange-200 text-[10px] font-bold">
+                                        Ca gãy
+                                    </span>
+                                )}
+                                <span className="text-xs font-bold text-blue-700 tabular-nums">
+                                    • Tổng {myTotalHours}h
+                                </span>
+                            </>
+                        )}
+                    </div>
+                    {myTodayShifts.length === 0 ? (
+                        <div className="text-xs text-slate-500">
+                            {schedules.length === 0
+                                ? 'Chưa có dữ liệu lịch làm việc hôm nay tại ST.'
+                                : 'Hôm nay bạn không có ca làm việc.'}
+                        </div>
+                    ) : (
+                        <div className="flex flex-col items-start gap-1">
+                            {myShiftBlocks.map((block, idx) => {
+                                const isActiveBlock =
+                                    shiftState.currentShift !== null &&
+                                    block.shifts.includes(shiftState.currentShift.shiftNumber);
+                                const isSplitShift = myShiftBlocks.length > 1;
+
+                                // Ca liên tiếp dùng chung 1 màu xanh; các đoạn ca gãy tiếp theo dùng màu cam/tím khác biệt
+                                const blockColorClass = isSplitShift
+                                    ? idx === 0
+                                        ? 'bg-blue-50 text-blue-900 border-blue-200'
+                                        : idx === 1
+                                        ? 'bg-orange-50 text-orange-900 border-orange-200'
+                                        : 'bg-purple-50 text-purple-900 border-purple-200'
+                                    : 'bg-blue-50 text-blue-900 border-blue-200';
+
+                                return (
+                                    <span
+                                        key={`${block.startShift}_${block.endShift}`}
+                                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-xs font-bold ${blockColorClass}`}
+                                    >
+                                        {isActiveBlock && (
+                                            <span
+                                                className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"
+                                                title="Đang trong ca"
+                                            />
+                                        )}
+                                        <span className="tabular-nums">
+                                            {block.label} ({block.timeRange})
+                                        </span>
+                                        <span className="text-[10.5px] opacity-75 font-mono tabular-nums">
+                                            {block.totalHours}h
                                         </span>
                                     </span>
                                 );
                             })}
                         </div>
-                    </div>
-                )}
-
-                {/* Lịch ca cá nhân hôm nay */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-700">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                        Lịch của bạn:
-                    </span>
-                    {myTodayShifts.length === 0 ? (
-                        <span className="text-xs text-slate-500">
-                            {schedules.length === 0
-                                ? 'Chưa có dữ liệu lịch làm việc hôm nay tại ST.'
-                                : 'Hôm nay bạn không có ca làm việc.'}
-                        </span>
-                    ) : (
-                        <>
-                            {myTodayShifts.map(s => {
-                                const def = SHIFT_DEFINITIONS.find(d => d.shiftNumber === s.shift_number);
-                                const isNow = shiftState.currentShift?.shiftNumber === s.shift_number;
-                                const adm = myTodayAdmins.find(a => a.shift_number === s.shift_number);
-                                return (
-                                    <span
-                                        key={s.shift_number}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-bold ${
-                                            isNow
-                                                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                                                : 'bg-slate-100 text-slate-800 border-slate-200'
-                                        }`}
-                                    >
-                                        <span>
-                                            {def?.label} ({def?.timeRange})
-                                        </span>
-                                        {adm && (
-                                            <span className="px-1 rounded bg-white/90 text-[10px] border border-amber-300 text-amber-900">
-                                                {ADMIN_ROLE_META[adm.admin_role].shortLabel}
-                                            </span>
-                                        )}
-                                    </span>
-                                );
-                            })}
-                            <span className="text-xs font-bold text-blue-700 tabular-nums">
-                                • Tổng {myTotalHours}h
-                            </span>
-                        </>
                     )}
                 </div>
             </div>

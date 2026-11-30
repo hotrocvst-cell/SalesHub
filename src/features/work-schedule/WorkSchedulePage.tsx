@@ -135,15 +135,15 @@ export default function WorkSchedulePage() {
         if (!selectedStore) return;
         setIsLoading(true);
         try {
-            const [res, settings] = await Promise.all([
+            const [res, settingsRes] = await Promise.all([
                 fetchSchedulesInRange([selectedStore], selectedWeekStart, weekEndDate),
                 fetchStoreScheduleSettings(selectedStore)
             ]);
             setSchedules(res.schedules);
             setAdminAssignments(res.adminAssignments);
-            setTableReady(res.tableReady);
+            setTableReady(res.tableReady && settingsRes.tableReady);
             setStorageType(res.source);
-            setRequireHcAlert(settings.require_hc_alert);
+            setRequireHcAlert(settingsRes.settings.require_hc_alert);
         } finally {
             setIsLoading(false);
         }
