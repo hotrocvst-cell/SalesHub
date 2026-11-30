@@ -7,6 +7,8 @@ import { PrintHubCatalogHeader } from './PrintHubCatalogHeader';
 import { PrintPresetBar } from './PrintPresetBar';
 import { QuickBatchFillBar } from './QuickBatchFillBar';
 import { TransferPackageControls } from './TransferPackageControls';
+import { WarrantyDeliveryControls } from './WarrantyDeliveryControls';
+import { FifoPrintControls } from './FifoPrintControls';
 import { usePrintHubController } from '../hooks/usePrintHubController';
 import { PRINT_PRESETS_SQL_DDL } from '../services/printPresetCloudService';
 import type { PrintCategoryKey } from '../types';
@@ -97,6 +99,16 @@ export const PrintCategoryPage: React.FC<PrintCategoryPageProps> = ({
               onChange={c.setTransferPackage}
               allowedStores={c.allowedStores}
               activeStoreLabel={c.selectedStore !== 'all' ? c.activeStoreShort : undefined}
+            />
+          ) : c.activeToolId === 'wrk_tem_fifo' ? (
+            <FifoPrintControls
+              config={c.fifoConfig}
+              onChange={c.setFifoConfig}
+            />
+          ) : c.activeToolId === 'sls_csbh_giao_hang' ? (
+            <WarrantyDeliveryControls
+              config={c.warrantyDelivery}
+              onChange={c.setWarrantyDelivery}
             />
           ) : (
             <QuickBatchFillBar

@@ -82,12 +82,14 @@ export async function fetchRealtimeStoreSessions(): Promise<{
         const records = (data || []) as RealtimeStoreSessionRecord[];
 
         // Cập nhật bộ nhớ đệm LocalStorage làm dự phòng offline
-        if (records.length > 0) {
-            try {
+        try {
+            if (records.length > 0) {
                 localStorage.setItem(REALTIME_SESSIONS_CACHE_KEY, JSON.stringify(records));
-            } catch (err) {
-                console.warn('Không thể lưu cache realtime sessions vào localStorage', err);
+            } else {
+                localStorage.removeItem(REALTIME_SESSIONS_CACHE_KEY);
             }
+        } catch (err) {
+            console.warn('Không thể cập nhật cache realtime sessions vào localStorage', err);
         }
 
         return { success: true, data: records };
@@ -629,6 +631,40 @@ export async function deleteAllRealtimeStoreSessions(): Promise<{ success: boole
     } catch (err: any) {
         return { success: false, error: err?.message || 'Lỗi khi dọn dẹp các phiên' };
     }
+}
+
+/**
+ * Lấy chuỗi ngày local YYYY-MM-DD (tránh lệch múi giờ UTC+7 khi gọi toISOString)
+ */
+export function getLocalDateKey(dateInput?: string | Date): string {
+    const d = dateInput instanceof Date ? dateInput : (dateInput ? new Date(dateInput) : new Date());
+    if (isNaN(d.getTime())) {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Lấy ngày local YYYY-MM-DD của một phiên Realtime (ưu tiên screenshot_time_str dạng DD/MM/YYYY)
+ */
+export function getSessionLocalDateKey(session: RealtimeStoreSessionRecord): string {
+    const rawStr = (session.screenshot_time_str || '').trim();
+    const dmyMatch = rawStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (dmyMatch) {
+        const day = dmyMatch[1].padStart(2, '0');
+        const month = dmyMatch[2].padStart(2, '0');
+        const year = dmyMatch[3];
+        return `${year}-${month}-${day}`;
+    }
+    return getLocalDateKey(session.session_time || session.updated_at);
+}
+
+/**
+ * Kiểm tra phiên Realtime có phải được nạp trong ngày hôm nay không
+ */
+export function isSessionFromToday(session: RealtimeStoreSessionRecord): boolean {
+    return getSessionLocalDateKey(session) === getLocalDateKey(new Date());
 }
 
 

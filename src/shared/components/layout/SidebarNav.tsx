@@ -334,13 +334,13 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 name: 'Phiếu Bán Hàng',
                 path: '/in-an/phieu-ban-hang',
                 icon: FileText,
-                badge: '📝 6 mẫu'
+                badge: '📝 7 mẫu'
             },
             {
                 name: 'Công Việc ST',
                 path: '/in-an/cong-viec',
                 icon: Briefcase,
-                badge: '💼 4 mẫu'
+                badge: '💼 5 mẫu'
             },
             {
                 name: 'In Trang Trí',
@@ -387,6 +387,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/tao-qrcode',
                 icon: QrCode,
                 badge: '⚡ Tự động'
+            },
+            {
+                name: 'Lịch Làm Việc ST',
+                path: '/lich-lam-viec',
+                icon: CalendarDays,
+                badge: '📅 Mới'
             }
         ]
     },

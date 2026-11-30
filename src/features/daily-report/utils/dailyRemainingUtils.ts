@@ -4,11 +4,22 @@ import { normalizeCampaignToken, resolveCanonicalCampaign } from '../../campaign
 import type { CampaignItem } from './dailyReportParsers';
 
 export type RemainingSortMode = 'CUMULATIVE' | 'REALTIME';
+export type RemainingTargetViewMode = 'DAILY_AVG' | 'OVERALL_COMBINED';
+export type AssessmentGroupKey = 'PASS' | 'NEAR' | 'SPEED' | 'ALERT';
+export type RemainingProjectedFilter = 'ALL' | 'HIGH_CHANCE_90_PLUS' | 'NEAR_80_PLUS' | 'SLOW_UNDER_80';
+
+export function getAssessmentGroupByPct(pct: number): AssessmentGroupKey {
+    if (pct >= 100) return 'PASS';
+    if (pct >= 80) return 'NEAR';
+    if (pct >= 50) return 'SPEED';
+    return 'ALERT';
+}
 
 export interface RemainingCampaignItem extends CampaignItem {
     monthTarget: number;
     cumulativeActual: number;
     monthPctHT: number;
+    projectedCumulativePctHT: number;
     remainingTarget: number;
     isMonthCompleted: boolean;
     requiredDailyAverage: number;
@@ -16,6 +27,10 @@ export interface RemainingCampaignItem extends CampaignItem {
     appliedRuleReason: 'RULE_1_CAP_200' | 'RULE_2_REMAINING_LESS' | 'RULE_3_DAILY_AVERAGE' | 'NO_CUMULATIVE';
     appliedPctHT: number;
     appliedShortage: number;
+    combinedActual: number;
+    combinedPctHT: number;
+    combinedRemaining: number;
+    combinedDailyAverage: number;
 }
 
 /**

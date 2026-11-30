@@ -1,0 +1,1212 @@
+import { supabase } from '../../../core/lib/supabase';
+import { getStartOfWeek, getTodayDateString, cleanEmployeeName } from '../../../core/lib/formatters';
+
+export type ShiftNumber = 1 | 2 | 3 | 4 | 5 | 6;
+export type AdminTaskRole = 'KHO' | 'THU_NGAN' | 'KHAC';
+
+export interface ShiftDefinition {
+    shiftNumber: ShiftNumber;
+    label: string;
+    shortLabel: string;
+    timeRange: string;
+    startHour: number;
+    startMinute: number;
+    endHour: number;
+    endMinute: number;
+    defaultHours: number;
+}
+
+export const SHIFT_DEFINITIONS: ShiftDefinition[] = [
+    {
+        shiftNumber: 1,
+        label: 'Ca 1',
+        shortLabel: 'C1',
+        timeRange: '08:00 - 09:00',
+        startHour: 8,
+        startMinute: 0,
+        endHour: 9,
+        endMinute: 0,
+        defaultHours: 1
+    },
+    {
+        shiftNumber: 2,
+        label: 'Ca 2',
+        shortLabel: 'C2',
+        timeRange: '09:00 - 12:00',
+        startHour: 9,
+        startMinute: 0,
+        endHour: 12,
+        endMinute: 0,
+        defaultHours: 3
+    },
+    {
+        shiftNumber: 3,
+        label: 'Ca 3',
+        shortLabel: 'C3',
+        timeRange: '12:00 - 15:00',
+        startHour: 12,
+        startMinute: 0,
+        endHour: 15,
+        endMinute: 0,
+        defaultHours: 3
+    },
+    {
+        shiftNumber: 4,
+        label: 'Ca 4',
+        shortLabel: 'C4',
+        timeRange: '15:00 - 18:00',
+        startHour: 15,
+        startMinute: 0,
+        endHour: 18,
+        endMinute: 0,
+        defaultHours: 3
+    },
+    {
+        shiftNumber: 5,
+        label: 'Ca 5',
+        shortLabel: 'C5',
+        timeRange: '18:00 - 21:00',
+        startHour: 18,
+        startMinute: 0,
+        endHour: 21,
+        endMinute: 0,
+        defaultHours: 3
+    },
+    {
+        shiftNumber: 6,
+        label: 'Ca 6',
+        shortLabel: 'C6',
+        timeRange: '21:00 - 22:00',
+        startHour: 21,
+        startMinute: 0,
+        endHour: 22,
+        endMinute: 0,
+        defaultHours: 1
+    }
+];
+
+export const ADMIN_ROLE_META: Record<
+    AdminTaskRole,
+    {
+        label: string;
+        shortLabel: string;
+        badgeClass: string;
+        chipClass: string;
+    }
+> = {
+    KHO: {
+        label: 'Hành chính Kho',
+        shortLabel: 'Kho',
+        badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+        chipClass: 'bg-amber-50 text-amber-800 border-amber-200'
+    },
+    THU_NGAN: {
+        label: 'Hành chính Thu ngân',
+        shortLabel: 'Thu ngân',
+        badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+        chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200'
+    },
+    KHAC: {
+        label: 'Hành chính Khác',
+        shortLabel: 'Hành chính',
+        badgeClass: 'bg-violet-100 text-violet-900 border-violet-300',
+        chipClass: 'bg-violet-50 text-violet-800 border-violet-200'
+    }
+};
+
+export interface WorkScheduleEntry {
+    id: string;
+    store_name: string;
+    week_start_date: string; // YYYY-MM-DD (Thứ Hai)
+    work_date: string; // YYYY-MM-DD
+    employee_id: string;
+    employee_name: string;
+    department: string;
+    shift_number: ShiftNumber;
+    hours: number;
+    updated_by?: string;
+    updated_at?: string;
+}
+
+export interface ShiftAdminAssignment {
+    id: string;
+    store_name: string;
+    work_date: string;
+    shift_number: ShiftNumber;
+    employee_id: string;
+    employee_name?: string;
+    admin_role: AdminTaskRole;
+    note?: string;
+    updated_by?: string;
+    updated_at?: string;
+}
+
+export interface CurrentShiftState {
+    status: 'before_open' | 'active' | 'after_close';
+    currentShift: ShiftDefinition | null;
+    nextShift: ShiftDefinition | null;
+    currentMinutes: number;
+}
+
+/**
+ * Xác định ca làm việc hiện tại và ca kế tiếp theo giờ thực tế
+ */
+export function getCurrentShiftInfo(now: Date = new Date()): CurrentShiftState {
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+    for (let i = 0; i < SHIFT_DEFINITIONS.length; i++) {
+        const shift = SHIFT_DEFINITIONS[i];
+        const startMin = shift.startHour * 60 + shift.startMinute;
+        const endMin = shift.endHour * 60 + shift.endMinute;
+
+        if (currentMinutes >= startMin && currentMinutes < endMin) {
+            return {
+                status: 'active',
+                currentShift: shift,
+                nextShift: SHIFT_DEFINITIONS[i + 1] || null,
+                currentMinutes
+            };
+        }
+    }
+
+    const firstStart = SHIFT_DEFINITIONS[0].startHour * 60 + SHIFT_DEFINITIONS[0].startMinute;
+    if (currentMinutes < firstStart) {
+        return {
+            status: 'before_open',
+            currentShift: null,
+            nextShift: SHIFT_DEFINITIONS[0],
+            currentMinutes
+        };
+    }
+
+    return {
+        status: 'after_close',
+        currentShift: null,
+        nextShift: null,
+        currentMinutes
+    };
+}
+
+/**
+ * Cộng/trừ ngày theo chuỗi YYYY-MM-DD (tránh lệch múi giờ)
+ */
+export function addDaysToDateStr(dateStr: string, days: number): string {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    dt.setDate(dt.getDate() + days);
+    const yy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Lấy danh sách 7 ngày trong tuần từ Thứ Hai (Monday-first)
+ */
+export function getWeekDateRange(mondayDateStr: string): { date: string; dayLabel: string; shortDate: string }[] {
+    const labels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    return labels.map((dayLabel, idx) => {
+        const date = addDaysToDateStr(mondayDateStr, idx);
+        const [, mm, dd] = date.split('-');
+        return {
+            date,
+            dayLabel,
+            shortDate: `${dd}/${mm}`
+        };
+    });
+}
+
+export function getMondayOfDate(dateStr?: string): string {
+    if (!dateStr) return getStartOfWeek(new Date());
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return getStartOfWeek(new Date(y, (m || 1) - 1, d || 1));
+}
+
+export function buildScheduleEntryId(storeName: string, workDate: string, employeeId: string, shiftNumber: ShiftNumber): string {
+    const cleanStore = storeName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'ST';
+    return `${cleanStore}_${workDate}_${employeeId.trim()}_C${shiftNumber}`;
+}
+
+export function buildAdminAssignmentId(storeName: string, workDate: string, employeeId: string, shiftNumber: ShiftNumber): string {
+    const cleanStore = storeName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'ST';
+    return `ADM_${cleanStore}_${workDate}_${employeeId.trim()}_C${shiftNumber}`;
+}
+
+// ==========================================
+// PARSE CSV / EXCEL DÁN BẢNG LỊCH LÀM VIỆC
+// ==========================================
+
+function splitDelimitedLine(line: string, delimiter: ',' | '\t'): string[] {
+    if (delimiter === '\t') {
+        return line.split('\t').map(cell => cell.trim());
+    }
+    const result: string[] = [];
+    let current = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === ',' && !inQuotes) {
+            result.push(current.trim());
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    result.push(current.trim());
+    return result;
+}
+
+function parseDayTokenToDate(token: string, refYear: number, refMonth: number): string | null {
+    const matchFull = token.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (matchFull) {
+        const dd = matchFull[1].padStart(2, '0');
+        const mm = matchFull[2].padStart(2, '0');
+        const yyyy = matchFull[3];
+        return `${yyyy}-${mm}-${dd}`;
+    }
+
+    const matchShort = token.match(/(\d{1,2})[/-](\d{1,2})/);
+    if (matchShort) {
+        const dd = Number(matchShort[1]);
+        const mm = Number(matchShort[2]);
+        let yyyy = refYear;
+        // Xử lý chuyển giao năm (tháng 12 -> tháng 1 năm sau)
+        if (refMonth === 12 && mm === 1) yyyy += 1;
+        if (refMonth === 1 && mm === 12) yyyy -= 1;
+        return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+    return null;
+}
+
+export interface ParsedWorkScheduleResult {
+    entries: WorkScheduleEntry[];
+    weekStartDate: string;
+    weekEndDate: string;
+    employeeCount: number;
+    totalHours: number;
+    datesDetected: string[];
+    warnings: string[];
+}
+
+/**
+ * Phân tích ma trận 2 chiều (dùng chung cho cả Excel .xlsx và CSV/TSV)
+ */
+export function parseWorkScheduleRows(
+    rows: string[][],
+    storeName: string,
+    fallbackWeekStart?: string,
+    updatedBy?: string
+): ParsedWorkScheduleResult {
+    const warnings: string[] = [];
+    const cleanRows = rows.filter(r => r.some(cell => String(cell || '').trim().length > 0));
+
+    if (cleanRows.length < 3) {
+        throw new Error('Dữ liệu lịch làm việc cần ít nhất 2 dòng tiêu đề và 1 dòng nhân viên.');
+    }
+
+    const row1 = cleanRows[0].map(c => String(c || '').trim());
+    const row2 = cleanRows[1].map(c => String(c || '').trim());
+
+    // Tìm vị trí cột Bộ phận, User, Họ tên
+    const deptIdx = row2.findIndex(c => /bộ phận|bo phan/i.test(c));
+    const userIdx = row2.findIndex(c => /^user$|mã nv|ma nv/i.test(c));
+    const nameIdx = row2.findIndex(c => /họ tên|ho ten|nhân viên/i.test(c));
+
+    const resolvedDeptIdx = deptIdx >= 0 ? deptIdx : 0;
+    const resolvedUserIdx = userIdx >= 0 ? userIdx : 1;
+    const resolvedNameIdx = nameIdx >= 0 ? nameIdx : 2;
+
+    const baseMonday = fallbackWeekStart || getStartOfWeek(new Date());
+    const [refYear, refMonth] = baseMonday.split('-').map(Number);
+
+    // Map từng cột Ca 1..Ca 6 với ngày tương ứng
+    const columnMap: { colIdx: number; workDate: string; shiftNumber: ShiftNumber }[] = [];
+    let lastDetectedDate: string | null = null;
+    const detectedDatesSet = new Set<string>();
+
+    for (let col = 0; col < Math.max(row1.length, row2.length); col++) {
+        const headerDateToken = row1[col] || '';
+        const parsedDate = parseDayTokenToDate(
+            headerDateToken,
+            refYear || new Date().getFullYear(),
+            refMonth || new Date().getMonth() + 1
+        );
+        if (parsedDate) {
+            lastDetectedDate = parsedDate;
+        }
+
+        const shiftHeader = row2[col] || '';
+        const shiftMatch = shiftHeader.match(/ca\s*([1-6])/i);
+        if (shiftMatch) {
+            const shiftNum = Number(shiftMatch[1]) as ShiftNumber;
+            const workDate = parsedDate || lastDetectedDate;
+            if (workDate) {
+                columnMap.push({ colIdx: col, workDate, shiftNumber: shiftNum });
+                detectedDatesSet.add(workDate);
+            }
+        }
+    }
+
+    if (columnMap.length === 0) {
+        throw new Error('Không nhận diện được các cột Ca 1..Ca 6 và ngày (T2..CN). Vui lòng kiểm tra lại đúng mẫu file.');
+    }
+
+    const sortedDates = Array.from(detectedDatesSet).sort();
+    const weekStartDate = getMondayOfDate(sortedDates[0]);
+    const weekEndDate = addDaysToDateStr(weekStartDate, 6);
+
+    const entries: WorkScheduleEntry[] = [];
+    const empSet = new Set<string>();
+    let totalHours = 0;
+
+    for (let r = 2; r < cleanRows.length; r++) {
+        const cols = cleanRows[r];
+        const rawDept = String(cols[resolvedDeptIdx] || '').trim();
+        const rawEmpId = String(cols[resolvedUserIdx] || '').trim();
+        const rawEmpName = cleanEmployeeName(String(cols[resolvedNameIdx] || '').trim());
+
+        if (!rawEmpId || !rawEmpName) {
+            continue;
+        }
+
+        empSet.add(rawEmpId);
+
+        for (const mapping of columnMap) {
+            const rawVal = String(cols[mapping.colIdx] || '').trim();
+            if (!rawVal) continue;
+
+            const normalizedVal = rawVal.replace(',', '.');
+            let hours = Number(normalizedVal);
+            if (Number.isNaN(hours)) {
+                if (/^(x|✓|v|co|có)$/i.test(rawVal)) {
+                    const def = SHIFT_DEFINITIONS.find(s => s.shiftNumber === mapping.shiftNumber);
+                    hours = def?.defaultHours || 3;
+                } else {
+                    continue;
+                }
+            }
+            if (hours <= 0) continue;
+
+            totalHours += hours;
+            entries.push({
+                id: buildScheduleEntryId(storeName, mapping.workDate, rawEmpId, mapping.shiftNumber),
+                store_name: storeName,
+                week_start_date: weekStartDate,
+                work_date: mapping.workDate,
+                employee_id: rawEmpId,
+                employee_name: rawEmpName,
+                department: rawDept || 'Khác',
+                shift_number: mapping.shiftNumber,
+                hours,
+                updated_by: updatedBy,
+                updated_at: new Date().toISOString()
+            });
+        }
+    }
+
+    if (entries.length === 0) {
+        warnings.push('Không tìm thấy ca làm việc nào có số giờ > 0 trong file.');
+    }
+
+    return {
+        entries,
+        weekStartDate,
+        weekEndDate,
+        employeeCount: empSet.size,
+        totalHours,
+        datesDetected: sortedDates,
+        warnings
+    };
+}
+
+/**
+ * Phân tích dữ liệu CSV hoặc Excel dán trực tiếp theo định dạng chuẩn
+ */
+export function parseWorkScheduleText(
+    rawText: string,
+    storeName: string,
+    fallbackWeekStart?: string,
+    updatedBy?: string
+): ParsedWorkScheduleResult {
+    const lines = rawText
+        .replace(/^\uFEFF/, '')
+        .split(/\r?\n/)
+        .filter(l => l.trim().length > 0);
+
+    if (lines.length < 3) {
+        throw new Error('Dữ liệu lịch làm việc cần ít nhất 2 dòng tiêu đề và 1 dòng nhân viên.');
+    }
+
+    const delimiter: ',' | '\t' = lines[0].includes('\t') || lines[1].includes('\t') ? '\t' : ',';
+    const rows = lines.map(line => splitDelimitedLine(line, delimiter));
+    return parseWorkScheduleRows(rows, storeName, fallbackWeekStart, updatedBy);
+}
+
+function extractExcelCellText(val: unknown): string {
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+        return String(val).trim();
+    }
+    if (val instanceof Date) {
+        const dd = String(val.getDate()).padStart(2, '0');
+        const mm = String(val.getMonth() + 1).padStart(2, '0');
+        const yyyy = val.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+    }
+    if (typeof val === 'object') {
+        const obj = val as Record<string, unknown>;
+        if ('result' in obj && obj.result !== undefined) {
+            return extractExcelCellText(obj.result);
+        }
+        if ('richText' in obj && Array.isArray(obj.richText)) {
+            return obj.richText.map((part: any) => String(part?.text || '')).join('').trim();
+        }
+        if ('text' in obj && obj.text !== undefined) {
+            return String(obj.text).trim();
+        }
+    }
+    return '';
+}
+
+/**
+ * Đọc và phân tích trực tiếp file Excel (.xlsx) bằng ExcelJS
+ */
+export async function parseWorkScheduleExcelFile(
+    file: File,
+    storeName: string,
+    fallbackWeekStart?: string,
+    updatedBy?: string
+): Promise<ParsedWorkScheduleResult> {
+    const ExcelJS = (await import('exceljs')).default;
+    const workbook = new ExcelJS.Workbook();
+    const buffer = await file.arrayBuffer();
+    await workbook.xlsx.load(buffer);
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+        throw new Error('File Excel không có sheet dữ liệu nào.');
+    }
+
+    const maxCols = Math.max(worksheet.columnCount || 0, 46);
+    const rows: string[][] = [];
+
+    worksheet.eachRow({ includeEmpty: false }, row => {
+        const rowArr: string[] = [];
+        for (let c = 1; c <= maxCols; c++) {
+            const cell = row.getCell(c);
+            rowArr.push(extractExcelCellText(cell.value));
+        }
+        rows.push(rowArr);
+    });
+
+    return parseWorkScheduleRows(rows, storeName, fallbackWeekStart, updatedBy);
+}
+
+// ==========================================
+// SUPABASE CLOUD-FIRST + LOCALSTORAGE CACHE
+// ==========================================
+
+const LS_SCHEDULES_KEY = 'saleshub_work_schedules_cache_v1';
+const LS_ADMIN_ROLES_KEY = 'saleshub_shift_admin_roles_cache_v1';
+
+export const WORK_SCHEDULE_SQL_DDL = `-- 1. Bảng Lịch làm việc theo tuần / ST (6 ca/ngày)
+CREATE TABLE IF NOT EXISTS public.work_schedules (
+    id TEXT PRIMARY KEY,
+    store_name TEXT NOT NULL,
+    week_start_date DATE NOT NULL,
+    work_date DATE NOT NULL,
+    employee_id TEXT NOT NULL,
+    employee_name TEXT NOT NULL,
+    department TEXT NOT NULL DEFAULT 'Khác',
+    shift_number INTEGER NOT NULL CHECK (shift_number BETWEEN 1 AND 6),
+    hours NUMERIC(4,2) NOT NULL DEFAULT 3,
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (store_name, work_date, employee_id, shift_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_work_schedules_store_date ON public.work_schedules (store_name, work_date);
+CREATE INDEX IF NOT EXISTS idx_work_schedules_week ON public.work_schedules (store_name, week_start_date);
+
+ALTER TABLE public.work_schedules ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "work_schedules_all_policy" ON public.work_schedules;
+CREATE POLICY "work_schedules_all_policy" ON public.work_schedules FOR ALL USING (true) WITH CHECK (true);
+
+-- 2. Bảng Phân công Hành chính trong ca (Kho / Thu ngân / Khác)
+CREATE TABLE IF NOT EXISTS public.shift_admin_assignments (
+    id TEXT PRIMARY KEY,
+    store_name TEXT NOT NULL,
+    work_date DATE NOT NULL,
+    shift_number INTEGER NOT NULL CHECK (shift_number BETWEEN 1 AND 6),
+    employee_id TEXT NOT NULL,
+    employee_name TEXT,
+    admin_role TEXT NOT NULL CHECK (admin_role IN ('KHO', 'THU_NGAN', 'KHAC')),
+    note TEXT,
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (store_name, work_date, shift_number, employee_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_shift_admin_store_date ON public.shift_admin_assignments (store_name, work_date);
+
+ALTER TABLE public.shift_admin_assignments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "shift_admin_assignments_all_policy" ON public.shift_admin_assignments;
+CREATE POLICY "shift_admin_assignments_all_policy" ON public.shift_admin_assignments FOR ALL USING (true) WITH CHECK (true);`;
+
+function readLocalArray<T>(key: string): T[] {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as T[]) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeLocalArray<T>(key: string, data: T[]) {
+    try {
+        localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+        // Bỏ qua nếu đầy quota LocalStorage
+    }
+}
+
+function isTableMissingError(error: { code?: string; message?: string } | null): boolean {
+    if (!error) return false;
+    return error.code === 'PGRST205' || /could not find the table/i.test(error.message || '');
+}
+
+export interface FetchScheduleResult {
+    schedules: WorkScheduleEntry[];
+    adminAssignments: ShiftAdminAssignment[];
+    tableReady: boolean;
+    source: 'cloud' | 'local';
+    error?: string;
+}
+
+/**
+ * Tải lịch làm việc + phân công hành chính trong khoảng ngày [startDate..endDate]
+ */
+export async function fetchSchedulesInRange(
+    storeNames: string[],
+    startDate: string,
+    endDate: string
+): Promise<FetchScheduleResult> {
+    const localSchedules = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+        item =>
+            item.work_date >= startDate &&
+            item.work_date <= endDate &&
+            (storeNames.length === 0 || storeNames.includes(item.store_name))
+    );
+    const localAdmins = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+        item =>
+            item.work_date >= startDate &&
+            item.work_date <= endDate &&
+            (storeNames.length === 0 || storeNames.includes(item.store_name))
+    );
+
+    try {
+        let schedQuery = supabase
+            .from('work_schedules')
+            .select('*')
+            .gte('work_date', startDate)
+            .lte('work_date', endDate);
+
+        let adminQuery = supabase
+            .from('shift_admin_assignments')
+            .select('*')
+            .gte('work_date', startDate)
+            .lte('work_date', endDate);
+
+        if (storeNames.length > 0) {
+            schedQuery = schedQuery.in('store_name', storeNames);
+            adminQuery = adminQuery.in('store_name', storeNames);
+        }
+
+        const [schedRes, adminRes] = await Promise.all([schedQuery, adminQuery]);
+
+        if (isTableMissingError(schedRes.error) || isTableMissingError(adminRes.error)) {
+            return {
+                schedules: localSchedules,
+                adminAssignments: localAdmins,
+                tableReady: false,
+                source: 'local',
+                error: 'Chưa khởi tạo bảng lịch làm việc trên Supabase.'
+            };
+        }
+
+        if (schedRes.error) throw schedRes.error;
+        if (adminRes.error) throw adminRes.error;
+
+        const cloudSchedules = (schedRes.data || []) as WorkScheduleEntry[];
+        const cloudAdmins = (adminRes.data || []) as ShiftAdminAssignment[];
+
+        // Cập nhật cache LocalStorage cho khoảng ngày này
+        const allCachedSched = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+            item => !(item.work_date >= startDate && item.work_date <= endDate && (storeNames.length === 0 || storeNames.includes(item.store_name)))
+        );
+        writeLocalArray(LS_SCHEDULES_KEY, [...allCachedSched, ...cloudSchedules]);
+
+        const allCachedAdmin = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+            item => !(item.work_date >= startDate && item.work_date <= endDate && (storeNames.length === 0 || storeNames.includes(item.store_name)))
+        );
+        writeLocalArray(LS_ADMIN_ROLES_KEY, [...allCachedAdmin, ...cloudAdmins]);
+
+        return {
+            schedules: cloudSchedules,
+            adminAssignments: cloudAdmins,
+            tableReady: true,
+            source: 'cloud'
+        };
+    } catch (err: any) {
+        return {
+            schedules: localSchedules,
+            adminAssignments: localAdmins,
+            tableReady: true,
+            source: 'local',
+            error: err?.message || 'Lỗi kết nối Supabase, đang hiển thị dữ liệu cache.'
+        };
+    }
+}
+
+/**
+ * Lưu / Import toàn bộ lịch tuần cho 1 ST
+ */
+export async function saveWeekSchedules(
+    storeName: string,
+    weekStartDate: string,
+    weekEndDate: string,
+    entries: WorkScheduleEntry[],
+    replaceExistingWeek: boolean = true
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    // Luôn lưu cache local ngay
+    const cached = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(item => {
+        if (replaceExistingWeek) {
+            return !(item.store_name === storeName && item.work_date >= weekStartDate && item.work_date <= weekEndDate);
+        }
+        return !entries.some(e => e.id === item.id);
+    });
+    writeLocalArray(LS_SCHEDULES_KEY, [...cached, ...entries]);
+
+    try {
+        if (replaceExistingWeek) {
+            const { error: delErr } = await supabase
+                .from('work_schedules')
+                .delete()
+                .eq('store_name', storeName)
+                .gte('work_date', weekStartDate)
+                .lte('work_date', weekEndDate);
+
+            if (isTableMissingError(delErr)) {
+                return { success: false, tableReady: false, error: 'Chưa tạo bảng work_schedules trên Supabase.' };
+            }
+            if (delErr) throw delErr;
+        }
+
+        if (entries.length > 0) {
+            // Upsert theo lô 200 dòng để an toàn
+            for (let i = 0; i < entries.length; i += 200) {
+                const chunk = entries.slice(i, i + 200);
+                const { error: upErr } = await supabase
+                    .from('work_schedules')
+                    .upsert(chunk, { onConflict: 'store_name,work_date,employee_id,shift_number' });
+                if (isTableMissingError(upErr)) {
+                    return { success: false, tableReady: false, error: 'Chưa tạo bảng work_schedules trên Supabase.' };
+                }
+                if (upErr) throw upErr;
+            }
+        }
+
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message || 'Lỗi lưu lịch làm việc lên Supabase.' };
+    }
+}
+
+/**
+ * Bật / tắt nhanh 1 ca làm việc của 1 nhân viên
+ */
+export async function toggleEmployeeShift(
+    entry: WorkScheduleEntry,
+    isWorking: boolean
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const cached = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+        item =>
+            !(
+                item.store_name === entry.store_name &&
+                item.work_date === entry.work_date &&
+                item.employee_id === entry.employee_id &&
+                item.shift_number === entry.shift_number
+            )
+    );
+    if (isWorking) {
+        cached.push(entry);
+    }
+    writeLocalArray(LS_SCHEDULES_KEY, cached);
+
+    try {
+        if (isWorking) {
+            const { error } = await supabase
+                .from('work_schedules')
+                .upsert(entry, { onConflict: 'store_name,work_date,employee_id,shift_number' });
+            if (isTableMissingError(error)) return { success: false, tableReady: false };
+            if (error) throw error;
+        } else {
+            const { error } = await supabase
+                .from('work_schedules')
+                .delete()
+                .eq('store_name', entry.store_name)
+                .eq('work_date', entry.work_date)
+                .eq('employee_id', entry.employee_id)
+                .eq('shift_number', entry.shift_number);
+            if (isTableMissingError(error)) return { success: false, tableReady: false };
+            if (error) throw error;
+        }
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message };
+    }
+}
+
+/**
+ * Gán hoặc gỡ nhiệm vụ Hành chính (Kho / Thu ngân / Khác) cho nhân viên trong ca
+ */
+export async function saveShiftAdminAssignment(
+    assignment: ShiftAdminAssignment | null,
+    targetKey: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string }
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const cached = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+        item =>
+            !(
+                item.store_name === targetKey.store_name &&
+                item.work_date === targetKey.work_date &&
+                item.shift_number === targetKey.shift_number &&
+                item.employee_id === targetKey.employee_id
+            )
+    );
+    if (assignment) {
+        cached.push(assignment);
+    }
+    writeLocalArray(LS_ADMIN_ROLES_KEY, cached);
+
+    try {
+        if (assignment) {
+            const { error } = await supabase
+                .from('shift_admin_assignments')
+                .upsert(assignment, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+            if (isTableMissingError(error)) return { success: false, tableReady: false };
+            if (error) throw error;
+        } else {
+            const { error } = await supabase
+                .from('shift_admin_assignments')
+                .delete()
+                .eq('store_name', targetKey.store_name)
+                .eq('work_date', targetKey.work_date)
+                .eq('shift_number', targetKey.shift_number)
+                .eq('employee_id', targetKey.employee_id);
+            if (isTableMissingError(error)) return { success: false, tableReady: false };
+            if (error) throw error;
+        }
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message };
+    }
+}
+
+/**
+ * Gán hoặc gỡ hàng loạt nhiệm vụ Hành chính theo nhiều ngày / nhiều ca / nhiều nhân viên
+ */
+export async function saveBatchShiftAdminAssignments(
+    assignments: ShiftAdminAssignment[],
+    deleteTargets: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string }[]
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const deleteKeySet = new Set(
+        deleteTargets.map(t => `${t.store_name}__${t.work_date}__${t.shift_number}__${t.employee_id}`)
+    );
+    const upsertKeySet = new Set(
+        assignments.map(a => `${a.store_name}__${a.work_date}__${a.shift_number}__${a.employee_id}`)
+    );
+
+    const cached = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(item => {
+        const k = `${item.store_name}__${item.work_date}__${item.shift_number}__${item.employee_id}`;
+        return !deleteKeySet.has(k) && !upsertKeySet.has(k);
+    });
+    cached.push(...assignments);
+    writeLocalArray(LS_ADMIN_ROLES_KEY, cached);
+
+    try {
+        if (deleteTargets.length > 0) {
+            for (const target of deleteTargets) {
+                const { error } = await supabase
+                    .from('shift_admin_assignments')
+                    .delete()
+                    .eq('store_name', target.store_name)
+                    .eq('work_date', target.work_date)
+                    .eq('shift_number', target.shift_number)
+                    .eq('employee_id', target.employee_id);
+                if (isTableMissingError(error)) return { success: false, tableReady: false };
+                if (error) throw error;
+            }
+        }
+
+        if (assignments.length > 0) {
+            for (let i = 0; i < assignments.length; i += 200) {
+                const chunk = assignments.slice(i, i + 200);
+                const { error } = await supabase
+                    .from('shift_admin_assignments')
+                    .upsert(chunk, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+                if (isTableMissingError(error)) return { success: false, tableReady: false };
+                if (error) throw error;
+            }
+        }
+
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message };
+    }
+}
+
+export interface DayShiftEditItem {
+    shiftNumber: ShiftNumber;
+    isWorking: boolean;
+    hours: number;
+    adminRole: AdminTaskRole | null;
+}
+
+/**
+ * Lưu đồng bộ toàn bộ 6 ca (giờ công + Hành chính) của 1 nhân viên trong 1 ngày
+ */
+export async function saveEmployeeDayShifts(params: {
+    storeName: string;
+    weekStartDate: string;
+    workDate: string;
+    employeeId: string;
+    employeeName: string;
+    department: string;
+    shifts: DayShiftEditItem[];
+    updatedBy?: string;
+}): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const { storeName, weekStartDate, workDate, employeeId, employeeName, department, shifts, updatedBy } = params;
+    const nowIso = new Date().toISOString();
+
+    const upsertsSched: WorkScheduleEntry[] = [];
+    const upsertsAdmin: ShiftAdminAssignment[] = [];
+
+    shifts.forEach(item => {
+        if (item.isWorking && item.hours > 0) {
+            upsertsSched.push({
+                id: buildScheduleEntryId(storeName, workDate, employeeId, item.shiftNumber),
+                store_name: storeName,
+                week_start_date: weekStartDate,
+                work_date: workDate,
+                employee_id: employeeId,
+                employee_name: employeeName,
+                department,
+                shift_number: item.shiftNumber,
+                hours: item.hours,
+                updated_by: updatedBy,
+                updated_at: nowIso
+            });
+
+            if (item.adminRole) {
+                upsertsAdmin.push({
+                    id: buildAdminAssignmentId(storeName, workDate, employeeId, item.shiftNumber),
+                    store_name: storeName,
+                    work_date: workDate,
+                    shift_number: item.shiftNumber,
+                    employee_id: employeeId,
+                    employee_name: employeeName,
+                    admin_role: item.adminRole,
+                    updated_by: updatedBy,
+                    updated_at: nowIso
+                });
+            }
+        }
+    });
+
+    // Cập nhật LocalStorage cache trước
+    const cachedSched = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+        s => !(s.store_name === storeName && s.work_date === workDate && s.employee_id === employeeId)
+    );
+    cachedSched.push(...upsertsSched);
+    writeLocalArray(LS_SCHEDULES_KEY, cachedSched);
+
+    const cachedAdmin = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+        a => !(a.store_name === storeName && a.work_date === workDate && a.employee_id === employeeId)
+    );
+    cachedAdmin.push(...upsertsAdmin);
+    writeLocalArray(LS_ADMIN_ROLES_KEY, cachedAdmin);
+
+    try {
+        const { error: delSchedErr } = await supabase
+            .from('work_schedules')
+            .delete()
+            .eq('store_name', storeName)
+            .eq('work_date', workDate)
+            .eq('employee_id', employeeId);
+        if (isTableMissingError(delSchedErr)) return { success: false, tableReady: false };
+        if (delSchedErr) throw delSchedErr;
+
+        if (upsertsSched.length > 0) {
+            const { error: insSchedErr } = await supabase
+                .from('work_schedules')
+                .upsert(upsertsSched, { onConflict: 'store_name,work_date,employee_id,shift_number' });
+            if (isTableMissingError(insSchedErr)) return { success: false, tableReady: false };
+            if (insSchedErr) throw insSchedErr;
+        }
+
+        const { error: delAdminErr } = await supabase
+            .from('shift_admin_assignments')
+            .delete()
+            .eq('store_name', storeName)
+            .eq('work_date', workDate)
+            .eq('employee_id', employeeId);
+        if (isTableMissingError(delAdminErr)) return { success: false, tableReady: false };
+        if (delAdminErr) throw delAdminErr;
+
+        if (upsertsAdmin.length > 0) {
+            const { error: insAdminErr } = await supabase
+                .from('shift_admin_assignments')
+                .upsert(upsertsAdmin, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+            if (isTableMissingError(insAdminErr)) return { success: false, tableReady: false };
+            if (insAdminErr) throw insAdminErr;
+        }
+
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message };
+    }
+}
+
+export function getTodayStr(): string {
+    return getTodayDateString();
+}
+
+export interface DepartmentBadgeMeta {
+    shortLabel: string;
+    badgeClass: string;
+    rank: number;
+}
+
+/**
+ * Chuẩn hóa màu sắc nhận diện và thứ tự sắp xếp bộ phận:
+ * 1. All In One -> 2. Quản lý -> 3. Trưởng ca -> 4. Tiếp đón -> 5. Khác
+ */
+export function getDepartmentMeta(department: string): DepartmentBadgeMeta {
+    const dep = (department || '').trim();
+    const lower = dep.toLowerCase();
+
+    if (/all\s*in\s*one|\baio\b/i.test(lower)) {
+        return {
+            shortLabel: 'All In One',
+            badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+            rank: 1
+        };
+    }
+    if (/quản\s*lý|quan\s*ly/i.test(lower)) {
+        return {
+            shortLabel: 'Quản lý',
+            badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+            rank: 2
+        };
+    }
+    if (/trưởng\s*ca|truong\s*ca/i.test(lower)) {
+        return {
+            shortLabel: 'Trưởng ca',
+            badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+            rank: 3
+        };
+    }
+    if (/tiếp\s*đón|tiep\s*don/i.test(lower)) {
+        return {
+            shortLabel: 'Tiếp đón',
+            badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+            rank: 4
+        };
+    }
+    return {
+        shortLabel: dep || 'Khác',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        rank: 5
+    };
+}
+
+export function compareByDepartmentAndName(
+    a: { department: string; employee_name: string },
+    b: { department: string; employee_name: string }
+): number {
+    const rankDiff = getDepartmentMeta(a.department).rank - getDepartmentMeta(b.department).rank;
+    if (rankDiff !== 0) return rankDiff;
+    return a.employee_name.localeCompare(b.employee_name, 'vi');
+}
+
+/**
+ * Xóa toàn bộ lịch làm việc (và tùy chọn xóa luôn phân công Hành chính) của 1 tuần tại 1 ST
+ */
+export async function deleteWeekSchedules(
+    storeName: string,
+    weekStartDate: string,
+    weekEndDate: string,
+    includeAdminAssignments: boolean = true
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const cachedSched = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+        item => !(item.store_name === storeName && item.work_date >= weekStartDate && item.work_date <= weekEndDate)
+    );
+    writeLocalArray(LS_SCHEDULES_KEY, cachedSched);
+
+    if (includeAdminAssignments) {
+        const cachedAdmin = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+            item => !(item.store_name === storeName && item.work_date >= weekStartDate && item.work_date <= weekEndDate)
+        );
+        writeLocalArray(LS_ADMIN_ROLES_KEY, cachedAdmin);
+    }
+
+    try {
+        const { error: schedErr } = await supabase
+            .from('work_schedules')
+            .delete()
+            .eq('store_name', storeName)
+            .gte('work_date', weekStartDate)
+            .lte('work_date', weekEndDate);
+
+        if (isTableMissingError(schedErr)) {
+            return { success: false, tableReady: false, error: 'Chưa tạo bảng work_schedules trên Supabase.' };
+        }
+        if (schedErr) throw schedErr;
+
+        if (includeAdminAssignments) {
+            const { error: adminErr } = await supabase
+                .from('shift_admin_assignments')
+                .delete()
+                .eq('store_name', storeName)
+                .gte('work_date', weekStartDate)
+                .lte('work_date', weekEndDate);
+            if (isTableMissingError(adminErr)) {
+                return { success: false, tableReady: false, error: 'Chưa tạo bảng shift_admin_assignments trên Supabase.' };
+            }
+            if (adminErr) throw adminErr;
+        }
+
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message || 'Lỗi xóa lịch tuần trên Supabase.' };
+    }
+}
+
+/**
+ * Xuất file Excel (.xlsx) chuẩn đúng cấu trúc 2 dòng tiêu đề để có thể chỉnh sửa và nhập lại
+ */
+export async function exportWorkScheduleToXlsx(params: {
+    storeName: string;
+    weekStartDate: string;
+    weekDays: { date: string; dayLabel: string; shortDate: string }[];
+    employees: { employee_id: string; employee_name: string; department: string; totalHours: number }[];
+    schedules: WorkScheduleEntry[];
+    adminAssignments: ShiftAdminAssignment[];
+}): Promise<void> {
+    const { storeName, weekStartDate, weekDays, employees, schedules, adminAssignments } = params;
+    const ExcelJS = (await import('exceljs')).default;
+    const workbook = new ExcelJS.Workbook();
+
+    // Sheet 1: Lịch làm việc (đúng chuẩn 2 dòng tiêu đề để import lại được ngay)
+    const ws = workbook.addWorksheet('Lich_Lam_Viec');
+
+    const row1: string[] = ['', '', '', ''];
+    const row2: string[] = ['Bộ phận', 'User', 'Họ tên', 'Tổng'];
+
+    weekDays.forEach(d => {
+        for (let i = 0; i < 6; i++) {
+            row1.push(`${d.dayLabel} (${d.shortDate})`);
+        }
+        SHIFT_DEFINITIONS.forEach(s => row2.push(s.label));
+    });
+
+    ws.addRow(row1);
+    ws.addRow(row2);
+
+    // Merge ô ngày ở dòng 1 (mỗi ngày 6 cột ca)
+    for (let dayIdx = 0; dayIdx < weekDays.length; dayIdx++) {
+        const startCol = 5 + dayIdx * 6;
+        const endCol = startCol + 5;
+        ws.mergeCells(1, startCol, 1, endCol);
+    }
+
+    // Style 2 dòng header
+    [1, 2].forEach(rIdx => {
+        const r = ws.getRow(rIdx);
+        r.font = { bold: true, size: 10 };
+        r.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    employees.forEach(emp => {
+        const rowValues: (string | number)[] = [
+            emp.department,
+            emp.employee_id,
+            emp.employee_name,
+            emp.totalHours
+        ];
+        weekDays.forEach(d => {
+            SHIFT_DEFINITIONS.forEach(s => {
+                const found = schedules.find(
+                    item =>
+                        item.employee_id === emp.employee_id &&
+                        item.work_date === d.date &&
+                        item.shift_number === s.shiftNumber
+                );
+                rowValues.push(found ? Number(found.hours) : '');
+            });
+        });
+        ws.addRow(rowValues);
+    });
+
+    ws.getColumn(1).width = 26;
+    ws.getColumn(2).width = 12;
+    ws.getColumn(3).width = 24;
+    ws.getColumn(4).width = 8;
+    for (let c = 5; c <= 4 + weekDays.length * 6; c++) {
+        ws.getColumn(c).width = 6;
+    }
+
+    // Sheet 2: Danh sách phân công Hành chính (Kho / Thu ngân / Khác)
+    if (adminAssignments.length > 0) {
+        const wsAdmin = workbook.addWorksheet('Hanh_Chinh');
+        wsAdmin.addRow(['Ngày', 'Ca', 'Mã NV', 'Họ tên', 'Nhiệm vụ Hành chính']);
+        wsAdmin.getRow(1).font = { bold: true };
+        adminAssignments
+            .slice()
+            .sort((a, b) => a.work_date.localeCompare(b.work_date) || a.shift_number - b.shift_number)
+            .forEach(adm => {
+                wsAdmin.addRow([
+                    adm.work_date.split('-').reverse().join('/'),
+                    `Ca ${adm.shift_number}`,
+                    adm.employee_id,
+                    adm.employee_name || '',
+                    ADMIN_ROLE_META[adm.admin_role]?.label || adm.admin_role
+                ]);
+            });
+        wsAdmin.getColumn(1).width = 14;
+        wsAdmin.getColumn(2).width = 8;
+        wsAdmin.getColumn(3).width = 12;
+        wsAdmin.getColumn(4).width = 24;
+        wsAdmin.getColumn(5).width = 24;
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    const cleanStore = storeName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 20) || 'ST';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Lich_Lam_Viec_${cleanStore}_${weekStartDate}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+}

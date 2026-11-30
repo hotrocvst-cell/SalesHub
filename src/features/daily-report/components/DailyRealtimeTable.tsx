@@ -11,7 +11,7 @@ interface DailyRealtimeTableProps {
 export default function DailyRealtimeTable({
     campaigns,
     isPointsEnabled = false,
-    isLoading = false
+    isLoading = false,
 }: DailyRealtimeTableProps) {
     return (
         <div className="space-y-2.5">

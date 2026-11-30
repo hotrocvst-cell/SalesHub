@@ -29,7 +29,7 @@ interface ExactPaperWorkspaceProps {
   scopedCss: string;
   renderedHtml: string;
   paperSize: PaperSize;
-  onPaperSizeChange: (size: PaperSize) => void;
+  onPaperSizeChange?: (size: PaperSize) => void;
   resetCounter: number;
   onResetDefault: () => void;
   fileNameBase: string;
@@ -48,7 +48,6 @@ export const ExactPaperWorkspace = React.forwardRef<
       scopedCss,
       renderedHtml,
       paperSize,
-      onPaperSizeChange,
       resetCounter,
       onResetDefault,
       fileNameBase,
@@ -170,41 +169,41 @@ export const ExactPaperWorkspace = React.forwardRef<
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-slate-900">
-                Khung in chuẩn 780x1100 ({paperSize})
+                Khung xem trước &amp; in ấn
               </h3>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                {(['A4', 'A5'] as PaperSize[]).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => onPaperSizeChange(sz)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      paperSize === sz
-                        ? 'bg-slate-900 text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {sz}
-                  </button>
-                ))}
-              </div>
+              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                {variantRel.includes('nhiet')
+                  ? 'Khổ 80mm'
+                  : variantRel.includes('csbh-a4')
+                  ? 'Khổ A4 ngang'
+                  : `Khổ ${paperSize}`}
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() =>
-                  setManualZoom((prev) => (prev === null ? 1 : null))
+                  setManualZoom((prev) => {
+                    if (prev !== null) return null;
+                    return fitScale >= 0.98 ? 1.25 : 1;
+                  })
                 }
-                aria-label={manualZoom ? 'Thu vừa màn hình' : 'Xem kích thước thật 100%'}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                aria-label={manualZoom ? 'Thu vừa khung' : fitScale >= 0.98 ? 'Phóng to 125%' : 'Xem kích thước thật 100%'}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 {manualZoom ? (
                   <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
                   <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                <span className="hidden sm:inline">{manualZoom ? 'Vừa khung' : 'Zoom 100%'}</span>
+                <span className="hidden sm:inline">
+                  {manualZoom
+                    ? `Vừa khung (${Math.round(fitScale * 100)}%)`
+                    : fitScale >= 0.98
+                    ? 'Zoom 125%'
+                    : 'Zoom 100%'}
+                </span>
               </button>
 
               <button

@@ -1,7 +1,12 @@
 import React from 'react';
-import { BarChart3, Zap } from 'lucide-react';
+import { BarChart3, Filter, Layers, Target, Zap } from 'lucide-react';
 import { formatValue } from '../../../core/lib/formatters';
-import type { RemainingCampaignItem, RemainingSortMode } from '../utils/dailyRemainingUtils';
+import type {
+    RemainingProjectedFilter,
+    RemainingCampaignItem,
+    RemainingSortMode,
+    RemainingTargetViewMode
+} from '../utils/dailyRemainingUtils';
 
 interface DailyRemainingTableProps {
     campaigns: RemainingCampaignItem[];
@@ -10,6 +15,12 @@ interface DailyRemainingTableProps {
     completedCount: number;
     sortMode: RemainingSortMode;
     onSortModeChange: (mode: RemainingSortMode) => void;
+    targetViewMode: RemainingTargetViewMode;
+    onTargetViewModeChange: (mode: RemainingTargetViewMode) => void;
+    projectedFilter: RemainingProjectedFilter;
+    onProjectedFilterChange: (filter: RemainingProjectedFilter) => void;
+    projectedGroupCounts: { ALL: number; HIGH_CHANCE_90_PLUS: number; NEAR_80_PLUS: number; SLOW_UNDER_80: number };
+    hasRealtimeData?: boolean;
     isLoading?: boolean;
 }
 
@@ -20,8 +31,15 @@ export default function DailyRemainingTable({
     completedCount,
     sortMode,
     onSortModeChange,
+    targetViewMode,
+    onTargetViewModeChange,
+    projectedFilter,
+    onProjectedFilterChange,
+    projectedGroupCounts,
+    hasRealtimeData = true,
     isLoading = false
 }: DailyRemainingTableProps) {
+    const isCombined = targetViewMode === 'OVERALL_COMBINED';
     return (
         <div className="space-y-2.5">
             {/* Thanh tùy chọn & Chú giải màu sắc phân loại hiệu quả */}
@@ -31,6 +49,41 @@ export default function DailyRemainingTable({
                 data-export-ignore="true"
             >
                 <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Toggle Chế độ Mục tiêu: TB ngày còn lại vs Mục tiêu chung (LK + RT) */}
+                    <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shadow-sm">
+                        <span className="text-[11px] font-black text-slate-600 uppercase px-1.5 hidden sm:inline">
+                            Mục tiêu:
+                        </span>
+                        <button
+                            type="button"
+                            aria-pressed={!isCombined}
+                            onClick={() => onTargetViewModeChange('DAILY_AVG')}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                !isCombined
+                                    ? 'bg-slate-900 text-white shadow-sm font-black'
+                                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 font-bold'
+                            }`}
+                            title="Tính mục tiêu TB ngày còn lại dựa trên số còn thiếu tháng"
+                        >
+                            <Target className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>TB ngày còn lại</span>
+                        </button>
+                        <button
+                            type="button"
+                            aria-pressed={isCombined}
+                            onClick={() => onTargetViewModeChange('OVERALL_COMBINED')}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                                isCombined
+                                    ? 'bg-indigo-700 text-white shadow-sm font-black'
+                                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 font-bold'
+                            }`}
+                            title="Cộng dồn Lũy kế + Realtime để tính tiến độ chung và số cần thực hiện còn lại của tháng"
+                        >
+                            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Mục tiêu chung (LK + RT)</span>
+                        </button>
+                    </div>
+
                     {/* Toggle Sắp xếp 2 lựa chọn: Lũy kế vs Realtime */}
                     <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shadow-sm">
                         <span className="text-[11px] font-black text-slate-600 uppercase px-1.5 hidden sm:inline">
@@ -105,6 +158,74 @@ export default function DailyRemainingTable({
                 </div>
             </div>
 
+            <div
+                className="flex flex-wrap items-center gap-1.5 px-1 pt-0.5 text-[11px]"
+                data-html2canvas-ignore="true"
+                data-export-ignore="true"
+            >
+                <span className="inline-flex items-center gap-1 font-bold text-slate-600 mr-0.5">
+                    <Filter className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                    <span>Đánh giá Dự kiến %HT lũy kế:</span>
+                </span>
+                <button
+                    type="button"
+                    aria-pressed={projectedFilter === 'ALL'}
+                    onClick={() => onProjectedFilterChange('ALL')}
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition cursor-pointer ${
+                        projectedFilter === 'ALL'
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                >
+                    Tất cả ({projectedGroupCounts.ALL})
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={projectedFilter === 'HIGH_CHANCE_90_PLUS'}
+                    onClick={() =>
+                        onProjectedFilterChange(projectedFilter === 'HIGH_CHANCE_90_PLUS' ? 'ALL' : 'HIGH_CHANCE_90_PLUS')
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition cursor-pointer ${
+                        projectedFilter === 'HIGH_CHANCE_90_PLUS'
+                            ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                            : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                    }`}
+                    title="Các ngành hàng có Dự kiến %HT lũy kế ≥ 90% (bao gồm cả trường hợp %HT chưa đạt 100% nhưng Dự kiến ≥ 100%)"
+                >
+                    🎯 Cơ hội cao (DK ≥90%) ({projectedGroupCounts.HIGH_CHANCE_90_PLUS})
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={projectedFilter === 'NEAR_80_PLUS'}
+                    onClick={() =>
+                        onProjectedFilterChange(projectedFilter === 'NEAR_80_PLUS' ? 'ALL' : 'NEAR_80_PLUS')
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition cursor-pointer ${
+                        projectedFilter === 'NEAR_80_PLUS'
+                            ? 'bg-amber-700 text-white border-amber-800 shadow-sm'
+                            : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                    }`}
+                    title="Các ngành hàng có Dự kiến %HT lũy kế ≥ 80% (bao gồm cả trường hợp %HT chưa đạt 100% nhưng Dự kiến ≥ 100%)"
+                >
+                    ⚡ Cận đích (DK ≥80%) ({projectedGroupCounts.NEAR_80_PLUS})
+                </button>
+                <button
+                    type="button"
+                    aria-pressed={projectedFilter === 'SLOW_UNDER_80'}
+                    onClick={() =>
+                        onProjectedFilterChange(projectedFilter === 'SLOW_UNDER_80' ? 'ALL' : 'SLOW_UNDER_80')
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition cursor-pointer ${
+                        projectedFilter === 'SLOW_UNDER_80'
+                            ? 'bg-rose-700 text-white border-rose-800 shadow-sm'
+                            : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+                    }`}
+                    title="Các ngành hàng có Dự kiến %HT lũy kế < 80%"
+                >
+                    🚨 Chậm (DK &lt;80%) ({projectedGroupCounts.SLOW_UNDER_80})
+                </button>
+            </div>
+
             {/* BẢNG SỐ LIỆU CHI TIẾT */}
             <div className="overflow-x-auto rounded-xl border border-slate-300 shadow-sm">
                 <table className="w-full text-left border-collapse text-xs font-avo report-table">
@@ -130,23 +251,23 @@ export default function DailyRemainingTable({
                                 colSpan={4}
                                 className="py-1.5 px-2 text-center bg-gradient-to-r from-amber-700 via-amber-800 to-amber-900 text-white font-black uppercase tracking-wider border-r border-amber-950/60 shadow-sm text-[11px]"
                             >
-                                📊 LŨY KẾ THÁNG {sortMode === 'CUMULATIVE' && (
-                                    <span className="ml-1 text-[9px] bg-amber-950/90 text-amber-200 px-1.5 py-0.5 rounded font-black tracking-normal">
-                                        ĐANG SẮP XẾP ↓
-                                    </span>
-                                )}
+                                📊 LŨY KẾ THÁNG
                             </th>
 
-                            {/* Gom nhóm Realtime */}
+                            {/* Gom nhóm Realtime / Mục tiêu chung */}
                             <th
                                 colSpan={4}
-                                className="py-1.5 px-2 text-center bg-gradient-to-r from-blue-700 via-blue-800 to-blue-900 text-white font-black uppercase tracking-wider shadow-sm text-[11px]"
+                                className={`py-1.5 px-2 text-center text-white font-black uppercase tracking-wider shadow-sm text-[11px] ${
+                                    isCombined
+                                        ? 'bg-gradient-to-r from-indigo-700 via-indigo-800 to-indigo-900'
+                                        : 'bg-gradient-to-r from-blue-700 via-blue-800 to-blue-900'
+                                }`}
                             >
-                                ⚡ THỰC HIỆN REALTIME {sortMode === 'REALTIME' && (
-                                    <span className="ml-1 text-[9px] bg-blue-950/90 text-blue-200 px-1.5 py-0.5 rounded font-black tracking-normal">
-                                        ĐANG SẮP XẾP ↓
-                                    </span>
-                                )}
+                                {isCombined
+                                    ? '🧩 MỤC TIÊU (LK + RT)'
+                                    : hasRealtimeData
+                                        ? '⚡ THỰC HIỆN REALTIME'
+                                        : '🌅 MỤC TIÊU NGÀY MỚI'}                                
                             </th>
                         </tr>
 
@@ -170,23 +291,46 @@ export default function DailyRemainingTable({
                                 TB/NGÀY
                             </th>
 
-                            {/* Cột con nhóm Realtime */}
-                            <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-blue-950 font-black">
-                                TARGET NGÀY
-                            </th>
-                            <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-blue-950 font-black">
-                                REALTIME
-                            </th>
-                            <th className={`py-1.5 px-1.5 sm:px-2 text-center font-black w-20 ${
-                                sortMode === 'REALTIME'
-                                    ? 'bg-blue-200 text-blue-950 ring-2 ring-inset ring-blue-700/60'
-                                    : 'bg-blue-100 text-blue-950'
-                            }`}>
-                                % HT NGÀY {sortMode === 'REALTIME' && '↓'}
-                            </th>
-                            <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-rose-900 font-black">
-                                THIẾU
-                            </th>
+                            {/* Cột con nhóm Realtime / Mục tiêu chung */}
+                            {isCombined ? (
+                                <>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-indigo-100 text-indigo-950 font-black">
+                                        RT
+                                    </th>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-indigo-100 text-indigo-950 font-black">
+                                        LK + RT
+                                    </th>
+                                    <th className={`py-1.5 px-1.5 sm:px-2 text-center font-black w-20 ${
+                                        sortMode === 'REALTIME'
+                                            ? 'bg-indigo-200 text-indigo-950 ring-2 ring-inset ring-indigo-700/60'
+                                            : 'bg-indigo-100 text-indigo-950'
+                                    }`}>
+                                        % HT LK+RT {sortMode === 'REALTIME' && '↓'}
+                                    </th>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-indigo-100 text-rose-900 font-black">
+                                        CÒN LẠI
+                                    </th>
+                                </>
+                            ) : (
+                                <>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-blue-950 font-black">
+                                        TARGET NGÀY
+                                    </th>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-blue-950 font-black">
+                                        REALTIME
+                                    </th>
+                                    <th className={`py-1.5 px-1.5 sm:px-2 text-center font-black w-20 ${
+                                        sortMode === 'REALTIME'
+                                            ? 'bg-blue-200 text-blue-950 ring-2 ring-inset ring-blue-700/60'
+                                            : 'bg-blue-100 text-blue-950'
+                                    }`}>
+                                        % HT NGÀY {sortMode === 'REALTIME' && '↓'}
+                                    </th>
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-center bg-blue-100 text-rose-900 font-black">
+                                        THIẾU
+                                    </th>
+                                </>
+                            )}
                         </tr>
                     </thead>
 
@@ -206,10 +350,15 @@ export default function DailyRemainingTable({
                             </tr>
                         ) : (
                             campaigns.map((c, idx) => {
-                                const isPassed = c.appliedPctHT >= 100;
-                                const isNear = c.appliedPctHT >= 80 && c.appliedPctHT < 100;
-                                const isSpeed = c.appliedPctHT >= 50 && c.appliedPctHT < 80;
-                                const isAlert = c.appliedPctHT < 50;
+                                const activePct = !hasRealtimeData
+                                    ? c.monthPctHT
+                                    : isCombined
+                                        ? c.combinedPctHT
+                                        : c.appliedPctHT;
+                                const isPassed = activePct >= 100;
+                                const isNear = activePct >= 80 && activePct < 100;
+                                const isSpeed = activePct >= 50 && activePct < 80;
+                                const isAlert = activePct < 50;
 
                                 // Màu nền dòng dựa trên mức độ hoàn thành
                                 const rowBg = isPassed
@@ -275,7 +424,7 @@ export default function DailyRemainingTable({
                                                             ? 'text-amber-800 font-bold'
                                                             : 'text-slate-700 font-bold'
                                                 }`}>
-                                                    ({c.monthPctHT.toFixed(0)}%)
+                                                    ({c.monthPctHT.toFixed(0)}% • DK {c.projectedCumulativePctHT.toFixed(0)}%)
                                                 </div>
                                             ) : null}
                                         </td>
@@ -292,44 +441,81 @@ export default function DailyRemainingTable({
                                             {c.requiredDailyAverage > 0 ? c.requiredDailyAverage : '0'}
                                         </td>
 
-                                        {/* Target Ngày Áp Dụng */}
-                                        <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums">
-                                            <div className="font-black text-blue-900 text-xs">
-                                                {formatValue(c.appliedDailyTarget)}
-                                            </div>
-                                        </td>
+                                        {/* Cột nhóm Realtime / Mục tiêu chung */}
+                                        {isCombined ? (
+                                            <>
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-bold text-slate-900 text-xs">
+                                                    {formatValue(c.actual)}
+                                                </td>
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black text-indigo-950 text-xs">
+                                                    {formatValue(c.combinedActual)}
+                                                </td>
+                                                <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums ${sortMode === 'REALTIME' ? 'bg-indigo-100/40' : ''}`}>
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-md text-[11px] font-black inline-block shadow-sm ${isPassed
+                                                            ? 'bg-emerald-700 text-white ring-1 ring-emerald-800/40'
+                                                            : isNear
+                                                                ? 'bg-amber-700 text-white ring-1 ring-amber-800/40'
+                                                                : isSpeed
+                                                                    ? 'bg-orange-700 text-white ring-1 ring-orange-800/40'
+                                                                    : 'bg-rose-700 text-white ring-1 ring-rose-800/40'
+                                                            }`}
+                                                    >
+                                                        {c.combinedPctHT.toFixed(0)}%
+                                                    </span>
+                                                </td>
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black">
+                                                    {c.combinedRemaining > 0 ? (
+                                                        <span className="text-rose-700 font-black">
+                                                            {formatValue(c.combinedRemaining)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-emerald-800 font-bold">0</span>
+                                                    )}
+                                                </td>
+                                            </>
+                                        ) : (
+                                            <>
+                                                {/* Target Ngày Áp Dụng */}
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums">
+                                                    <div className="font-black text-blue-900 text-xs">
+                                                        {formatValue(c.appliedDailyTarget)}
+                                                    </div>
+                                                </td>
 
-                                        {/* Thực hiện RT */}
-                                        <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black text-slate-900 text-xs">
-                                            {formatValue(c.actual)}
-                                        </td>
+                                                {/* Thực hiện RT */}
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black text-slate-900 text-xs">
+                                                    {formatValue(c.actual)}
+                                                </td>
 
-                                        {/* % HT Ngày */}
-                                        <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums ${sortMode === 'REALTIME' ? 'bg-blue-100/40' : ''}`}>
-                                            <span
-                                                className={`px-2 py-0.5 rounded-md text-[11px] font-black inline-block shadow-sm ${isPassed
-                                                    ? 'bg-emerald-700 text-white ring-1 ring-emerald-800/40'
-                                                    : isNear
-                                                        ? 'bg-amber-700 text-white ring-1 ring-amber-800/40'
-                                                        : isSpeed
-                                                            ? 'bg-orange-700 text-white ring-1 ring-orange-800/40'
-                                                            : 'bg-rose-700 text-white ring-1 ring-rose-800/40'
-                                                    }`}
-                                            >
-                                                {c.appliedPctHT.toFixed(0)}%
-                                            </span>
-                                        </td>
+                                                {/* % HT Ngày */}
+                                                <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums ${sortMode === 'REALTIME' ? 'bg-blue-100/40' : ''}`}>
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-md text-[11px] font-black inline-block shadow-sm ${isPassed
+                                                            ? 'bg-emerald-700 text-white ring-1 ring-emerald-800/40'
+                                                            : isNear
+                                                                ? 'bg-amber-700 text-white ring-1 ring-amber-800/40'
+                                                                : isSpeed
+                                                                    ? 'bg-orange-700 text-white ring-1 ring-orange-800/40'
+                                                                    : 'bg-rose-700 text-white ring-1 ring-rose-800/40'
+                                                            }`}
+                                                    >
+                                                        {c.appliedPctHT.toFixed(0)}%
+                                                    </span>
+                                                </td>
 
-                                        {/* Thiếu ngày / Còn lại */}
-                                        <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black">
-                                            {c.appliedShortage > 0 ? (
-                                                <span className="text-rose-700 font-black">
-                                                    {formatValue(c.appliedShortage)}
-                                                </span>
-                                            ) : (
-                                                <span className="text-slate-600 font-bold">0</span>
-                                            )}
-                                        </td>
+                                                {/* Thiếu ngày / Còn lại */}
+                                                <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-center font-mono tabular-nums font-black">
+                                                    {c.appliedShortage > 0 ? (
+                                                        <span className="text-rose-700 font-black">
+                                                            {formatValue(c.appliedShortage)}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-slate-600 font-bold">0</span>
+                                                    )}
+                                                </td>
+                                            </>
+                                        )}
                                     </tr>
                                 );
                             })

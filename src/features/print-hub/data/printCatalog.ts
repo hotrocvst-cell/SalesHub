@@ -264,6 +264,16 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
       { label: 'Giấy in nhiệt (80mm)', rel: 'in-ban-hang/in-phieu-vat-tu-nhiet', paperSize: 'A4' },
     ],
   },
+  {
+    id: 'sls_csbh_giao_hang',
+    category: 'sales',
+    name: 'Phiếu CSBH / Hẹn Giao Hàng',
+    shortDesc: 'Chính sách bảo hành, đổi trả, hẹn giao hàng + tùy chỉnh Tổng đài & QR Zalo',
+    variants: [
+      { label: 'Khổ A5 (1 phiếu/trang)', rel: 'in-ban-hang/in-phieu-csbh-a5', paperSize: 'A5' },
+      { label: 'Khổ A4 (2 phiếu cắt đôi)', rel: 'in-ban-hang/in-phieu-csbh-a4', paperSize: 'A4' },
+    ],
+  },
 
   // 4. CÔNG VIỆC ST (4 công cụ, 6 mẫu gốc)
   {
@@ -299,6 +309,13 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     name: 'Tem Kiện Chuyển Kho',
     shortDesc: 'Tạo & in hàng loạt tem kiện chuyển hàng (6 tem / trang A4)',
     variants: [{ label: 'Chuẩn 6 tem / trang A4', rel: 'in-cong-viec/in-kien-chuyen-kho' }],
+  },
+  {
+    id: 'wrk_tem_fifo',
+    category: 'work',
+    name: 'In Tem FIFO Tròn',
+    shortDesc: '48 tem tròn A4 (8×6) — nhập tay hoặc nạp file Nhập NCC / Điều động',
+    variants: [{ label: 'Chuẩn 48 tem tròn A4 (8×6)', rel: 'in-cong-viec/in-tem-fifo', paperSize: 'A4' }],
   },
 
   // 5. TRANG TRÍ ST (2 công cụ, 28 mẫu decor)

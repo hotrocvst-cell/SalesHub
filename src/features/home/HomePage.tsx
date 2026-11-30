@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import HeroGreetingStrip from './components/HeroGreetingStrip';
 import HomeKpiHealthSection from './components/HomeKpiHealthSection';
+import HomeWorkScheduleWidget from './components/HomeWorkScheduleWidget';
 import CalendarWidget from './components/CalendarWidget';
 import QuickNavigationGrid from './components/QuickNavigationGrid';
 
@@ -16,6 +17,9 @@ export default function HomePage() {
 
             {/* 2. Thẻ KPI Sức Khỏe Cụm/ST (QL/TC) hoặc Phong Độ Cá Nhân (NV) */}
             <HomeKpiHealthSection />
+
+            {/* 2.5. Lịch Ca Làm Việc Hôm Nay & Nhân Sự Theo Ca Hiện Tại */}
+            <HomeWorkScheduleWidget />
 
             {/* 3. Bàn Việc Cần Làm & Lịch Ca Trực ST (2 cột trên PC, ưu tiên To-Do trên Mobile) */}
             <CalendarWidget />

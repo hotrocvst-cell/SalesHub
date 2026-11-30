@@ -60,6 +60,7 @@ const PrintRecordPage = lazy(() => import('./features/print-hub/PrintRecordPage'
 const BatchReportExportPage = lazy(() => import('./features/batch-report-export/BatchReportExportPage'));
 const StorePromoMediaPage = lazy(() => import('./features/store-media/StorePromoMediaPage'));
 const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/InstallmentInsurancePage'));
+const WorkSchedulePage = lazy(() => import('./features/work-schedule/WorkSchedulePage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -326,6 +327,11 @@ export default function App() {
                                 <Route path="/tao-qrcode" element={
                                     <ProtectedRoute path="/tao-qrcode">
                                         <QrGeneratorPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/lich-lam-viec" element={
+                                    <ProtectedRoute path="/lich-lam-viec">
+                                        <WorkSchedulePage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/tro-ly-ai" element={

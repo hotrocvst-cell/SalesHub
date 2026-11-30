@@ -113,7 +113,7 @@ export function detectFriendlyDeviceInfo(): { deviceName: string; os: string; br
         } else if (/Macintosh|Mac OS X/i.test(ua)) {
             deviceName = `Mac / MacBook (${browser})`;
         } else {
-            deviceName = `Máy tính bàn / Laptop (${os} - ${browser})`;
+            deviceName = `PC / Laptop (${os} - ${browser})`;
         }
     }
 
@@ -325,7 +325,7 @@ export function evaluateSessionStatus(params: {
         return {
             isValid: false,
             conflictingSession: currentSlot,
-            reason: `Tài khoản của bạn vừa được đăng nhập trên một ${currentDeviceClass === 'MOBILE' ? 'Điện thoại/Máy tính bảng' : 'Máy tính/Laptop'} khác (${currentSlot.device_name || 'Thiết bị mới'}).`
+            reason: `Tài khoản của bạn vừa được đăng nhập trên một ${currentDeviceClass === 'MOBILE' ? 'Điện thoại/Máy tính bảng' : 'Laptop/PC'} khác (${currentSlot.device_name || 'Thiết bị mới'}).`
         };
     }
 

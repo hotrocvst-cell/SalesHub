@@ -93,9 +93,9 @@ export const SessionKickOutModal: React.FC<SessionKickOutModalProps> = ({
                     )}
 
                     <div className="text-xs text-slate-500 bg-blue-50/70 border border-blue-100 p-2.5 rounded-lg leading-normal">
-                        💡 <strong>Chính sách thiết bị SalesHub:</strong><br/>
-                        • Quản lý / Trưởng ca / Admin: Được phép dùng song song <strong>1 Điện thoại</strong> + <strong>1 Máy tính bàn</strong>.<br/>
-                        • Không được phép dùng cùng lúc 2 điện thoại hoặc 2 máy tính bàn.
+                        💡 <strong>Chính sách thiết bị:</strong><br/>
+                        • QL / TC : Được phép dùng song song <strong>1 Điện thoại</strong> + <strong>1 Máy tính</strong>.<br/>
+                        • Không được phép dùng cùng lúc 2 điện thoại hoặc 2 máy tính.
                     </div>
                 </div>
 

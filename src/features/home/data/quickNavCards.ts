@@ -591,6 +591,19 @@ export const QUICK_NAV_CARDS: QuickCard[] = [
         borderColor: 'border-teal-200 hover:border-teal-400'
     },
     {
+        title: 'Lịch Làm Việc ST',
+        path: '/lich-lam-viec',
+        groupTitle: 'HỖ TRỢ CVST & KHÁC',
+        badge: '📅 Mới',
+        badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        description: 'Xem lịch làm việc 6 ca/ngày, theo dõi nhân sự ca hiện tại và cấu hình hành chính Kho/Thu ngân',
+        icon: CalendarDays,
+        gradient: 'from-emerald-500/10 via-teal-500/5 to-transparent hover:border-emerald-300',
+        iconBg: 'bg-emerald-100 text-emerald-700',
+        iconColor: 'text-emerald-600',
+        borderColor: 'border-teal-200 hover:border-teal-400'
+    },
+    {
         title: 'Trợ Lý AI',
         path: '/tro-ly-ai',
         groupTitle: 'HỖ TRỢ CVST & KHÁC',

@@ -31,7 +31,9 @@ import {
     Camera,
     Copy,
     RefreshCw,
-    Settings
+    Settings,
+    Trash2,
+    AlertTriangle
 } from 'lucide-react';
 import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
 import UnifiedReportStatusBar from '../../shared/components/report/UnifiedReportStatusBar';
@@ -46,6 +48,11 @@ import {
 import {
     fetchRealtimeStoreSessions,
     convertSessionsToDailyReportState,
+    deleteRealtimeStoreSession,
+    deleteAllRealtimeStoreSessions,
+    getLocalDateKey,
+    getSessionLocalDateKey,
+    isSessionFromToday,
     REALTIME_STORE_SESSIONS_SQL,
     type RealtimeStoreSessionRecord,
     type RealtimeSessionSummary
@@ -68,10 +75,13 @@ export default function DailyReportPage() {
         setSearchParams(tab === 'remaining' ? { tab: 'remaining' } : {});
     };
 
-    // Quản lý phiên dữ liệu Realtime từ Supabase Cloud
+    // Quản lý phiên dữ liệu Realtime từ Supabase Cloud (chỉ dùng phiên nạp trong ngày hôm nay)
+    const [allCloudSessions, setAllCloudSessions] = useState<RealtimeStoreSessionRecord[]>([]);
     const [realtimeSessions, setRealtimeSessions] = useState<RealtimeStoreSessionRecord[]>([]);
+    const [staleSessions, setStaleSessions] = useState<RealtimeStoreSessionRecord[]>([]);
     const [sessionSummary, setSessionSummary] = useState<RealtimeSessionSummary | null>(null);
     const [isLoadingSessions, setIsLoadingSessions] = useState<boolean>(false);
+    const [isDeletingRealtime, setIsDeletingRealtime] = useState<boolean>(false);
     const [isTableMissing, setIsTableMissing] = useState<boolean>(false);
     const [isUpdateModalOpen, setIsUpdateModalOpen] = useState<boolean>(false);
     const [updateModalInitialTab, setUpdateModalInitialTab] = useState<'ocr' | 'manual'>('ocr');
@@ -121,25 +131,98 @@ export default function DailyReportPage() {
         } catch { }
     }, [selectedStore]);
 
-    // Tải phiên Realtime từ Cloud
+    // Tải phiên Realtime từ Cloud (lọc chỉ giữ phiên trong ngày hôm nay)
     const loadRealtimeSessions = async (currentDict: CampaignDictItem[] = campaignsDict) => {
         setIsLoadingSessions(true);
         const res = await fetchRealtimeStoreSessions();
         setIsTableMissing(Boolean(res.isTableMissing));
 
-        if (res.data && res.data.length > 0) {
-            setRealtimeSessions(res.data);
-            const parsed = convertSessionsToDailyReportState(res.data, currentDict);
-            if (parsed.allData.length > 0 || Object.keys(parsed.revenueData).length > 0) {
-                setAllData(parsed.allData);
-                setRevenueData(parsed.revenueData);
-                setRevenueStores(parsed.revenueStores);
-                setSessionSummary(parsed.sessionSummary);
-                setIsLoadingSessions(false);
-                return;
-            }
+        const allRecords = res.data || [];
+        setAllCloudSessions(allRecords);
+
+        const todayRecords = allRecords.filter(isSessionFromToday);
+        const oldRecords = allRecords.filter(s => !isSessionFromToday(s));
+        setStaleSessions(oldRecords);
+        setRealtimeSessions(todayRecords);
+
+        if (todayRecords.length > 0) {
+            const parsed = convertSessionsToDailyReportState(todayRecords, currentDict);
+            setAllData(parsed.allData);
+            setRevenueData(parsed.revenueData);
+            setRevenueStores(parsed.revenueStores);
+            setSessionSummary(parsed.sessionSummary);
+        } else {
+            setAllData([]);
+            setRevenueData({});
+            setRevenueStores([]);
+            setSessionSummary(null);
         }
         setIsLoadingSessions(false);
+    };
+
+    // Xóa dữ liệu Realtime (theo ST đang chọn hoặc toàn bộ nếu đang xem Tổng)
+    const handleDeleteRealtimeData = async () => {
+        if (realtimeSessions.length === 0 || isDeletingRealtime) return;
+        const isCluster = selectedStore === 'Tổng' || selectedStore === 'all';
+
+        if (isCluster) {
+            if (!window.confirm(`Bạn có chắc muốn XÓA TOÀN BỘ dữ liệu Realtime hôm nay (${realtimeSessions.length} phiên ST)?`)) {
+                return;
+            }
+            setIsDeletingRealtime(true);
+            const res = await deleteAllRealtimeStoreSessions();
+            setIsDeletingRealtime(false);
+            if (res.success) {
+                showToast('🗑️ Đã xóa toàn bộ dữ liệu Realtime!');
+                await loadRealtimeSessions();
+            } else {
+                showToast(`❌ Lỗi xóa Realtime: ${res.error || 'Không xác định'}`);
+            }
+            return;
+        }
+
+        const matchedSessions = realtimeSessions.filter(s =>
+            isStoreMatch(s.store_name, selectedStore, availableStores) ||
+            getShortStoreName(s.store_name).toLowerCase() === getShortStoreName(selectedStore).toLowerCase()
+        );
+
+        if (matchedSessions.length === 0) {
+            showToast(`ST "${selectedStore}" chưa có phiên Realtime riêng để xóa.`);
+            return;
+        }
+
+        if (!window.confirm(`Bạn có chắc muốn xóa dữ liệu Realtime của "${formatStoreDisplayName(selectedStore)}"?`)) {
+            return;
+        }
+
+        setIsDeletingRealtime(true);
+        let hasError = false;
+        for (const sess of matchedSessions) {
+            const res = await deleteRealtimeStoreSession(sess.id ?? sess.store_name);
+            if (!res.success) hasError = true;
+        }
+        setIsDeletingRealtime(false);
+
+        if (!hasError) {
+            showToast(`🗑️ Đã xóa dữ liệu Realtime của ${formatStoreDisplayName(selectedStore)}!`);
+            await loadRealtimeSessions();
+        } else {
+            showToast('❌ Có lỗi xảy ra khi xóa dữ liệu Realtime!');
+        }
+    };
+
+    // Xóa các phiên Realtime cũ từ ngày trước
+    const handleDeleteStaleSessions = async () => {
+        if (staleSessions.length === 0 || isDeletingRealtime) return;
+        if (!window.confirm(`Xóa ${staleSessions.length} phiên Realtime cũ từ ngày trước khỏi Cloud?`)) return;
+
+        setIsDeletingRealtime(true);
+        for (const sess of staleSessions) {
+            await deleteRealtimeStoreSession(sess.id ?? sess.store_name);
+        }
+        setIsDeletingRealtime(false);
+        showToast('🧹 Đã dọn sạch dữ liệu Realtime cũ từ ngày trước!');
+        await loadRealtimeSessions();
     };
 
     // Tải từ điển, danh sách ST và phiên Realtime Cloud khi khởi tạo
@@ -162,13 +245,16 @@ export default function DailyReportPage() {
 
     // Callback khi nạp và lưu thành công từ Modal OCR / Nhập tay
     const handleSavedSuccessfully = (savedSessions: RealtimeStoreSessionRecord[]) => {
-        setRealtimeSessions(savedSessions);
-        const parsed = convertSessionsToDailyReportState(savedSessions, campaignsDict);
+        setAllCloudSessions(savedSessions);
+        const todayOnly = savedSessions.filter(isSessionFromToday);
+        setStaleSessions(savedSessions.filter(s => !isSessionFromToday(s)));
+        setRealtimeSessions(todayOnly);
+        const parsed = convertSessionsToDailyReportState(todayOnly, campaignsDict);
         setAllData(parsed.allData);
         setRevenueData(parsed.revenueData);
         setRevenueStores(parsed.revenueStores);
         setSessionSummary(parsed.sessionSummary);
-        showToast(`🎉 Đã cập nhật phiên Realtime mới cho ${savedSessions.length} ST từ Cloud!`);
+        showToast(`🎉 Đã cập nhật phiên Realtime mới cho ${todayOnly.length} ST từ Cloud!`);
     };
 
     // Doanh thu ST đang chọn
@@ -241,6 +327,7 @@ export default function DailyReportPage() {
     const filteredRealtimeCampaigns = useMemo(() => {
         const isCluster = selectedStore === 'Tổng' || selectedStore === 'all';
         const list = allData.filter(d => {
+            if ((d.target || 0) <= 0) return false;
             if (isCluster) return d.shortName === 'Tổng' || d.store === 'Tổng';
             return isStoreMatch(d.store, selectedStore, availableStores) ||
                 isStoreMatch(d.shortName, selectedStore, availableStores) ||
@@ -265,7 +352,7 @@ export default function DailyReportPage() {
 
     const realtimeAssessmentTemplates = useMemo<AssessmentTemplate[]>(() => {
         const isAll = selectedStore === 'all' || selectedStore === 'Tổng';
-        const dispStore = isAll ? 'TỔNG CỤM' : selectedStore;
+        const dispStore = isAll ? 'TỔNG CỤM' : getShortStoreName(selectedStore);
 
         const generateText = (mode: number) => {
             let txt = `📢 [${dispStore}]`;
@@ -374,9 +461,23 @@ export default function DailyReportPage() {
     });
 
     // Mẫu nhận xét đang kích hoạt tương ứng theo Tab
-    const currentAssessmentTemplates = activeTab === 'realtime'
-        ? realtimeAssessmentTemplates
-        : remainingData.remainingAssessmentTemplates;
+    // Nếu dữ liệu Realtime để trống nhưng Lũy kế mới nhất đã có -> dùng nhận xét Mục tiêu cho ngày mới
+    const currentAssessmentTemplates = useMemo(() => {
+        if (activeTab === 'remaining') {
+            return remainingData.remainingAssessmentTemplates;
+        }
+        if (filteredRealtimeCampaigns.length === 0 && !currentRevenue && remainingData.hasCumulativeData) {
+            return remainingData.remainingAssessmentTemplates;
+        }
+        return realtimeAssessmentTemplates;
+    }, [
+        activeTab,
+        remainingData.remainingAssessmentTemplates,
+        remainingData.hasCumulativeData,
+        filteredRealtimeCampaigns.length,
+        currentRevenue,
+        realtimeAssessmentTemplates
+    ]);
 
     const currentReportTitle = activeTab === 'realtime'
         ? `Báo Cáo Doanh Thu Realtime - ${selectedStore}`
@@ -433,8 +534,8 @@ export default function DailyReportPage() {
 
             {/* TẦNG 1: THANH TRẠNG THÁI THỐNG NHẤT TINH GỌN (QUY CHUẨN 10) */}
             <UnifiedReportStatusBar
-                latestDataDate={sessionSummary?.sessionTime ? sessionSummary.sessionTime.slice(0, 10) : undefined}
-                expectedDate={new Date().toISOString().slice(0, 10)}
+                latestDataDate={realtimeSessions.length > 0 ? getSessionLocalDateKey(realtimeSessions[0]) : undefined}
+                expectedDate={getLocalDateKey(new Date())}
                 sessionTitle={sessionSummary?.screenshotTimeStr || (sessionSummary?.sessionTime ? `Phiên ${new Date(sessionSummary.sessionTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : undefined)}
                 lastUpdatedAt={sessionSummary?.sessionTime}
                 storeName={selectedStore}
@@ -485,6 +586,33 @@ export default function DailyReportPage() {
                     </div>
                 }
             />
+
+            {/* CẢNH BÁO PHIÊN REALTIME TỪ NGÀY CŨ (CHỈ PHÙ HỢP DÙNG TRONG NGÀY ĐÃ NẠP) */}
+            {staleSessions.length > 0 && (
+                <div
+                    data-html2canvas-ignore="true"
+                    data-export-ignore="true"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-xl text-xs"
+                >
+                    <div className="flex items-start sm:items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                        <span>
+                            Phát hiện <strong>{staleSessions.length} phiên Realtime cũ</strong> từ ngày{' '}
+                            <strong className="font-mono">{formatDate(getSessionLocalDateKey(staleSessions[0]))}</strong>.
+                            Dữ liệu Realtime chỉ phù hợp sử dụng trong ngày đã nạp nên đã tự động bỏ qua cho hôm nay.
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleDeleteStaleSessions}
+                        disabled={isDeletingRealtime}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] shrink-0 self-start sm:self-auto transition cursor-pointer disabled:opacity-50"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isDeletingRealtime ? 'Đang xóa...' : 'Xóa dữ liệu cũ'}</span>
+                    </button>
+                </div>
+            )}
 
             {/* HEADER CÔNG CỤ & TAB SEGMENTED SWITCHER */}
             <div className="bg-white rounded-2xl border border-slate-200/90 p-3 sm:p-4 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
@@ -563,18 +691,30 @@ export default function DailyReportPage() {
                             </label>
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 {realtimeSessions.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setUpdateModalInitialTab('manual');
-                                            setIsUpdateModalOpen(true);
-                                        }}
-                                        className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-2.5 py-1.5 min-h-[32px] rounded-lg flex items-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                                        title="Chỉnh sửa số liệu DTQĐ, % Tỷ trọng trả góp hoặc thi đua của phiên hiện tại trên Cloud"
-                                    >
-                                        <Edit3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
-                                        <span>Sửa Số Liệu Phiên ({realtimeSessions.length} ST)</span>
-                                    </button>
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setUpdateModalInitialTab('manual');
+                                                setIsUpdateModalOpen(true);
+                                            }}
+                                            className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-2.5 py-1.5 min-h-[32px] rounded-lg flex items-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                            title="Chỉnh sửa số liệu DTQĐ, % Tỷ trọng trả góp hoặc thi đua của phiên hiện tại trên Cloud"
+                                        >
+                                            <Edit3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                            <span>Sửa Số Liệu Phiên ({realtimeSessions.length} ST)</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleDeleteRealtimeData}
+                                            disabled={isDeletingRealtime}
+                                            className="text-[11px] font-bold text-rose-800 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 border border-rose-300 px-2.5 py-1.5 min-h-[32px] rounded-lg flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                            title="Xóa dữ liệu Realtime hiện tại của ST đang chọn (hoặc toàn bộ nếu đang chọn Tổng)"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5 text-rose-700 shrink-0" aria-hidden="true" />
+                                            <span>{isDeletingRealtime ? 'Đang xóa...' : 'Xóa Realtime'}</span>
+                                        </button>
+                                    </>
                                 )}
                                 <button
                                     type="button"
@@ -680,7 +820,7 @@ export default function DailyReportPage() {
                 {/* Header Báo Cáo */}
                 <div className="text-center pb-3 border-b-2 border-blue-600">
                     <h2 className="text-lg sm:text-xl font-black text-blue-700 uppercase tracking-wide">
-                        {selectedStore === 'Tổng' ? 'TỔNG TOÀN CỤM' : selectedStore}
+                        {(selectedStore === 'Tổng' || selectedStore === 'all') ? 'TỔNG TOÀN CỤM' : getShortStoreName(selectedStore)}
                     </h2>
                     <p className="text-xs font-bold text-slate-600 uppercase tracking-wider mt-0.5">
                         {activeTab === 'remaining'
@@ -732,12 +872,18 @@ export default function DailyReportPage() {
                         </div>
                     ) : (
                         <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 shadow-sm">
-                            <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">ĐẠT TARGET NGÀY</span>
+                            <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">
+                                {!remainingData.hasRealtimeData
+                                    ? 'TIẾN ĐỘ LŨY KẾ THÁNG'
+                                    : remainingData.targetViewMode === 'OVERALL_COMBINED'
+                                        ? 'ĐẠT MỤC TIÊU THÁNG (LK+RT)'
+                                        : 'ĐẠT TARGET NGÀY'}
+                            </span>
                             <span className="text-base sm:text-lg font-black text-emerald-800 font-mono tabular-nums">
                                 {remainingData.stats.pass.length} / {remainingData.stats.total} NH
                             </span>
                             <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
-                                Tỷ lệ đạt ngày: {remainingData.stats.passRate.toFixed(0)}%
+                                Tỷ lệ đạt: {remainingData.stats.passRate.toFixed(0)}%
                             </span>
                         </div>
                     )}
@@ -758,6 +904,12 @@ export default function DailyReportPage() {
                         completedCount={remainingData.completedCount}
                         sortMode={remainingData.sortMode}
                         onSortModeChange={remainingData.setSortMode}
+                        targetViewMode={remainingData.targetViewMode}
+                        onTargetViewModeChange={remainingData.setTargetViewMode}
+                        projectedFilter={remainingData.projectedFilter}
+                        onProjectedFilterChange={remainingData.setProjectedFilter}
+                        projectedGroupCounts={remainingData.projectedGroupCounts}
+                        hasRealtimeData={remainingData.hasRealtimeData}
                         isLoading={isLoadingSessions && allData.length === 0}
                     />
                 )}
@@ -847,7 +999,7 @@ export default function DailyReportPage() {
                 <RealtimeSessionManagerModal
                     isOpen={isManagerModalOpen}
                     onClose={() => setIsManagerModalOpen(false)}
-                    sessions={realtimeSessions}
+                    sessions={allCloudSessions}
                     availableStores={availableStores}
                     onRefresh={() => loadRealtimeSessions()}
                     onSessionsUpdated={() => loadRealtimeSessions()}

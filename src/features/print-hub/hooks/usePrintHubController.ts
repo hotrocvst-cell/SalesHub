@@ -17,11 +17,13 @@ import {
 } from '../services/printPresetCloudService';
 import type {
   BagQrRow,
+  FifoPrintConfig,
   PaperSize,
   PrintCategoryKey,
   PrintPresetPayload,
   PrintPresetRecord,
   TransferPackageConfig,
+  WarrantyDeliveryConfig,
 } from '../types';
 import {
   BAG_PRESET_ALL_COUNTERS,
@@ -40,6 +42,16 @@ import {
   RECORD_EXTRA_SCOPED_CSS,
   renderExtraRecordTemplateHtml,
 } from '../utils/recordTemplatesBuilder';
+import {
+  DEFAULT_WARRANTY_DELIVERY_CONFIG,
+  getWarrantyDeliveryScopedCss,
+  renderWarrantyDeliverySheetHtml,
+} from '../utils/warrantyDeliverySheetBuilder';
+import {
+  FIFO_SCOPED_CSS,
+  getDefaultFifoConfig,
+  renderFifoSheetHtml,
+} from '../utils/fifoSheetBuilder';
 import { injectStorePlaceholders, type BatchFieldSlot } from '../utils/exactSheetEngine';
 import type { ExactPaperHandle } from '../components/ExactPaperWorkspace';
 
@@ -97,6 +109,15 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
   const [transferPackage, setTransferPackage] = useState<TransferPackageConfig>(() =>
     getDefaultTransferPackageConfig()
   );
+  const [fifoConfig, setFifoConfig] = useState<FifoPrintConfig>(() => getDefaultFifoConfig());
+  const [warrantyDelivery, setWarrantyDelivery] = useState<WarrantyDeliveryConfig>(() => {
+    try {
+      const raw = localStorage.getItem('saleshub_warranty_delivery_cfg_v1');
+      if (raw) return { ...DEFAULT_WARRANTY_DELIVERY_CONFIG, ...JSON.parse(raw) };
+    } catch {}
+    return { ...DEFAULT_WARRANTY_DELIVERY_CONFIG };
+  });
+  const [warrantySheetHtml, setWarrantySheetHtml] = useState('');
 
   const [decorCeilingVariant, setDecorCeilingVariant] = useState(1);
   const [decorCutoutGroup, setDecorCutoutGroup] = useState<'hoa' | 'sao' | 'ong' | 'buom'>('hoa');
@@ -182,6 +203,20 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     };
   }, [activeToolId, bagRows]);
 
+  useEffect(() => {
+    if (activeToolId !== 'sls_csbh_giao_hang') return;
+    try {
+      localStorage.setItem('saleshub_warranty_delivery_cfg_v1', JSON.stringify(warrantyDelivery));
+    } catch {}
+    let cancelled = false;
+    void renderWarrantyDeliverySheetHtml(warrantyDelivery, activeVariantRel).then((html) => {
+      if (!cancelled) setWarrantySheetHtml(html);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeToolId, warrantyDelivery, activeVariantRel]);
+
   const loadPresets = useCallback(async () => {
     const res = await fetchStorePrintPresets(selectedStore || 'all', activeToolId);
     setPresets(res.data);
@@ -226,10 +261,24 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       };
     }
 
+    if (activeToolId === 'wrk_tem_fifo') {
+      return {
+        scopedCss: FIFO_SCOPED_CSS,
+        renderedHtml: renderFifoSheetHtml(fifoConfig),
+      };
+    }
+
     if (activeToolId === 'sls_vattu') {
       return {
         scopedCss: MATERIAL_PRICE_SCOPED_CSS,
         renderedHtml: renderMaterialPriceSheetHtml(activeVariantRel, activeStoreShort),
+      };
+    }
+
+    if (activeToolId === 'sls_csbh_giao_hang') {
+      return {
+        scopedCss: getWarrantyDeliveryScopedCss(activeVariantRel),
+        renderedHtml: warrantySheetHtml,
       };
     }
 
@@ -256,7 +305,9 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     decorCopies,
     exactTemplate,
     bagSheetHtml,
+    warrantySheetHtml,
     transferPackage,
+    fifoConfig,
     activeVariantRel,
     activeStoreShort,
     activeStoreFull,
@@ -281,6 +332,8 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       paperSize,
       bagRows: activeToolId === 'wrk_codetui' ? bagRows : undefined,
       transferPackage: activeToolId === 'wrk_kienchuyenkho' ? transferPackage : undefined,
+      fifoConfig: activeToolId === 'wrk_tem_fifo' ? fifoConfig : undefined,
+      warrantyDelivery: activeToolId === 'sls_csbh_giao_hang' ? warrantyDelivery : undefined,
       decorVariant: activeToolId === 'dec_ceiling' ? decorCeilingVariant : decorCutoutVariant,
       decorGroup: activeToolId === 'dec_cutouts' ? decorCutoutGroup : undefined,
       decorCopies: activeCategory === 'decor' ? decorCopies : undefined,
@@ -311,6 +364,8 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     setPaperSize(p.paperSize || preset.paper_size || 'A4');
     if (p.bagRows) setBagRows(p.bagRows);
     if (p.transferPackage) setTransferPackage(p.transferPackage);
+    if (p.fifoConfig) setFifoConfig(p.fifoConfig);
+    if (p.warrantyDelivery) setWarrantyDelivery(p.warrantyDelivery);
     if (p.decorGroup) setDecorCutoutGroup(p.decorGroup);
     if (p.decorVariant) {
       if (activeToolId === 'dec_ceiling') setDecorCeilingVariant(p.decorVariant);
@@ -357,6 +412,10 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     setBagRows,
     transferPackage,
     setTransferPackage,
+    fifoConfig,
+    setFifoConfig,
+    warrantyDelivery,
+    setWarrantyDelivery,
     decorCeilingVariant,
     setDecorCeilingVariant,
     decorCutoutGroup,

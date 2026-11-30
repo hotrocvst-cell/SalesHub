@@ -665,6 +665,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
+    {
+        page_key: 'lich_lam_viec',
+        page_name: 'Lịch Làm Việc ST',
+        path: '/lich-lam-viec',
+        group_title: 'HỖ TRỢ CVST',
+        description: 'Tổng quan lịch làm việc 6 ca/ngày, theo dõi nhân sự ca hiện tại, import CSV và cấu hình hành chính Kho/Thu ngân',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 17,
+        badge_enabled: true,
+        badge_icon: '📅',
+        badge_text: 'Mới',
+        badge_color: 'emerald',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
     // HỆ THỐNG & CẤU HÌNH
     {
         page_key: 'cau_hinh_st_nv',

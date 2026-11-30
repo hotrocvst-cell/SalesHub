@@ -62,6 +62,11 @@ export function buildStandalonePrintHtml(
     background: #ffffff;
     color: #000000;
   }
+  @media print {
+    body {
+      padding: 5mm;
+    }
+  }
   #sal-print-paper {
     width: 780px;
     min-height: 1100px;
@@ -69,7 +74,7 @@ export function buildStandalonePrintHtml(
     color: #000000;
     margin: 0 auto;
     position: relative;
-    ${paperSize === 'A5' ? 'transform: scale(0.716); transform-origin: top left;' : ''}
+    ${paperSize === 'A5' ? 'transform: scale(0.665); transform-origin: top left;' : ''}
   }
   #sal-print-paper .paper_content {
     width: 738px;

@@ -38,6 +38,26 @@ export interface TransferPackageConfig {
   noiDung: string;
 }
 
+export interface WarrantyDeliveryConfig {
+  hotline: string;
+  supportHours: string;
+  zaloUrl: string;
+}
+
+export interface FifoEntryRow {
+  id: string;
+  dateStr: string;
+  color: string;
+  quantity: number;
+  note: string;
+  productName?: string;
+}
+
+export interface FifoPrintConfig {
+  startPosition: number;
+  rows: FifoEntryRow[];
+}
+
 export interface PrintPresetPayload {
   variantRel: string;
   paperSize: PaperSize;
@@ -46,6 +66,8 @@ export interface PrintPresetPayload {
   editableHtmls?: string[];
   bagRows?: BagQrRow[];
   transferPackage?: TransferPackageConfig;
+  warrantyDelivery?: WarrantyDeliveryConfig;
+  fifoConfig?: FifoPrintConfig;
   decorVariant?: number;
   decorGroup?: 'hoa' | 'sao' | 'ong' | 'buom';
   decorCopies?: 1 | 2;
