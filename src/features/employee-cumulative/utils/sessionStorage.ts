@@ -9,6 +9,7 @@ export interface EmployeeSessionRecord {
     revenue_qd: number;
     revenue_actual: number;
     installment_revenue: number;
+    revenue_return_qd?: number; // DT Nhập trả QĐ (chỉ lưu trữ/rà soát, không cộng vào tổng và không hiện trên báo cáo)
     installment_rate: number;
     work_hours?: number;
     campaigns?: Record<string, number>;

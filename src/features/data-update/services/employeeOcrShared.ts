@@ -106,7 +106,8 @@ export function buildRevenueQdOcrPrompt(options?: { includeDailyColumns?: boolea
       "fullName": string,
       "revenueQd": number | null,
       "straightQd": number | null,
-      "installmentQd": number | null`;
+      "installmentQd": number | null,
+      "returnQd": number | null`;
 
     return `
 Bạn là chuyên gia phân tích dữ liệu kinh doanh bán lẻ từ ảnh chụp màn hình ứng dụng BI ("Doanh thu hợp nhất" - chế độ Lưới theo nhân viên).
@@ -117,7 +118,8 @@ CẤU TRÚC BẢNG TRÊN ẢNH (Thứ tự các cột từ trái sang phải):
    [SỐ LƯỢNG] -> [DOANH THU QĐ] -> [DT QĐ KHOẢN VAY] -> [DT TRẢ THẲNG QĐ] -> [DT TRẢ GÓP QĐ] -> [DT NHẬP TRẢ QĐ] -> [% HIỆU QUẢ TRẢ GÓP].
 
 QUAN HỆ TOÁN HỌC CỐT LÕI (BẮT BUỘC GHI NHỚ ĐỂ KHÔNG NHẦM CỘT):
-- "DOANH THU QĐ" là TỔNG DOANH THU (DOANH THU QĐ = DT TRẢ THẲNG QĐ + DT TRẢ GÓP QĐ + Khoản Vay - Nhập Trả).
+- "DOANH THU QĐ" là TỔNG DOANH THU (DOANH THU QĐ = DT TRẢ THẲNG QĐ + DT TRẢ GÓP QĐ + Khoản Vay nếu có).
+- "DT NHẬP TRẢ QĐ" chỉ là cột phụ tham khảo để lưu trữ & rà soát (giống như cột DT Trả Góp QĐ), KHÔNG cộng/trừ thêm vào "DOANH THU QĐ".
 - "DT TRẢ THẲNG QĐ" là phần doanh thu khách hàng trả tiền mặt/quẹt thẻ 100%.
 - "DT TRẢ GÓP QĐ" là phần doanh thu khách hàng mua trả chậm qua công ty tài chính.
 => "DOANH THU QĐ" VÀ "DT TRẢ GÓP QĐ" LÀ 2 CỘT HOÀN TOÀN TÁCH BIỆT! Nếu DT Trả Thẳng > 0 thì DT Trả Góp chắc chắn KHÔNG THỂ bằng Doanh Thu QĐ.

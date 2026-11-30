@@ -810,6 +810,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_icon: '⚡',
         badge_text: 'Mới',
         badge_color: 'rose'
+    },
+    {
+        page_key: 'chuong_trinh_pmh',
+        page_name: 'Chương Trình PMH',
+        path: '/chuong-trinh-pmh',
+        group_title: 'TIỆN ÍCH BÁN HÀNG',
+        description: 'Chuyển đổi nội dung khuyến mãi/PMH từ file PDF hoặc Excel chiều ngang sang bản dọc chuẩn smartphone',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 19,
+        badge_enabled: true,
+        badge_icon: '📄',
+        badge_text: 'Mới',
+        badge_color: 'amber',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
     }
 ];
 

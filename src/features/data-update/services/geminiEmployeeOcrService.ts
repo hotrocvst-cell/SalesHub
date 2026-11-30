@@ -60,6 +60,7 @@ export interface EmployeeOcrParsedItem {
     revenueQd: number;         // Doanh thu QĐ (triệu đồng)
     straightQd?: number;       // DT Trả thẳng QĐ (triệu đồng)
     installmentQd: number;     // DT Trả góp QĐ (triệu đồng)
+    returnQd?: number;         // DT Nhập trả QĐ (triệu đồng - chỉ lưu trữ/rà soát, không cộng vào tổng)
     installmentRate: number;   // % Tỷ trọng trả góp (%)
     workHours?: number;        // Giờ công tại ST làm việc (h)
     campaigns: Record<string, number>;
@@ -639,7 +640,7 @@ export async function extractAndMergeEmployeeImages(
             // 1. PHÁT HIỆN & SỬA LỖI AI COPY NHẦM DOANH THU QĐ SANG DT TRẢ GÓP QĐ:
             if (revQdVal !== null && instQdVal !== null && revQdVal > 0 && instQdVal === revQdVal) {
                 if (straightVal !== null && straightVal > 0) {
-                    instQdVal = Math.max(0, revQdVal - straightVal - (loanVal || 0) + (retVal || 0));
+                    instQdVal = Math.max(0, revQdVal - straightVal - (loanVal || 0));
                 } else if (straightVal === null) {
                     instQdVal = null;
                 }
@@ -647,18 +648,22 @@ export async function extractAndMergeEmployeeImages(
 
             // 2. TỰ ĐỘNG SUY LUẬN KHI ẢNH NỬA TRÁI (BỊ CẮT MẤT CỘT TRẢ GÓP Ở MÉP PHẢI):
             if (instQdVal === null && revQdVal !== null && straightVal !== null && revQdVal >= straightVal) {
-                instQdVal = Math.max(0, revQdVal - straightVal - (loanVal || 0) + (retVal || 0));
+                instQdVal = Math.max(0, revQdVal - straightVal - (loanVal || 0));
             }
 
             // 3. TỰ ĐỘNG CỘNG LẠI DTQĐ KHI ẢNH NỬA PHẢI (CHỈ CÓ TRẢ THẲNG VÀ TRẢ GÓP):
+            // Lưu ý: DT Nhập trả QĐ (retVal) chỉ là cột phụ tham khảo/rà soát, KHÔNG cộng/trừ thêm vào tổng DTQĐ!
             if (revQdVal === null && straightVal !== null && instQdVal !== null) {
-                revQdVal = straightVal + instQdVal + (loanVal || 0) - (retVal || 0);
+                revQdVal = straightVal + instQdVal + (loanVal || 0);
             }
 
             if (employeeMap.has(empId)) {
                 const existing = employeeMap.get(empId)!;
                 if (straightVal !== null && (straightVal > 0 || !existing.straightQd)) {
                     existing.straightQd = straightVal;
+                }
+                if (retVal !== null && (retVal !== 0 || existing.returnQd === undefined)) {
+                    existing.returnQd = retVal;
                 }
 
                 // Cập nhật DTQĐ: Tránh bị đè bởi giá trị nhỏ hơn từ cột con
@@ -697,6 +702,7 @@ export async function extractAndMergeEmployeeImages(
                     revenueQd: revQdVal ?? 0,
                     straightQd: straightVal ?? undefined,
                     installmentQd: instQdVal ?? 0,
+                    returnQd: retVal ?? undefined,
                     installmentRate: 0,
                     workHours: 0,
                     campaigns: {},
@@ -1105,6 +1111,7 @@ export function convertOcrItemsToSessionRecords(
         revenue_qd: item.revenueQd,
         revenue_actual: 0,
         installment_revenue: item.installmentQd,
+        revenue_return_qd: item.returnQd,
         installment_rate: item.installmentRate,
         work_hours: Number(item.workHours) || 0,
         campaigns: item.campaigns,
@@ -1124,6 +1131,7 @@ export function convertSessionRecordsToOcrItems(
         fullName: r.full_name,
         revenueQd: r.revenue_qd || 0,
         installmentQd: r.installment_revenue || 0,
+        returnQd: r.revenue_return_qd,
         installmentRate: r.installment_rate || 0,
         workHours: Number(r.work_hours) || 0,
         campaigns: r.campaigns || {},

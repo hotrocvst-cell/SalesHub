@@ -86,6 +86,10 @@ export function mergeOcrItemsWithExistingSessions(
             hydratedFromExisting = true;
         }
 
+        if (nextItem.returnQd === undefined && base.revenue_return_qd !== undefined) {
+            nextItem.returnQd = Number(base.revenue_return_qd);
+        }
+
         if (!flags.hasInstallment && (Number(nextItem.installmentRate) || 0) === 0 && (Number(base.installment_rate) || 0) !== 0) {
             nextItem.installmentRate = Number(base.installment_rate) || 0;
             hydratedFromExisting = true;

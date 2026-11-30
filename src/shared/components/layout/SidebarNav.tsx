@@ -309,6 +309,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/gio-vang-gia-soc',
                 icon: Zap,
                 badge: '⚡ Mới'
+            },
+            {
+                name: 'Chương Trình PMH',
+                path: '/chuong-trinh-pmh',
+                icon: FileText,
+                badge: '📄 Mới'
             }
         ]
     },

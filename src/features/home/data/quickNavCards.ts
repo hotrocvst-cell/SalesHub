@@ -478,6 +478,19 @@ export const QUICK_NAV_CARDS: QuickCard[] = [
         iconColor: 'text-amber-600',
         borderColor: 'border-amber-200 hover:border-amber-400'
     },
+    {
+        title: 'Chương Trình PMH',
+        path: '/chuong-trinh-pmh',
+        groupTitle: 'TIỆN ÍCH BÁN HÀNG',
+        badge: '📄 Mới',
+        badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
+        description: 'Chuyển đổi nội dung khuyến mãi/PMH từ file PDF hoặc Excel chiều ngang sang bản dọc chuẩn smartphone',
+        icon: FileText,
+        gradient: 'from-amber-500/10 via-yellow-500/5 to-transparent hover:border-amber-300',
+        iconBg: 'bg-amber-100 text-amber-700',
+        iconColor: 'text-amber-600',
+        borderColor: 'border-amber-200 hover:border-amber-400'
+    },
 
     // ==========================================
     // 5. IN ẤN (SKY THEME)

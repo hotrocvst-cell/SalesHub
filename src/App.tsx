@@ -61,6 +61,7 @@ const BatchReportExportPage = lazy(() => import('./features/batch-report-export/
 const StorePromoMediaPage = lazy(() => import('./features/store-media/StorePromoMediaPage'));
 const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/InstallmentInsurancePage'));
 const WorkSchedulePage = lazy(() => import('./features/work-schedule/WorkSchedulePage'));
+const PromoProgramPage = lazy(() => import('./features/promo-program/PromoProgramPage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -332,6 +333,11 @@ export default function App() {
                                 <Route path="/lich-lam-viec" element={
                                     <ProtectedRoute path="/lich-lam-viec">
                                         <WorkSchedulePage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/chuong-trinh-pmh" element={
+                                    <ProtectedRoute path="/chuong-trinh-pmh">
+                                        <PromoProgramPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/tro-ly-ai" element={

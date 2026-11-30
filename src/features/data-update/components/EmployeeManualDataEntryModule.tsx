@@ -990,14 +990,21 @@ export default function EmployeeManualDataEntryModule({
                                                 <tr className="bg-slate-50/90 border-y border-blue-100">
                                                     <td colSpan={8} className="p-3 sm:px-6">
                                                         <div className="space-y-2">
-                                                            <div className="flex items-center justify-between">
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
                                                                 <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5 uppercase tracking-wider">
                                                                     <Trophy className="w-3.5 h-3.5 text-amber-500" />
                                                                     <span>Chi tiết chỉ tiêu thi đua: {emp.fullName}</span>
                                                                 </span>
-                                                                <span className="text-[10px] text-slate-500">
-                                                                    Đơn vị: Triệu VNĐ (hoặc Số Lượng)
-                                                                </span>
+                                                                <div className="flex items-center gap-2">
+                                                                    {emp.returnQd !== undefined && emp.returnQd !== 0 && (
+                                                                        <span className="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 border border-slate-300 text-[10.5px] font-bold tabular-nums">
+                                                                            DT Nhập trả QĐ (rà soát): {formatValue(emp.returnQd)} tr
+                                                                        </span>
+                                                                    )}
+                                                                    <span className="text-[10px] text-slate-500">
+                                                                        Đơn vị: Triệu VNĐ (hoặc Số Lượng)
+                                                                    </span>
+                                                                </div>
                                                             </div>
 
                                                             {campaignsCount === 0 ? (
