@@ -41,6 +41,8 @@ import {
     fetchSchedulesInRange,
     deleteWeekSchedules,
     exportWorkScheduleToXlsx,
+    fetchStoreScheduleSettings,
+    saveStoreScheduleSettings,
     type WorkScheduleEntry,
     type ShiftAdminAssignment
 } from './services/workScheduleService';
@@ -117,6 +119,8 @@ export default function WorkSchedulePage() {
     const [isDeletingWeek, setIsDeletingWeek] = useState<boolean>(false);
     const [isExportingImage, setIsExportingImage] = useState<boolean>(false);
     const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+    const [requireHcAlert, setRequireHcAlert] = useState<boolean>(true);
+    const [isSavingSetting, setIsSavingSetting] = useState<boolean>(false);
 
     // Modal chỉnh sửa trọn bộ 6 ca + giờ công + Hành chính của 1 NV trong ngày
     const [editingEmployeeDay, setEditingEmployeeDay] = useState<{
@@ -131,15 +135,31 @@ export default function WorkSchedulePage() {
         if (!selectedStore) return;
         setIsLoading(true);
         try {
-            const res = await fetchSchedulesInRange([selectedStore], selectedWeekStart, weekEndDate);
+            const [res, settings] = await Promise.all([
+                fetchSchedulesInRange([selectedStore], selectedWeekStart, weekEndDate),
+                fetchStoreScheduleSettings(selectedStore)
+            ]);
             setSchedules(res.schedules);
             setAdminAssignments(res.adminAssignments);
             setTableReady(res.tableReady);
             setStorageType(res.source);
+            setRequireHcAlert(settings.require_hc_alert);
         } finally {
             setIsLoading(false);
         }
     }, [selectedStore, selectedWeekStart, weekEndDate]);
+
+    const handleToggleHcAlert = async () => {
+        if (!canManage || !selectedStore || isSavingSetting) return;
+        const nextVal = !requireHcAlert;
+        setRequireHcAlert(nextVal);
+        setIsSavingSetting(true);
+        try {
+            await saveStoreScheduleSettings(selectedStore, nextVal, currentUser?.employee_id);
+        } finally {
+            setIsSavingSetting(false);
+        }
+    };
 
     useEffect(() => {
         loadWeekData();
@@ -341,6 +361,20 @@ export default function WorkSchedulePage() {
                                 <>
                                     <button
                                         type="button"
+                                        disabled={isSavingSetting}
+                                        onClick={handleToggleHcAlert}
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                                            requireHcAlert
+                                                ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                                : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                                        }`}
+                                        title="Bật/tắt cảnh báo khi ca làm việc chưa gắn nhân viên Hành chính (Kho/Thu ngân)"
+                                    >
+                                        <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>{requireHcAlert ? 'Cảnh báo thiếu HC: Bật' : 'Không chia HC (Tắt CB)'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
                                         onClick={() => setIsQuickAdminOpen(true)}
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors"
                                     >
@@ -532,6 +566,7 @@ export default function WorkSchedulePage() {
                         canManage={canManage}
                         updatedBy={currentUser?.employee_id}
                         onAdminUpdated={loadWeekData}
+                        requireHcAlert={requireHcAlert}
                     />
                 )}
 

@@ -12,6 +12,7 @@ import {
     getDepartmentMeta,
     compareByDepartmentAndName,
     fetchSchedulesInRange,
+    fetchStoreScheduleSettings,
     getCurrentShiftInfo,
     type WorkScheduleEntry,
     type ShiftAdminAssignment
@@ -33,6 +34,7 @@ export default function HomeWorkScheduleWidget() {
     const [adminAssignments, setAdminAssignments] = useState<ShiftAdminAssignment[]>([]);
     const [isRosterOpen, setIsRosterOpen] = useState<boolean>(canManage);
     const [mobileTab, setMobileTab] = useState<MobileRosterTab>('shift');
+    const [requireHcAlert, setRequireHcAlert] = useState<boolean>(true);
 
     useEffect(() => {
         if (!isAuthenticated) return;
@@ -64,9 +66,13 @@ export default function HomeWorkScheduleWidget() {
 
     const loadToday = useCallback(async () => {
         if (!selectedStore) return;
-        const res = await fetchSchedulesInRange([selectedStore], todayStr, todayStr);
+        const [res, settings] = await Promise.all([
+            fetchSchedulesInRange([selectedStore], todayStr, todayStr),
+            fetchStoreScheduleSettings(selectedStore)
+        ]);
         setSchedules(res.schedules);
         setAdminAssignments(res.adminAssignments);
+        setRequireHcAlert(settings.require_hc_alert);
     }, [selectedStore, todayStr]);
 
     useEffect(() => {
@@ -319,6 +325,7 @@ export default function HomeWorkScheduleWidget() {
                             onAdminUpdated={loadToday}
                             compact
                             singleColumn
+                            requireHcAlert={requireHcAlert}
                         />
                     </div>
 

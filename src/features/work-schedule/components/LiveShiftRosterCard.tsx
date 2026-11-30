@@ -36,6 +36,7 @@ interface LiveShiftRosterCardProps {
     onAdminUpdated?: () => void;
     compact?: boolean;
     singleColumn?: boolean;
+    requireHcAlert?: boolean;
 }
 
 export default function LiveShiftRosterCard({
@@ -47,7 +48,8 @@ export default function LiveShiftRosterCard({
     updatedBy,
     onAdminUpdated,
     compact = false,
-    singleColumn = false
+    singleColumn = false,
+    requireHcAlert = true
 }: LiveShiftRosterCardProps) {
     const shiftState = useMemo(() => getCurrentShiftInfo(new Date()), []);
     const defaultShift: ShiftNumber = shiftState.currentShift?.shiftNumber || shiftState.nextShift?.shiftNumber || 2;
@@ -224,8 +226,8 @@ export default function LiveShiftRosterCard({
                 </div>
             </div>
 
-            {/* Cảnh báo thiếu vị trí Hành chính Kho / Thu ngân */}
-            {shiftWorkers.length > 0 && (khoWorkers.length === 0 || thuNganWorkers.length === 0) && (
+            {/* Cảnh báo thiếu vị trí Hành chính Kho / Thu ngân (chỉ hiện khi ST bật cấu hình cảnh báo HC) */}
+            {requireHcAlert && shiftWorkers.length > 0 && (khoWorkers.length === 0 || thuNganWorkers.length === 0) && (
                 <div className="px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center gap-2 text-xs text-amber-900">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
                     <span className="font-semibold">Lưu ý phân công ca:</span>

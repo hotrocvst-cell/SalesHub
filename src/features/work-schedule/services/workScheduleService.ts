@@ -516,6 +516,14 @@ export async function parseWorkScheduleExcelFile(
 
 const LS_SCHEDULES_KEY = 'saleshub_work_schedules_cache_v1';
 const LS_ADMIN_ROLES_KEY = 'saleshub_shift_admin_roles_cache_v1';
+const LS_STORE_SETTINGS_KEY = 'saleshub_store_schedule_settings_v1';
+
+export interface StoreScheduleSettings {
+    store_name: string;
+    require_hc_alert: boolean;
+    updated_by?: string;
+    updated_at?: string;
+}
 
 export const WORK_SCHEDULE_SQL_DDL = `-- 1. Bảng Lịch làm việc theo tuần / ST (6 ca/ngày)
 CREATE TABLE IF NOT EXISTS public.work_schedules (
@@ -559,7 +567,19 @@ CREATE INDEX IF NOT EXISTS idx_shift_admin_store_date ON public.shift_admin_assi
 
 ALTER TABLE public.shift_admin_assignments ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "shift_admin_assignments_all_policy" ON public.shift_admin_assignments;
-CREATE POLICY "shift_admin_assignments_all_policy" ON public.shift_admin_assignments FOR ALL USING (true) WITH CHECK (true);`;
+CREATE POLICY "shift_admin_assignments_all_policy" ON public.shift_admin_assignments FOR ALL USING (true) WITH CHECK (true);
+
+-- 3. Bảng Cấu hình vận hành lịch làm việc theo ST
+CREATE TABLE IF NOT EXISTS public.store_schedule_settings (
+    store_name TEXT PRIMARY KEY,
+    require_hc_alert BOOLEAN NOT NULL DEFAULT true,
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.store_schedule_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "store_schedule_settings_all_policy" ON public.store_schedule_settings;
+CREATE POLICY "store_schedule_settings_all_policy" ON public.store_schedule_settings FOR ALL USING (true) WITH CHECK (true);`;
 
 function readLocalArray<T>(key: string): T[] {
     try {
@@ -1045,6 +1065,77 @@ export function compareByDepartmentAndName(
     const rankDiff = getDepartmentMeta(a.department).rank - getDepartmentMeta(b.department).rank;
     if (rankDiff !== 0) return rankDiff;
     return a.employee_name.localeCompare(b.employee_name, 'vi');
+}
+
+/**
+ * Lấy cấu hình cảnh báo thiếu Hành chính của 1 ST (Cloud-first + LocalStorage cache)
+ */
+export async function fetchStoreScheduleSettings(storeName: string): Promise<StoreScheduleSettings> {
+    const cachedList = readLocalArray<StoreScheduleSettings>(LS_STORE_SETTINGS_KEY);
+    const localFound = cachedList.find(s => s.store_name === storeName);
+    const fallback: StoreScheduleSettings = localFound || {
+        store_name: storeName,
+        require_hc_alert: true
+    };
+
+    if (!storeName) return fallback;
+
+    try {
+        const { data, error } = await supabase
+            .from('store_schedule_settings')
+            .select('*')
+            .eq('store_name', storeName)
+            .maybeSingle();
+
+        if (isTableMissingError(error) || error) {
+            return fallback;
+        }
+        if (data) {
+            const setting = data as StoreScheduleSettings;
+            const nextCache = cachedList.filter(s => s.store_name !== storeName);
+            nextCache.push(setting);
+            writeLocalArray(LS_STORE_SETTINGS_KEY, nextCache);
+            return setting;
+        }
+        return fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+/**
+ * Lưu cấu hình cảnh báo thiếu Hành chính của 1 ST lên Supabase Cloud + LocalStorage
+ */
+export async function saveStoreScheduleSettings(
+    storeName: string,
+    requireHcAlert: boolean,
+    updatedBy?: string
+): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
+    const payload: StoreScheduleSettings = {
+        store_name: storeName,
+        require_hc_alert: requireHcAlert,
+        updated_by: updatedBy,
+        updated_at: new Date().toISOString()
+    };
+
+    const cachedList = readLocalArray<StoreScheduleSettings>(LS_STORE_SETTINGS_KEY).filter(
+        s => s.store_name !== storeName
+    );
+    cachedList.push(payload);
+    writeLocalArray(LS_STORE_SETTINGS_KEY, cachedList);
+
+    try {
+        const { error } = await supabase
+            .from('store_schedule_settings')
+            .upsert(payload, { onConflict: 'store_name' });
+        if (isTableMissingError(error)) {
+            return { success: false, tableReady: false, error: 'Chưa tạo bảng store_schedule_settings trên Supabase.' };
+        }
+        if (error) throw error;
+        return { success: true, tableReady: true };
+    } catch (err: any) {
+        return { success: false, tableReady: true, error: err?.message };
+    }
 }
 
 /**
