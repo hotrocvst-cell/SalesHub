@@ -3,7 +3,8 @@ export type VoucherStatus = 'AVAILABLE' | 'CLAIMED' | 'USED' | 'EXPIRED';
 export interface VoucherItem {
     id: string;
     store_name: string;                // ST sở hữu kho mã
-    campaign_name: string;             // Tên chương trình (VD: "Đồng Hồ & Phụ Kiện", "Gia Dụng",...)
+    campaign_name: string;             // Tên chương trình (VD: "ICT", "Gia Dụng",...)
+    program_code?: string;             // Mã định danh biến thể PMH (VD: "ICT100", "OPPO100")
     denomination: number;              // Mệnh giá (VNĐ)
     code: string;                      // Mã voucher thực tế
     status: VoucherStatus;             // Trạng thái mã
@@ -21,8 +22,9 @@ export interface VoucherItem {
 }
 
 export interface VoucherCampaignStatusConfig {
-    id: string;                        // `${campaign_name}:::${denomination}` hoặc `${campaign_name}`
+    id: string;                        // `${campaign_name}:::${program_code}:::${denomination}` hoặc `${campaign_name}:::${denomination}`
     campaign_name: string;
+    program_code?: string;
     denomination?: number;
     is_ended: boolean;                 // true = Hết mã hoàn toàn / Kết thúc chương trình; false = Đang hoạt động / Còn nạp thêm
     is_hidden?: boolean;               // true = Ẩn chương trình (Lưu trữ); false = Đang hiển thị hoạt động
@@ -32,6 +34,7 @@ export interface VoucherCampaignStatusConfig {
 
 export interface DenominationStock {
     denomination: number;
+    program_code?: string;             // Mã định danh (VD: ICT100, OPPO100) để tách cùng mệnh giá khác điều kiện
     total: number;
     available: number;
     claimed: number;
@@ -52,6 +55,7 @@ export interface VoucherCampaignSummary {
 
 export interface VoucherStockForecast {
     campaign_name: string;
+    program_code?: string;
     denomination: number;
     description?: string;
     total: number;
@@ -70,6 +74,7 @@ export interface VoucherClaimRequest {
     store_name: string;
     accessible_stores?: string[];      // Danh sách ST trong cụm được phân quyền
     campaign_name: string;
+    program_code?: string;             // Mã định danh biến thể (VD: ICT100, OPPO100)
     denomination: number;
     order_id: string;
     employee_id: string;
@@ -94,6 +99,7 @@ export interface VoucherFilterOptions {
     storeName?: string;
     status?: string;
     campaignName?: string;
+    programCode?: string;
     denomination?: number;
     searchQuery?: string;
 }

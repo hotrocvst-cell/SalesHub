@@ -18,6 +18,7 @@ interface Props {
     isAdmin?: boolean;
     onSuccess: (addedCount: number, duplicateCount: number, cloudWarning?: string) => void;
     presetCampaignName?: string;
+    presetProgramCode?: string;
     presetDenomination?: number;
     presetDescription?: string;
     presetCodes?: string[];
@@ -36,6 +37,7 @@ export default function VoucherImportModal({
     isAdmin = false,
     onSuccess,
     presetCampaignName,
+    presetProgramCode,
     presetDenomination,
     presetDescription,
     presetCodes
@@ -44,6 +46,7 @@ export default function VoucherImportModal({
     const [scopeType, setScopeType] = useState<string>('CLUSTER');
     const [campaignName, setCampaignName] = useState<string>('');
     const [customCampaign, setCustomCampaign] = useState<string>('');
+    const [programCode, setProgramCode] = useState<string>('');
     const [denomination, setDenomination] = useState<number>(50000);
     const [description, setDescription] = useState<string>('');
     const [expiresAt, setExpiresAt] = useState<string>(getDefaultExpiryDate());
@@ -54,12 +57,12 @@ export default function VoucherImportModal({
     const [isDuplicateCopied, setIsDuplicateCopied] = useState<boolean>(false);
 
     // Xây dựng bản đồ cấu hình diễn giải đã có từ lịch sử voucher đã cấu hình trước đó
-    const { configByCampaignAndDenom, configByCampaignOnly } = useMemo(() => {
+    const { configByAll, configByCampaignAndDenom, configByCampaignOnly } = useMemo(() => {
+        const byAll = new Map<string, string>();
         const byBoth = new Map<string, string>();
         const byCamp = new Map<string, string>();
 
         if (existingVouchers && existingVouchers.length > 0) {
-            // Sắp xếp các voucher mới nhất lên đầu để lấy mô tả cập nhật gần nhất
             const sorted = [...existingVouchers].sort((a, b) => {
                 const tA = a.created_at ? new Date(a.created_at).getTime() : 0;
                 const tB = b.created_at ? new Date(b.created_at).getTime() : 0;
@@ -71,9 +74,14 @@ export default function VoucherImportModal({
                 if (!desc) return;
 
                 const cName = v.campaign_name.trim().toLowerCase();
+                const pCode = (v.program_code || '').trim().toUpperCase();
                 const denom = Number(v.denomination) || 0;
+                const allKey = `${cName}___${pCode}___${denom}`;
                 const bothKey = `${cName}___${denom}`;
 
+                if (pCode && !byAll.has(allKey)) {
+                    byAll.set(allKey, desc);
+                }
                 if (!byBoth.has(bothKey)) {
                     byBoth.set(bothKey, desc);
                 }
@@ -83,20 +91,23 @@ export default function VoucherImportModal({
             });
         }
 
-        return { configByCampaignAndDenom: byBoth, configByCampaignOnly: byCamp };
+        return { configByAll: byAll, configByCampaignAndDenom: byBoth, configByCampaignOnly: byCamp };
     }, [existingVouchers]);
 
-    // Tự động tìm kiếm và cập nhật diễn giải theo chương trình và mệnh giá đã cấu hình trước đó
-    const autoFillDescription = React.useCallback((targetCamp: string, targetDenom: number) => {
+    // Tự động tìm kiếm và cập nhật diễn giải theo chương trình, mã định danh và mệnh giá đã cấu hình trước đó
+    const autoFillDescription = React.useCallback((targetCamp: string, targetDenom: number, targetProgramCode?: string) => {
         const cleanCamp = targetCamp.trim().toLowerCase();
         if (!cleanCamp) return;
 
-        const bothKey = `${cleanCamp}___${targetDenom}`;
-        const matched = configByCampaignAndDenom.get(bothKey) || configByCampaignOnly.get(cleanCamp);
+        const cleanPCode = (targetProgramCode || '').trim().toUpperCase();
+        const matched =
+            (cleanPCode ? configByAll.get(`${cleanCamp}___${cleanPCode}___${targetDenom}`) : undefined) ||
+            configByCampaignAndDenom.get(`${cleanCamp}___${targetDenom}`) ||
+            configByCampaignOnly.get(cleanCamp);
         if (matched) {
             setDescription(matched);
         }
-    }, [configByCampaignAndDenom, configByCampaignOnly]);
+    }, [configByAll, configByCampaignAndDenom, configByCampaignOnly]);
 
     React.useEffect(() => {
         if (isOpen) {
@@ -117,19 +128,20 @@ export default function VoucherImportModal({
             if (presetDenomination && presetDenomination > 0) {
                 setDenomination(presetDenomination);
             }
+            setProgramCode(presetProgramCode ? presetProgramCode.trim().toUpperCase() : '');
 
             if (presetDescription) {
                 setDescription(presetDescription);
             } else if (initialCamp) {
-                // Tự động tìm và điền diễn giải theo cấu hình trước đó của chương trình & mệnh giá
-                autoFillDescription(initialCamp, initialDenom);
+                // Tự động tìm và điền diễn giải theo cấu hình trước đó
+                autoFillDescription(initialCamp, initialDenom, presetProgramCode);
             }
 
             if (presetCodes && presetCodes.length > 0) {
                 setRawCodesText(presetCodes.join('\n'));
             }
         }
-    }, [isOpen, presetCampaignName, presetDenomination, presetDescription, presetCodes, existingCampaigns, autoFillDescription]);
+    }, [isOpen, presetCampaignName, presetProgramCode, presetDenomination, presetDescription, presetCodes, existingCampaigns, autoFillDescription]);
 
     // Danh sách ST trong cụm của người dùng
     const clusterStoreNames = useMemo(() => {
@@ -209,6 +221,11 @@ export default function VoucherImportModal({
             return;
         }
 
+        if (!programCode.trim()) {
+            setErrorMsg('Vui lòng nhập Mã Định Danh PMH (VD: ICT100, OPPO100)!');
+            return;
+        }
+
         if (denomination <= 0) {
             setErrorMsg('Mệnh giá voucher phải lớn hơn 0đ!');
             return;
@@ -253,6 +270,7 @@ export default function VoucherImportModal({
                 store_name: targetStoreName,
                 cluster_stores: targetClusterStores,
                 campaign_name: effectiveCampaign,
+                program_code: programCode.trim().toUpperCase() || undefined,
                 denomination,
                 description: description.trim() || undefined,
                 expires_at: expiresAt,
@@ -409,6 +427,30 @@ export default function VoucherImportModal({
                                 autoFocus
                             />
                         )}
+                    </div>
+
+                    {/* 1b. Mã định danh biến thể PMH (tùy chọn, dùng tách cùng CT + cùng mệnh giá nhưng khác điều kiện) */}
+                    <div>
+                        <label htmlFor="voucher-import-program-code" className="block text-[11px] font-black uppercase text-slate-700 mb-1.5 cursor-pointer">
+                            Mã Định Danh PMH <span className="text-rose-500">*</span> <span className="text-slate-500 font-semibold normal-case">(Bắt buộc • VD: ICT100, OPPO100)</span>
+                        </label>
+                        <input
+                            id="voucher-import-program-code"
+                            name="voucher_import_program_code"
+                            type="text"
+                            value={programCode}
+                            onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                setProgramCode(val);
+                                const activeCamp = (campaignName === 'NEW' ? customCampaign : campaignName).trim();
+                                if (activeCamp) {
+                                    autoFillDescription(activeCamp, denomination, val);
+                                }
+                            }}
+                            placeholder="VD: ICT100 (All ICT) hoặc OPPO100 (Chỉ OPPO)..."
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono font-bold text-slate-900 uppercase focus:bg-white focus:outline-emerald-600"
+                            required
+                        />
                     </div>
 
                     {/* 2. Chọn Mệnh Giá */}

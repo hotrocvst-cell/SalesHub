@@ -8,7 +8,7 @@ export const GUEST_DEMO_STORE_CODE = '838679';
 export const GUEST_DEMO_STORE_NAME = 'Demo Store';
 
 // ST nguồn và phạm vi dữ liệu phiên mẫu
-export const GUEST_SOURCE_STORE = '10335 - AAR_BRV_VTA - 290 Trương Công Định';
+export const GUEST_SOURCE_STORE = '10335 - AAR_HCM_TTN - 290 Trương Công Định';
 export const GUEST_SOURCE_CODE = '10335';
 export const GUEST_DEMO_START_DATE = '2026-10-01';
 export const GUEST_DEMO_END_DATE = '2026-10-10';

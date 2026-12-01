@@ -81,55 +81,55 @@ export function getDenominationHotStyle(denomination: number): DenominationHotSt
             return {
                 tier,
                 label: 'Nhập môn',
-                badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                badgeClass: 'bg-emerald-600 text-white border-emerald-700',
                 textClass: 'text-emerald-800',
-                bgClass: 'bg-emerald-50/70',
-                borderClass: 'border-emerald-200',
-                activeClass: 'bg-emerald-700 text-white border-emerald-800 ring-2 ring-emerald-300 shadow-md',
+                bgClass: 'bg-emerald-100/85',
+                borderClass: 'border-emerald-400',
+                activeClass: 'bg-emerald-600 text-white border-emerald-800 shadow-sm',
                 tagIcon: '🌱'
             };
         case 'POPULAR':
             return {
                 tier,
                 label: 'Phổ biến',
-                badgeClass: 'bg-sky-100 text-sky-900 border-sky-300',
-                textClass: 'text-sky-800',
-                bgClass: 'bg-sky-50/70',
-                borderClass: 'border-sky-200',
-                activeClass: 'bg-sky-700 text-white border-sky-800 ring-2 ring-sky-300 shadow-md',
+                badgeClass: 'bg-sky-600 text-white border-sky-700',
+                textClass: 'text-sky-900',
+                bgClass: 'bg-sky-100/85',
+                borderClass: 'border-sky-400',
+                activeClass: 'bg-sky-600 text-white border-sky-800 shadow-sm',
                 tagIcon: '✨'
             };
         case 'MEDIUM':
             return {
                 tier,
                 label: 'Hấp dẫn',
-                badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-300',
-                textClass: 'text-indigo-800',
-                bgClass: 'bg-indigo-50/70',
-                borderClass: 'border-indigo-200',
-                activeClass: 'bg-indigo-700 text-white border-indigo-800 ring-2 ring-indigo-300 shadow-md',
+                badgeClass: 'bg-violet-600 text-white border-violet-700',
+                textClass: 'text-violet-900',
+                bgClass: 'bg-violet-100/85',
+                borderClass: 'border-violet-400',
+                activeClass: 'bg-violet-600 text-white border-violet-800 shadow-sm',
                 tagIcon: '⭐'
             };
         case 'HIGH':
             return {
                 tier,
                 label: 'Giá trị cao',
-                badgeClass: 'bg-amber-100 text-amber-950 border-amber-300',
-                textClass: 'text-amber-800',
-                bgClass: 'bg-amber-50/70',
-                borderClass: 'border-amber-300',
-                activeClass: 'bg-amber-700 text-white border-amber-800 ring-2 ring-amber-300 shadow-md',
+                badgeClass: 'bg-orange-500 text-white border-orange-600',
+                textClass: 'text-orange-900',
+                bgClass: 'bg-orange-100/85',
+                borderClass: 'border-orange-400',
+                activeClass: 'bg-orange-500 text-white border-orange-700 shadow-sm',
                 tagIcon: '🔥'
             };
         case 'PREMIUM':
             return {
                 tier,
                 label: 'Cực Hot',
-                badgeClass: 'bg-rose-100 text-rose-950 border-rose-300',
-                textClass: 'text-rose-700',
-                bgClass: 'bg-rose-50/70',
-                borderClass: 'border-rose-300',
-                activeClass: 'bg-rose-700 text-white border-rose-800 ring-2 ring-rose-300 shadow-md',
+                badgeClass: 'bg-rose-600 text-white border-rose-700',
+                textClass: 'text-rose-800',
+                bgClass: 'bg-rose-100/85',
+                borderClass: 'border-rose-400',
+                activeClass: 'bg-rose-600 text-white border-rose-800 shadow-sm',
                 tagIcon: '💥'
             };
         case 'VIP':
@@ -137,11 +137,11 @@ export function getDenominationHotStyle(denomination: number): DenominationHotSt
             return {
                 tier,
                 label: 'VIP Đặc Biệt',
-                badgeClass: 'bg-gradient-to-r from-amber-700 to-rose-700 text-white border-rose-600 font-black shadow-sm',
-                textClass: 'text-rose-700 font-black',
-                bgClass: 'bg-gradient-to-br from-amber-50 via-rose-50 to-orange-50',
-                borderClass: 'border-rose-300',
-                activeClass: 'bg-gradient-to-r from-amber-700 to-rose-700 text-white border-rose-800 ring-2 ring-amber-300 shadow-lg',
+                badgeClass: 'bg-amber-400 text-slate-950 border-amber-500 font-black',
+                textClass: 'text-fuchsia-900 font-bold',
+                bgClass: 'bg-amber-100',
+                borderClass: 'border-amber-500',
+                activeClass: 'bg-fuchsia-700 text-white border-fuchsia-900 shadow-sm',
                 tagIcon: '👑'
             };
     }
@@ -158,9 +158,10 @@ export function calculateStockForecasts(
     const today = new Date();
     const todayStr = today.toISOString().slice(0, 10);
 
-    // Gom nhóm theo Campaign Name + Denomination
+    // Gom nhóm theo Campaign Name + Mã định danh + Denomination
     const groups = new Map<string, {
         campaign_name: string;
+        program_code?: string;
         denomination: number;
         descriptions: Set<string>;
         total: number;
@@ -172,12 +173,14 @@ export function calculateStockForecasts(
 
     vouchers.forEach(v => {
         const cName = v.campaign_name.trim();
+        const pCode = (v.program_code || '').trim().toUpperCase();
         const denom = Number(v.denomination) || 0;
-        const key = `${cName}___${denom}`;
+        const key = `${cName}___${pCode}___${denom}`;
 
         if (!groups.has(key)) {
             groups.set(key, {
                 campaign_name: cName,
+                program_code: pCode || undefined,
                 denomination: denom,
                 descriptions: new Set<string>(),
                 total: 0,
@@ -215,8 +218,16 @@ export function calculateStockForecasts(
     const forecasts: VoucherStockForecast[] = [];
 
     // Helper kiểm tra trạng thái kết thúc
-    const checkIsEnded = (cName: string, denom: number) => {
+    const checkIsEnded = (cName: string, denom: number, pCode?: string) => {
         if (!campaignStatuses) return false;
+        const cleanPCode = (pCode || '').trim().toUpperCase();
+        if (cleanPCode) {
+            const pKey = `${cName}:::${cleanPCode}:::${denom}`;
+            const pVal = (campaignStatuses as any)[pKey];
+            if (pVal !== undefined) {
+                return typeof pVal === 'boolean' ? pVal : Boolean(pVal?.is_ended);
+            }
+        }
         const specificKey = `${cName}:::${denom}`;
         const campKey = cName;
         const specVal = (campaignStatuses as any)[specificKey];
@@ -231,8 +242,21 @@ export function calculateStockForecasts(
     };
 
     // Helper kiểm tra trạng thái ẩn chương trình
-    const checkIsHidden = (cName: string) => {
+    const checkIsHidden = (cName: string, denom?: number, pCode?: string) => {
         if (!campaignStatuses) return false;
+        const cleanPCode = (pCode || '').trim().toUpperCase();
+        if (cleanPCode && denom && denom > 0) {
+            const pVal = (campaignStatuses as any)[`${cName}:::${cleanPCode}:::${denom}`];
+            if (pVal !== undefined && typeof pVal === 'object') {
+                return Boolean(pVal.is_hidden);
+            }
+        }
+        if (denom && denom > 0) {
+            const dVal = (campaignStatuses as any)[`${cName}:::${denom}`];
+            if (dVal !== undefined && typeof dVal === 'object') {
+                return Boolean(dVal.is_hidden);
+            }
+        }
         const campVal = (campaignStatuses as any)[cName];
         if (campVal !== undefined && typeof campVal === 'object') {
             return Boolean(campVal.is_hidden);
@@ -275,7 +299,7 @@ export function calculateStockForecasts(
             daysRemaining = Math.round((g.available / avgDailyUsage) * 10) / 10;
         }
 
-        const isEnded = checkIsEnded(g.campaign_name, g.denomination);
+        const isEnded = checkIsEnded(g.campaign_name, g.denomination, g.program_code);
 
         // Đánh giá mức độ cảnh báo:
         let alertLevel: VoucherStockForecast['alertLevel'] = 'SAFE';
@@ -301,10 +325,11 @@ export function calculateStockForecasts(
 
         const descriptionsArr = Array.from(g.descriptions);
 
-        const isHidden = checkIsHidden(g.campaign_name);
+        const isHidden = checkIsHidden(g.campaign_name, g.denomination, g.program_code);
 
         forecasts.push({
             campaign_name: g.campaign_name,
+            program_code: g.program_code,
             denomination: g.denomination,
             description: descriptionsArr.length > 0 ? descriptionsArr.join('; ') : undefined,
             total: g.total,

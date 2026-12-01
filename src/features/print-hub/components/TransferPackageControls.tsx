@@ -68,7 +68,7 @@ export const TransferPackageControls: React.FC<Props> = ({
             list="tp-store-suggestions"
             value={config.noiGui}
             onChange={(e) => updateField('noiGui', e.target.value)}
-            placeholder="VD: [111] - TGD_BRV_VTA - 290 TCD"
+            placeholder="VD: [111] - TGD_HCM_TTN - 290 TCD"
             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-sky-500"
           />
         </div>
@@ -83,7 +83,7 @@ export const TransferPackageControls: React.FC<Props> = ({
             list="tp-store-suggestions"
             value={config.noiNhan}
             onChange={(e) => updateField('noiNhan', e.target.value)}
-            placeholder="VD: [10335] - AAR_BRV_VTA - 290 TCD"
+            placeholder="VD: [10335] - AAR_HCM_TTN - 290 TCD"
             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-sky-500"
           />
         </div>

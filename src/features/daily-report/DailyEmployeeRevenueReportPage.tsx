@@ -929,7 +929,7 @@ export default function DailyEmployeeRevenueReportPage() {
                                 value={selectedStore}
                                 onChange={e => setSelectedStore(e.target.value)}
                                 disabled={isLockedToSingleStore}
-                                title={currentUser?.is_guest ? 'Tài khoản trải nghiệm sử dụng dữ liệu ST 10335 - AAR_BRV_VTA - 290 Trương Công Định' : (isLockedToSingleStore ? 'Tài khoản nhân viên được cố định theo ST đã đăng ký' : undefined)}
+                                title={currentUser?.is_guest ? 'Tài khoản trải nghiệm sử dụng dữ liệu ST 10335 - AAR_HCM_TTN - 290 Trương Công Định' : (isLockedToSingleStore ? 'Tài khoản nhân viên được cố định theo ST đã đăng ký' : undefined)}
                                 className={`bg-transparent font-bold outline-none w-full ${isLockedToSingleStore
                                     ? 'cursor-not-allowed text-amber-900'
                                     : 'cursor-pointer text-slate-800'

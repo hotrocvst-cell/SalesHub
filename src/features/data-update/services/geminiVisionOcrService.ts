@@ -6,7 +6,7 @@ import type {
     EmulationUploadMode,
     SingleStoreEmulationEntry
 } from '../types/ocrTypes';
-import { getShortStoreName, cleanBiNumber, isStoreMatch } from '../../../core/lib/formatters';
+import { getShortStoreName, cleanBiNumber, isStoreMatch, canonicalizeRenamedStoreName } from '../../../core/lib/formatters';
 import {
     GeminiQuotaExceededError,
     type GeminiKeySource,
@@ -195,11 +195,13 @@ function cleanBiPercent(val: any): number {
 
 /**
  * Chuẩn hóa tên ST thô từ OCR: loại bỏ dấu "..." hoặc "…" ở cuối nếu bị cắt chữ trên màn hình mobile
+ * Đồng thời quy chuẩn tên ST cũ (BRV_VTA) sang tên mới (HCM_TTN) để dữ liệu nối tiếp đồng bộ
  */
 function normalizeOcrStoreName(rawName: string): string {
-    return (rawName || '')
+    const trimmed = (rawName || '')
         .replace(/(\.{2,}|…)+$/g, '')
         .trim();
+    return canonicalizeRenamedStoreName(trimmed);
 }
 
 /**
@@ -216,7 +218,7 @@ export async function extractRevenueQdImage(
 Nhiệm vụ: Trích xuất chính xác các số liệu DOANH THU QUY ĐỔI từ ảnh chụp màn hình ứng dụng BI ("Doanh thu hợp nhất" dạng Thẻ hoặc Bảng).
 
 CẤU TRÚC THẺ MOBILE MẪU (mỗi ST là 1 thẻ chữ nhật có dải tiêu đề màu xanh dương hoặc xanh lá ở trên cùng):
-- Tiêu đề thẻ: Mã ST và Tên ST (ví dụ: "10335 - AAR_BRV_VTA - 290 Trương Công Định", "111 - TGD_BRV_VTA - 290 Trương Công Định").
+- Tiêu đề thẻ: Mã ST và Tên ST (ví dụ: "10335 - AAR_HCM_TTN - 290 Trương Công Định", "111 - TGD_HCM_TTN - 290 Trương Công Định").
 - Bên trong thẻ có 2 cột:
   + Cột trái chứa các dòng: "DT TRẢ GÓP QĐ", "DT TRẢ THẲNG QĐ", "DT NHẬP TRẢ QĐ", "DT QĐ KHOẢN VAY", ô nổi bật "DOANH THU QĐ", "TB 3 THÁNG", "DT DỰ KIẾN", "TARGET".
   + Cột phải chứa các ô badge: "TLPVTC", "% TT DOANH THU", "% HT DỰ KIẾN", "% HT TARGET", "SSG".
@@ -240,7 +242,7 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
   "reportTime": "HH:mm:ss",
   "stores": [
     {
-      "storeRawName": "10335 - AAR_BRV_VTA - 290 Trương Công Định",
+      "storeRawName": "10335 - AAR_HCM_TTN - 290 Trương Công Định",
       "revenueQd": 6554,
       "installmentQd": 3236,
       "targetQd": 12259,
@@ -277,7 +279,7 @@ Nhiệm vụ: Trích xuất chính xác "% TỶ TRỌNG TRẢ GÓP" theo từng 
 CẤU TRÚC ẢNH MẪU:
 - Góc trên bên phải có dòng "Cập nhật lúc: HH:mm:ss DD/MM/YYYY".
 - Bảng dữ liệu phía dưới có các cột: "Siêu thị" (hoặc "ST") và "Tỷ trọng trả chậm %" (có thể có thêm cột khác bị cắt ở mép phải).
-- Tên ST trong cột đầu tiên có thể không có mã số phía trước và bị cắt ngắn ở bên phải (ví dụ: "AAR_BRV_VTA - 290 Trươn", "TGD_BRV_VTA - 290 Trươn"). Hãy chép chính xác phần tên hiển thị, KHÔNG tự thêm dấu "...".
+- Tên ST trong cột đầu tiên có thể không có mã số phía trước và bị cắt ngắn ở bên phải (ví dụ: "AAR_HCM_TTN - 290 Trươn", "TGD_HCM_TTN - 290 Trươn"). Hãy chép chính xác phần tên hiển thị, KHÔNG tự thêm dấu "...".
 
 LƯU Ý NGHIỆP VỤ BẮT BUỘC:
 1. BỎ QUA HOÀN TOÀN các watermark chữ mờ in chéo trên ảnh.
@@ -293,11 +295,11 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
   "reportTime": "HH:mm:ss",
   "stores": [
     {
-      "storeRawName": "AAR_BRV_VTA - 290 Trươn",
+      "storeRawName": "AAR_HCM_TTN - 290 Trươn",
       "installmentRate": 51.25
     },
     {
-      "storeRawName": "TGD_BRV_VTA - 290 Trươn",
+      "storeRawName": "TGD_HCM_TTN - 290 Trươn",
       "installmentRate": 37.38
     }
   ]
@@ -352,7 +354,7 @@ Dấu hiệu nhận diện:
   + CỘT 1: "STT" (1, 2, 3...)
   + CỘT 2: "CHƯƠNG TRÌNH THI ĐUA" (Chứa tên chương trình và badge đơn vị "DT" hoặc "SL").
   + CỘT 3 & 4 (Nhóm cột "TỔNG"): Chứa THỰC HIỆN và TARGET NGÀY (hoặc TARGET) tổng toàn công ty -> BỎ QUA HOÀN TOÀN CỘT NÀY, TUYỆT ĐỐI KHÔNG GÁN VÀO BẤT KỲ ST NÀO.
-  + CÁC CỘT TIẾP THEO: TÊN TỪNG SIÊU THỊ / ST Ở TIÊU ĐỀ CỘT CẤP 1 (Ví dụ: "TGD_BRV_VTA - 290 Trương Công Định", "AAR_BRV_VTA - 290 Trương Công Định",...).
+  + CÁC CỘT TIẾP THEO: TÊN TỪNG SIÊU THỊ / ST Ở TIÊU ĐỀ CỘT CẤP 1 (Ví dụ: "TGD_HCM_TTN - 290 Trương Công Định", "AAR_HCM_TTN - 290 Trương Công Định",...).
     Dưới mỗi tên ST chia thành 2 cột con: "THỰC HIỆN" và "TARGET NGÀY" (đối với Realtime) HOẶC "THỰC HIỆN" và "TARGET" / "TARGET THÁNG" (đối với Lũy kế).
 - Hàng dữ liệu:
   + DÒNG ĐẦU TIÊN CỦA THÂN BẢNG: "SỐ CHƯƠNG TRÌNH ĐẠT" (Ví dụ: "6/24", "5/23", "2/14") -> BỎ QUA HOÀN TOÀN DÒNG NÀY (ĐÂY LÀ DÒNG TỔNG KẾT, KHÔNG PHẢI CHƯƠNG TRÌNH THI ĐUA).
@@ -363,7 +365,7 @@ Dấu hiệu nhận diện:
       * Đọc giá trị tại 2 cột con "THỰC HIỆN" và "TARGET NGÀY" (hoặc "TARGET") của ST đó.
       * Dấu gạch ngang "-", "—", "–" hoặc ô trống nghĩa là ST KHÔNG tham gia / KHÔNG áp dụng chương trình này -> BỎ QUA ST ĐÓ KHỎI DANH SÁCH stores CỦA CHƯƠNG TRÌNH NÀY.
       * Nếu ST có hiển thị số (kể cả số 0 hoặc 0.00):
-        - storeRawName: Tên chính xác của ST ở tiêu đề cột (Ví dụ: "TGD_BRV_VTA - 290 Trương Công Định"). Nếu tên ST bị ngắt dòng trên 2 dòng thì ghép liền lại.
+        - storeRawName: Tên chính xác của ST ở tiêu đề cột (Ví dụ: "TGD_HCM_TTN - 290 Trương Công Định"). Nếu tên ST bị ngắt dòng trên 2 dòng thì ghép liền lại.
         - actual: Số ở cột THỰC HIỆN (loại bỏ dấu phẩy phân cách hàng nghìn, giữ nguyên số thập phân, ví dụ "53.80" -> 53.8, "0.00" -> 0, "115" -> 115).
         - target: Số ở cột TARGET NGÀY hoặc TARGET (loại bỏ dấu phẩy phân cách hàng nghìn, giữ nguyên số thập phân, ví dụ "188.00" -> 188, "11.47" -> 11.47, "0" -> 0).
         - completionRate: Nếu target > 0 thì = (actual / target) * 100 (làm tròn 2 chữ số thập phân). Nếu target = 0 thì = 0.
@@ -402,7 +404,7 @@ THÔNG TIN NGÀY GIỜ & NHẬN DIỆN LOẠI BÁO CÁO:
       "unit": "DT",
       "stores": [
         {
-          "storeRawName": "TGD_BRV_VTA - 290 Trương Công Định",
+          "storeRawName": "TGD_HCM_TTN - 290 Trương Công Định",
           "actual": 23.60,
           "target": 30.94,
           "completionRate": 76.28
@@ -414,7 +416,7 @@ THÔNG TIN NGÀY GIỜ & NHẬN DIỆN LOẠI BÁO CÁO:
       "unit": "DT",
       "stores": [
         {
-          "storeRawName": "AAR_BRV_VTA - 290 Trương Công Định",
+          "storeRawName": "AAR_HCM_TTN - 290 Trương Công Định",
           "actual": 247.19,
           "target": 362.90,
           "completionRate": 68.11
@@ -738,12 +740,22 @@ export async function extractAndMergeAllImages(
             if (matched) {
                 const mCode = matched.code || matched.name.match(/^(\d{3,6})/)?.[1];
                 if (mCode) code = code || mCode;
-                const fullName = (mCode && !matched.name.startsWith(mCode))
-                    ? `${mCode} - ${matched.name.replace(/^\d+\s*[-–—._]\s*/, '')}`
-                    : matched.name;
+                const canonicalMatchedName = canonicalizeRenamedStoreName(matched.name);
+                const fullName = (mCode && !canonicalMatchedName.startsWith(mCode))
+                    ? `${mCode} - ${canonicalMatchedName.replace(/^\d+\s*[-–—._]\s*/, '')}`
+                    : canonicalMatchedName;
                 return { resolvedName: fullName, code };
             }
         }
+
+        // Fallback chuẩn hóa cho cụm 290 Trương Công Định (kể cả khi ảnh OCR bị cắt chữ cuối hoặc chưa có trong knownStores)
+        if (/^111\b/i.test(cleaned) || /TGD_HCM_TTN\s*[-–—]\s*290\s*Trươ/i.test(cleaned)) {
+            return { resolvedName: '111 - TGD_HCM_TTN - 290 Trương Công Định', code: '111' };
+        }
+        if (/^10335\b/i.test(cleaned) || /AAR_HCM_TTN\s*[-–—]\s*290\s*Trươ/i.test(cleaned)) {
+            return { resolvedName: '10335 - AAR_HCM_TTN - 290 Trương Công Định', code: '10335' };
+        }
+
         return { resolvedName: cleaned, code };
     }
 

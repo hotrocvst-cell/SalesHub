@@ -94,6 +94,7 @@ export default function VoucherAdminPage() {
     const [isBulkCheckModalOpen, setIsBulkCheckModalOpen] = useState<boolean>(false);
     const [importPreset, setImportPreset] = useState<{
         campaignName: string;
+        programCode?: string;
         denomination: number;
         description?: string;
     } | null>(null);
@@ -158,11 +159,12 @@ export default function VoucherAdminPage() {
         }
     };
 
-    const handleToggleCampaignEndStatus = async (campaignName: string, denomination: number, currentIsEnded: boolean) => {
+    const handleToggleCampaignEndStatus = async (campaignName: string, denomination: number, currentIsEnded: boolean, programCode?: string) => {
         const denomLabel = denomination > 0 ? `${denomination.toLocaleString('vi-VN')}đ` : 'tất cả mệnh giá';
+        const pCodeLabel = programCode ? ` [${programCode}]` : '';
         if (!currentIsEnded) {
             const confirm = window.confirm(
-                `Xác nhận đánh dấu HẾT MÃ HOÀN TOÀN - KẾT THÚC CHƯƠNG TRÌNH cho:\n\n• Chương trình: "${campaignName}"\n• Mệnh giá: ${denomLabel}\n\nSau khi xác nhận, nhân viên tại trang Cấp mã sẽ thấy thông báo: "Hết mã - Kết thúc chương trình" và không thể lấy mã loại này nữa.`
+                `Xác nhận đánh dấu HẾT MÃ HOÀN TOÀN - KẾT THÚC CHƯƠNG TRÌNH cho:\n\n• Chương trình: "${campaignName}"${pCodeLabel}\n• Mệnh giá: ${denomLabel}\n\nSau khi xác nhận, nhân viên tại trang Cấp mã sẽ thấy thông báo: "Hết mã - Kết thúc chương trình" và không thể lấy mã loại này nữa.`
             );
             if (!confirm) return;
 
@@ -170,17 +172,18 @@ export default function VoucherAdminPage() {
                 campaignName,
                 denomination,
                 true,
-                currentUser.full_name || currentUser.employee_id || 'Quản lý'
+                currentUser.full_name || currentUser.employee_id || 'Quản lý',
+                programCode
             );
             if (res.success) {
-                showToast(`⛔ Đã đánh dấu kết thúc chương trình cho "${campaignName}" (${denomLabel})!`);
+                showToast(`⛔ Đã đánh dấu kết thúc chương trình cho "${campaignName}"${pCodeLabel} (${denomLabel})!`);
                 await loadData();
             } else {
                 showToast(`❌ Lỗi cập nhật: ${res.error}`);
             }
         } else {
             const confirm = window.confirm(
-                `Mở lại chương trình "${campaignName}" (${denomLabel}) để tiếp tục nạp thêm mã và cho phép nhân viên nhận mã?`
+                `Mở lại chương trình "${campaignName}"${pCodeLabel} (${denomLabel}) để tiếp tục nạp thêm mã và cho phép nhân viên nhận mã?`
             );
             if (!confirm) return;
 
@@ -188,10 +191,11 @@ export default function VoucherAdminPage() {
                 campaignName,
                 denomination,
                 false,
-                currentUser.full_name || currentUser.employee_id || 'Quản lý'
+                currentUser.full_name || currentUser.employee_id || 'Quản lý',
+                programCode
             );
             if (res.success) {
-                showToast(`🟢 Đã mở lại chương trình "${campaignName}" (${denomLabel})!`);
+                showToast(`🟢 Đã mở lại chương trình "${campaignName}"${pCodeLabel} (${denomLabel})!`);
                 await loadData();
             } else {
                 showToast(`❌ Lỗi cập nhật: ${res.error}`);
@@ -768,7 +772,7 @@ export default function VoucherAdminPage() {
 
             {/* BANNER CẢNH BÁO TỒN KHO MÃ HẾT HẠN (Chỉ hiển thị với các chương trình đang hoạt động/chưa ẩn) */}
             {expiredCount > 0 && (
-                <div className="bg-gradient-to-r from-rose-50 via-rose-50/80 to-amber-50/90 border-2 border-rose-300 rounded-3xl p-4 sm:p-5 shadow-sm text-slate-800 space-y-2.5">
+                <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 sm:p-5 text-slate-800 space-y-2.5">
                     <div className="flex items-start justify-between gap-3 flex-wrap sm:flex-nowrap">
                         <div className="flex items-start gap-3">
                             <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center font-black shrink-0 shadow-sm">
@@ -869,9 +873,10 @@ export default function VoucherAdminPage() {
                     setIsRenameCampaignModalOpen(true);
                 }}
                 defaultExpanded={false}
-                onOpenImportModalWithPreset={(cName, denom, desc) => {
+                onOpenImportModalWithPreset={(cName, denom, desc, pCode) => {
                     setImportPreset({
                         campaignName: cName,
+                        programCode: pCode,
                         denomination: denom,
                         description: desc
                     });
@@ -923,6 +928,7 @@ export default function VoucherAdminPage() {
                 isAdmin={isAdmin}
                 currentStoreName={selectedStore}
                 presetCampaignName={importPreset?.campaignName}
+                presetProgramCode={importPreset?.programCode}
                 presetDenomination={importPreset?.denomination}
                 presetDescription={importPreset?.description}
                 presetCodes={importPresetCodes}

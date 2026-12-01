@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.store_vouchers (
     id TEXT PRIMARY KEY,
     store_name TEXT NOT NULL,
     campaign_name TEXT NOT NULL,
+    program_code TEXT,
     denomination NUMERIC NOT NULL,
     code TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'AVAILABLE',
@@ -67,13 +68,15 @@ DROP POLICY IF EXISTS "store_vouchers_all_policy" ON public.store_vouchers;
 CREATE POLICY "store_vouchers_all_policy" 
 ON public.store_vouchers FOR ALL USING (true) WITH CHECK (true);
 
--- Đảm bảo tương thích ngược: tự động thêm cột description nếu bảng đã được tạo trước đó
+-- Đảm bảo tương thích ngược: tự động thêm cột description và program_code nếu bảng đã được tạo trước đó
 ALTER TABLE public.store_vouchers ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE public.store_vouchers ADD COLUMN IF NOT EXISTS program_code TEXT;
 
 -- Index tăng tốc tra cứu dữ liệu
 CREATE INDEX IF NOT EXISTS idx_store_vouchers_store_status ON public.store_vouchers(store_name, status);
 CREATE INDEX IF NOT EXISTS idx_store_vouchers_code ON public.store_vouchers(code);
 CREATE INDEX IF NOT EXISTS idx_store_vouchers_expires ON public.store_vouchers(expires_at);
+CREATE INDEX IF NOT EXISTS idx_store_vouchers_program_code ON public.store_vouchers(program_code);
 
 -- ========================================================
 -- 2. TẠO BẢNG LƯU TRỮ CẤU HÌNH QUY TẮC CẤP PHÁT VOUCHER
@@ -105,6 +108,7 @@ ON CONFLICT (config_key) DO NOTHING;
 CREATE TABLE IF NOT EXISTS public.store_voucher_campaign_statuses (
     id TEXT PRIMARY KEY,
     campaign_name TEXT NOT NULL,
+    program_code TEXT,
     denomination NUMERIC DEFAULT 0,
     is_ended BOOLEAN DEFAULT false,
     is_hidden BOOLEAN DEFAULT false,
@@ -112,8 +116,9 @@ CREATE TABLE IF NOT EXISTS public.store_voucher_campaign_statuses (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Tự động bổ sung cột is_hidden nếu bảng đã được tạo trước đó
+-- Tự động bổ sung cột is_hidden và program_code nếu bảng đã được tạo trước đó
 ALTER TABLE public.store_voucher_campaign_statuses ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN DEFAULT false;
+ALTER TABLE public.store_voucher_campaign_statuses ADD COLUMN IF NOT EXISTS program_code TEXT;
 
 -- Kích hoạt RLS & chính sách truy cập toàn quyền cho bảng store_voucher_campaign_statuses
 ALTER TABLE public.store_voucher_campaign_statuses ENABLE ROW LEVEL SECURITY;
@@ -196,10 +201,18 @@ export async function saveVoucherDistributionConfig(
 }
 
 /**
- * Tạo key định danh cho chương trình / mệnh giá
+ * Tạo key định danh cho chương trình / mã định danh / mệnh giá
  */
-export function getCampaignStatusKey(campaignName: string, denomination?: number): string {
+export function getCampaignStatusKey(
+    campaignName: string,
+    denomination?: number,
+    programCode?: string
+): string {
     const cleanCamp = campaignName.trim();
+    const cleanPCode = (programCode || '').trim().toUpperCase();
+    if (cleanPCode) {
+        return `${cleanCamp}:::${cleanPCode}:::${denomination || 0}`;
+    }
     if (denomination && denomination > 0) {
         return `${cleanCamp}:::${denomination}`;
     }
@@ -207,17 +220,33 @@ export function getCampaignStatusKey(campaignName: string, denomination?: number
 }
 
 /**
- * Kiểm tra xem chương trình hoặc mức mệnh giá cụ thể đã kết thúc (hết mã hoàn toàn) hay chưa
+ * Kiểm tra xem chương trình hoặc biến thể (mã định danh / mệnh giá) đã kết thúc hay chưa
  */
 export function isCampaignOrDenomEnded(
     statuses: Record<string, VoucherCampaignStatusConfig> | undefined,
     campaignName: string,
-    denomination?: number
+    denomination?: number,
+    programCode?: string
 ): boolean {
     if (!statuses) return false;
     const cleanCamp = (campaignName || '').trim();
     if (!cleanCamp) return false;
     const lowerCamp = cleanCamp.toLowerCase();
+    const cleanPCode = (programCode || '').trim().toUpperCase();
+
+    // 0. Kiểm tra cấu hình cụ thể theo mã định danh + mệnh giá
+    if (cleanPCode) {
+        const pKey = `${cleanCamp}:::${cleanPCode}:::${denomination || 0}`;
+        if (statuses[pKey] && statuses[pKey].is_ended) {
+            return true;
+        }
+        const lowerPKey = `${lowerCamp}:::${cleanPCode.toLowerCase()}:::${denomination || 0}`;
+        for (const [k, v] of Object.entries(statuses)) {
+            if (k.toLowerCase() === lowerPKey && v.is_ended) {
+                return true;
+            }
+        }
+    }
 
     // 1. Kiểm tra cấu hình cụ thể cho mệnh giá
     if (denomination && denomination > 0) {
@@ -241,6 +270,7 @@ export function isCampaignOrDenomEnded(
     for (const v of Object.values(statuses)) {
         if (
             (!v.denomination || v.denomination === 0) &&
+            !v.program_code &&
             v.campaign_name.trim().toLowerCase() === lowerCamp &&
             v.is_ended
         ) {
@@ -252,17 +282,33 @@ export function isCampaignOrDenomEnded(
 }
 
 /**
- * Kiểm tra xem một chương trình hoặc mức mệnh giá cụ thể đã bị ẨN khỏi hệ thống hay chưa
+ * Kiểm tra xem một chương trình hoặc biến thể (mã định danh / mệnh giá) đã bị ẨN hay chưa
  */
 export function isCampaignHidden(
     statuses: Record<string, VoucherCampaignStatusConfig> | undefined,
     campaignName: string,
-    denomination?: number
+    denomination?: number,
+    programCode?: string
 ): boolean {
     if (!statuses) return false;
     const cleanCamp = (campaignName || '').trim();
     if (!cleanCamp) return false;
     const lowerCamp = cleanCamp.toLowerCase();
+    const cleanPCode = (programCode || '').trim().toUpperCase();
+
+    // 0. Kiểm tra cấu hình ẩn theo mã định danh + mệnh giá
+    if (cleanPCode) {
+        const pKey = `${cleanCamp}:::${cleanPCode}:::${denomination || 0}`;
+        if (statuses[pKey] && statuses[pKey].is_hidden) {
+            return true;
+        }
+        const lowerPKey = `${lowerCamp}:::${cleanPCode.toLowerCase()}:::${denomination || 0}`;
+        for (const [k, v] of Object.entries(statuses)) {
+            if (k.toLowerCase() === lowerPKey && v.is_hidden) {
+                return true;
+            }
+        }
+    }
 
     // 1. Kiểm tra cấu hình ẩn cho mức mệnh giá cụ thể
     if (denomination && denomination > 0) {
@@ -285,6 +331,7 @@ export function isCampaignHidden(
     for (const v of Object.values(statuses)) {
         if (
             (!v.denomination || v.denomination === 0) &&
+            !v.program_code &&
             v.campaign_name.trim().toLowerCase() === lowerCamp &&
             v.is_hidden
         ) {
@@ -296,15 +343,16 @@ export function isCampaignHidden(
 }
 
 /**
- * Kiểm tra xem chương trình/mệnh giá đã kết thúc HOẶC bị ẩn hay chưa
+ * Kiểm tra xem chương trình/biến thể đã kết thúc HOẶC bị ẩn hay chưa
  */
 export function isCampaignEndedOrHidden(
     statuses: Record<string, VoucherCampaignStatusConfig> | undefined,
     campaignName: string,
-    denomination?: number
+    denomination?: number,
+    programCode?: string
 ): boolean {
-    return isCampaignHidden(statuses, campaignName, denomination) ||
-           isCampaignOrDenomEnded(statuses, campaignName, denomination);
+    return isCampaignHidden(statuses, campaignName, denomination, programCode) ||
+           isCampaignOrDenomEnded(statuses, campaignName, denomination, programCode);
 }
 
 /**
@@ -320,10 +368,11 @@ export async function fetchVoucherCampaignStatuses(): Promise<Record<string, Vou
 
         if (!error && Array.isArray(data)) {
             data.forEach((row: any) => {
-                const key = row.id || getCampaignStatusKey(row.campaign_name, row.denomination);
+                const key = row.id || getCampaignStatusKey(row.campaign_name, row.denomination, row.program_code);
                 statusMap[key] = {
                     id: key,
                     campaign_name: row.campaign_name,
+                    program_code: row.program_code || undefined,
                     denomination: Number(row.denomination) || 0,
                     is_ended: Boolean(row.is_ended),
                     is_hidden: Boolean(row.is_hidden),
@@ -350,9 +399,11 @@ export async function saveVoucherCampaignStatus(
     campaignName: string,
     denomination: number,
     isEnded: boolean,
-    updatedBy: string
+    updatedBy: string,
+    programCode?: string
 ): Promise<{ success: boolean; config?: VoucherCampaignStatusConfig; error?: string }> {
-    const key = getCampaignStatusKey(campaignName, denomination);
+    const cleanPCode = (programCode || '').trim().toUpperCase();
+    const key = getCampaignStatusKey(campaignName, denomination, cleanPCode || undefined);
 
     try {
         // Đọc cấu hình hiện có trên Cloud bằng select('*') để không bị lỗi PGRST204 nếu thiếu cột is_hidden
@@ -371,6 +422,9 @@ export async function saveVoucherCampaignStatus(
             updated_by: updatedBy,
             updated_at: now
         };
+        if (cleanPCode) {
+            item.program_code = cleanPCode;
+        }
 
         // Chỉ gán is_hidden nếu bản ghi cũ đã có trường is_hidden (chứng tỏ cột đã tồn tại trên DB)
         if (existing && existing.is_hidden !== undefined) {
@@ -381,9 +435,10 @@ export async function saveVoucherCampaignStatus(
             .from('store_voucher_campaign_statuses')
             .upsert([item], { onConflict: 'id' });
 
-        // Tự động nhận diện lỗi thiếu cột is_hidden trong schema cache (PGRST204) và retry không gửi is_hidden
-        if (error && (error.code === 'PGRST204' || error.message?.includes('is_hidden'))) {
-            delete item.is_hidden;
+        // Tự động nhận diện lỗi thiếu cột trong schema cache (PGRST204) và retry
+        if (error && (error.code === 'PGRST204' || error.message?.includes('is_hidden') || error.message?.includes('program_code'))) {
+            if (error.message?.includes('is_hidden')) delete item.is_hidden;
+            if (error.message?.includes('program_code')) delete item.program_code;
             const retryRes = await supabase
                 .from('store_voucher_campaign_statuses')
                 .upsert([item], { onConflict: 'id' });
@@ -839,6 +894,7 @@ export async function fetchStoreVouchers(
 export async function importVouchers(params: {
     store_name: string;
     campaign_name: string;
+    program_code?: string;
     denomination: number;
     codes: string[];
     created_by: string;
@@ -896,10 +952,12 @@ export async function importVouchers(params: {
             }
 
             existingCodes.add(clean);
+            const cleanProgramCode = params.program_code?.trim().toUpperCase() || undefined;
             const item: VoucherItem = {
                 id: `vouch_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
                 store_name: params.store_name || 'Toàn Cụm ST',
                 campaign_name: params.campaign_name.trim(),
+                ...(cleanProgramCode ? { program_code: cleanProgramCode } : {}),
                 denomination: params.denomination,
                 code: clean,
                 status: 'AVAILABLE',
@@ -917,7 +975,12 @@ export async function importVouchers(params: {
             const CHUNK_SIZE = 100;
             for (let i = 0; i < newItems.length; i += CHUNK_SIZE) {
                 const chunk = newItems.slice(i, i + CHUNK_SIZE);
-                const { error: insertErr } = await supabase.from('store_vouchers').insert(chunk);
+                let { error: insertErr } = await supabase.from('store_vouchers').insert(chunk);
+                if (insertErr && (insertErr.code === 'PGRST204' || insertErr.message?.includes('program_code'))) {
+                    const fallbackChunk = chunk.map(({ program_code: _omit, ...rest }) => rest);
+                    const retry = await supabase.from('store_vouchers').insert(fallbackChunk);
+                    insertErr = retry.error;
+                }
                 if (insertErr) {
                     return {
                         success: false,
@@ -954,12 +1017,13 @@ export async function claimVoucher(
         const config = await getVoucherDistributionConfig();
         const rule = config.rule_type || 'FIFO';
 
-        // 2. Kiểm tra xem chương trình hoặc mức mệnh giá đã chốt kết thúc hay chưa
+        // 2. Kiểm tra xem chương trình hoặc biến thể đã chốt kết thúc hay chưa
         const statuses = await fetchVoucherCampaignStatuses();
-        if (isCampaignOrDenomEnded(statuses, req.campaign_name, req.denomination)) {
+        const reqPCode = (req.program_code || '').trim().toUpperCase();
+        if (isCampaignOrDenomEnded(statuses, req.campaign_name, req.denomination, reqPCode || undefined)) {
             return {
                 success: false,
-                error: `Chương trình "${req.campaign_name}" (mệnh giá ${req.denomination.toLocaleString('vi-VN')}đ) đã hết mã hoàn toàn và chính thức kết thúc chương trình!`
+                error: `Chương trình "${req.campaign_name}"${reqPCode ? ` [${reqPCode}]` : ''} (mệnh giá ${req.denomination.toLocaleString('vi-VN')}đ) đã hết mã hoàn toàn và chính thức kết thúc chương trình!`
             };
         }
 
@@ -983,10 +1047,14 @@ export async function claimVoucher(
             !v.expires_at || v.expires_at >= todayStr
         );
 
-        // 4. Lọc ứng viên theo Tier
-        const matchesCampaignAndDenom = (v: VoucherItem) =>
-            v.campaign_name.trim().toLowerCase() === req.campaign_name.trim().toLowerCase() &&
-            Number(v.denomination) === Number(req.denomination);
+        // 4. Lọc ứng viên theo Tier (khớp chính xác Chương trình + Mã định danh + Mệnh giá)
+        const matchesCampaignAndDenom = (v: VoucherItem) => {
+            const sameCamp = v.campaign_name.trim().toLowerCase() === req.campaign_name.trim().toLowerCase();
+            const sameDenom = Number(v.denomination) === Number(req.denomination);
+            const vPCode = (v.program_code || '').trim().toUpperCase();
+            const samePCode = reqPCode ? vPCode === reqPCode : !vPCode;
+            return sameCamp && sameDenom && samePCode;
+        };
 
         // Tier 1: Của chính ST nhân viên
         const tier1Candidates = allAvailable.filter(v =>
@@ -1478,8 +1546,9 @@ export async function renameVoucherCampaign(
 
         if (oldStatuses && oldStatuses.length > 0) {
             const migratedStatuses: VoucherCampaignStatusConfig[] = oldStatuses.map((item: any) => ({
-                id: getCampaignStatusKey(cleanNew, item.denomination),
+                id: getCampaignStatusKey(cleanNew, item.denomination, item.program_code),
                 campaign_name: cleanNew,
+                program_code: item.program_code || undefined,
                 denomination: item.denomination || 0,
                 is_ended: Boolean(item.is_ended),
                 is_hidden: Boolean(item.is_hidden),
@@ -1545,6 +1614,7 @@ export function formatNoteWithCluster(baseNote?: string | null, clusterStores?: 
 export interface UpdateVoucherParams {
     code?: string;
     campaign_name?: string;
+    program_code?: string;
     denomination?: number;
     expires_at?: string;
     status?: VoucherItem['status'];
@@ -1648,6 +1718,7 @@ export async function updateVoucher(
         const dbPayload: any = {
             code: finalCode,
             campaign_name: updates.campaign_name !== undefined ? updates.campaign_name.trim() : target.campaign_name,
+            program_code: updates.program_code !== undefined ? (updates.program_code.trim().toUpperCase() || null) : (target.program_code || null),
             denomination: updates.denomination !== undefined ? Number(updates.denomination) : target.denomination,
             expires_at: updates.expires_at !== undefined ? updates.expires_at : target.expires_at,
             status: updates.status !== undefined ? updates.status : target.status,
@@ -1681,6 +1752,7 @@ export async function updateVoucher(
 
 export interface UpdateVouchersBatchParams {
     campaign_name?: string;
+    program_code?: string;
     denomination?: number;
     expires_at?: string;
     status?: VoucherItem['status'];
@@ -1765,6 +1837,7 @@ export async function updateVouchersBatch(
                 code: t.code, // BẮT BUỘC: Đảm bảo không vi phạm ràng buộc NOT NULL của cột "code" khi upsert
                 store_name: finalStoreName,
                 campaign_name: updates.campaign_name !== undefined ? updates.campaign_name.trim() : t.campaign_name,
+                program_code: updates.program_code !== undefined ? (updates.program_code.trim().toUpperCase() || null) : (t.program_code || null),
                 denomination: updates.denomination !== undefined ? Number(updates.denomination) : t.denomination,
                 expires_at: updates.expires_at !== undefined ? updates.expires_at : (t.expires_at || null),
                 status: updates.status !== undefined ? updates.status : t.status,
@@ -1979,22 +2052,25 @@ export function getCampaignSummaries(
     }
 
     const todayStr = new Date().toISOString().slice(0, 10);
-    const map = new Map<string, Map<number, DenominationStock>>();
+    const map = new Map<string, Map<string, DenominationStock>>();
 
     list.forEach(v => {
         const cName = v.campaign_name.trim();
+        const pCode = (v.program_code || '').trim().toUpperCase();
         const denom = Number(v.denomination);
+        const variantKey = `${denom}___${pCode}`;
 
         if (!map.has(cName)) {
-            map.set(cName, new Map<number, DenominationStock>());
+            map.set(cName, new Map<string, DenominationStock>());
         }
 
         const denomMap = map.get(cName)!;
-        if (!denomMap.has(denom)) {
-            const isEnded = isCampaignOrDenomEnded(campaignStatuses, cName, denom);
-            const isHidden = isCampaignHidden(campaignStatuses, cName, denom);
-            denomMap.set(denom, {
+        if (!denomMap.has(variantKey)) {
+            const isEnded = isCampaignOrDenomEnded(campaignStatuses, cName, denom, pCode || undefined);
+            const isHidden = isCampaignHidden(campaignStatuses, cName, denom, pCode || undefined);
+            denomMap.set(variantKey, {
                 denomination: denom,
+                program_code: pCode || undefined,
                 total: 0,
                 available: 0,
                 claimed: 0,
@@ -2006,7 +2082,7 @@ export function getCampaignSummaries(
         }
 
         const isExpired = Boolean(v.expires_at && v.expires_at < todayStr);
-        const stock = denomMap.get(denom)!;
+        const stock = denomMap.get(variantKey)!;
         if (!stock.description && v.description) {
             stock.description = v.description;
         }

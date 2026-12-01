@@ -37,28 +37,33 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
     };
 
     return (
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-600 via-amber-700 to-yellow-700 p-0.5 shadow-xl text-slate-900">
+        <div className="relative overflow-hidden rounded-2xl border-2 border-blue-600 bg-white shadow-sm text-slate-900">
             {/* Vùng ruột vé Coupon */}
-            <div className="relative bg-white rounded-[15px] p-4 sm:p-5 overflow-hidden">
+            <div className="relative bg-white p-4 sm:p-5 overflow-hidden">
                 {/* Lỗ khuyết vé (Ticket notch bên trái và bên phải) */}
-                <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-slate-900/10 rounded-full border border-amber-300/40" aria-hidden="true" />
-                <div className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-slate-900/10 rounded-full border border-amber-300/40" aria-hidden="true" />
+                <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-blue-50 rounded-full border-2 border-blue-500" aria-hidden="true" />
+                <div className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-blue-50 rounded-full border-2 border-blue-500" aria-hidden="true" />
 
                 {/* Header vé */}
-                <div className="flex items-start justify-between gap-2 border-b border-dashed border-amber-200 pb-3">
+                <div className="flex items-start justify-between gap-2 border-b border-dashed border-amber-300 pb-3">
                     <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center text-amber-800 shadow-sm shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-amber-400 flex items-center justify-center text-slate-950 shadow-sm shrink-0">
                             <Tag className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <div>
-                            <div className="text-[11px] font-black uppercase text-amber-800 tracking-wider">
+                            <div className="text-[11px] font-black uppercase text-orange-700 tracking-wider">
                                 Phiếu Ưu Đãi Bán Hàng
                             </div>
-                            <div className="text-xs sm:text-sm font-black text-slate-900 line-clamp-1">
-                                {voucher.campaign_name}
+                            <div className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                <span>{voucher.campaign_name}</span>
+                                {voucher.program_code && (
+                                    <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-blue-600 text-white">
+                                        {voucher.program_code}
+                                    </span>
+                                )}
                             </div>
                             {voucher.description && (
-                                <div className="text-[10.5px] font-bold text-amber-950 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 mt-0.5 inline-block max-w-[200px] truncate" title={`Điều kiện: ${voucher.description}`}>
+                                <div className="text-[10.5px] font-bold text-amber-950 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 mt-0.5 inline-block max-w-[200px] truncate" title={`Điều kiện: ${voucher.description}`}>
                                     Điều kiện: {voucher.description}
                                 </div>
                             )}
@@ -71,7 +76,7 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                                 {formatCurrency(voucher.denomination)}
                             </div>
                         </div>
-                        <span className="text-[9.5px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 inline-block mt-0.5">
+                        <span className="text-[9.5px] font-black text-white bg-emerald-600 px-2 py-0.5 rounded-full inline-block mt-0.5">
                             {voucher.status === 'CLAIMED' ? 'Đã Cấp Thành Công' : voucher.status === 'USED' ? 'Đã Dùng' : 'Khả Dụng'}
                         </span>
                     </div>
@@ -80,7 +85,7 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                 {/* KHU VỰC CHẠM ĐỂ COPY MÃ VOUCHER */}
                 <div className="my-4">
                     <div className="text-[10.5px] font-bold text-center text-slate-600 mb-1 flex items-center justify-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600 fill-amber-500" aria-hidden="true" />
+                        <Sparkles className="w-3.5 h-3.5 text-orange-500 fill-amber-400" aria-hidden="true" />
                         <span>CHẠM VÀO MÃ ĐỂ SAO CHÉP NHANH</span>
                     </div>
 
@@ -88,8 +93,8 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                         type="button"
                         onClick={handleCopy}
                         className={`w-full relative group p-3.5 sm:p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${copied
-                            ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-md scale-[1.01]'
-                            : 'bg-amber-50/70 border-amber-400/80 hover:bg-amber-100/70 active:scale-[0.99] shadow-sm'
+                            ? 'bg-emerald-100 border-emerald-600 text-emerald-950 shadow-md scale-[1.01]'
+                            : 'bg-amber-100/80 border-amber-500 hover:bg-amber-200/80 active:scale-[0.99] shadow-sm'
                             }`}
                         title="Bấm để copy mã voucher vào clipboard"
                     >

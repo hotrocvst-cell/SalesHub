@@ -7,14 +7,15 @@ import {
     CheckCircle2,
     AlertCircle,
     ArrowUp,
-    Tag,
     RefreshCw,
     History,
     ChevronDown,
     RotateCcw,
     X,
     Cloud,
-    Store
+    Store,
+    Search,
+    Check
 } from 'lucide-react';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import type { VoucherItem, VoucherCampaignSummary, VoucherCampaignStatusConfig } from './types';
@@ -30,16 +31,31 @@ import {
 import VoucherCard from './components/VoucherCard';
 import { getDenominationHotStyle, formatCurrency, parseConditionLines } from './voucherFormatters';
 
+interface VariantOptionItem {
+    campaignName: string;
+    isCampaignEnded: boolean;
+    programCode: string;
+    denomination: number;
+    available: number;
+    isEnded: boolean;
+    description?: string;
+}
+
 export default function VoucherClaimPage() {
     const { currentUser } = useAuth();
     const formTopRef = useRef<HTMLDivElement>(null);
 
     const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
+    const [activeTab, setActiveTab] = useState<'claim' | 'history'>('claim');
+    const [campaignFilter, setCampaignFilter] = useState<string>('ALL');
+    const [searchQuery, setSearchQuery] = useState<string>('');
+
     const [selectedCampaign, setSelectedCampaign] = useState<string>('');
+    const [selectedProgramCode, setSelectedProgramCode] = useState<string>('');
     const [selectedDenomination, setSelectedDenomination] = useState<number>(0);
     const [orderId, setOrderId] = useState<string>('');
-    const [termsAgreed, setTermsAgreed] = useState<boolean>(false);
+    const [termsAgreed, setTermsAgreed] = useState<boolean>(true);
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
     const [justClaimedVoucher, setJustClaimedVoucher] = useState<VoucherItem | null>(null);
@@ -95,20 +111,17 @@ export default function VoucherClaimPage() {
         );
         return list
             .filter(c => {
-                // 1. Tuyệt đối không hiển thị chương trình đã bị ẩn
                 if (c.is_hidden || isCampaignHidden(campaignStatuses, c.campaign_name)) {
                     return false;
                 }
-                // 2. Không hiển thị chương trình đã kết thúc và không còn mã nào khả dụng
                 if (c.is_ended && c.total_available === 0) {
                     return false;
                 }
                 return true;
             })
             .map(c => {
-                // 3. Lọc bỏ các mệnh giá đã bị ẩn bên trong chương trình
                 const visibleDenominations = c.denominations.filter(d =>
-                    !d.is_hidden && !isCampaignHidden(campaignStatuses, c.campaign_name, d.denomination)
+                    !d.is_hidden && !isCampaignHidden(campaignStatuses, c.campaign_name, d.denomination, d.program_code)
                 );
                 return {
                     ...c,
@@ -116,54 +129,108 @@ export default function VoucherClaimPage() {
                     total_available: visibleDenominations.reduce((sum, d) => sum + d.available, 0)
                 };
             })
-            // Chỉ giữ lại chương trình có ít nhất 1 mệnh giá hiển thị
             .filter(c => c.denominations.length > 0);
     }, [vouchers, userStoreName, accessibleStores, currentUser, campaignStatuses]);
 
-    // Các mệnh giá khả dụng của chương trình đang chọn (loại trừ các mệnh giá đã ẩn)
-    const activeCampaignData = useMemo(() => {
-        if (!selectedCampaign) return null;
-        const camp = campaignSummaries.find(c => c.campaign_name === selectedCampaign);
-        if (!camp) return null;
-        const visibleDenominations = camp.denominations.filter(d =>
-            !d.is_hidden && !isCampaignHidden(campaignStatuses, camp.campaign_name, d.denomination)
-        );
-        return {
-            ...camp,
-            denominations: visibleDenominations
-        };
-    }, [campaignSummaries, selectedCampaign, campaignStatuses]);
+    // Danh sách phẳng tất cả biến thể PMH để tìm nhanh & hiển thị dạng thẻ ngang 1 cột
+    const allVariants = useMemo<VariantOptionItem[]>(() => {
+        const items: VariantOptionItem[] = [];
+        campaignSummaries.forEach(c => {
+            c.denominations.forEach(d => {
+                items.push({
+                    campaignName: c.campaign_name,
+                    isCampaignEnded: Boolean(c.is_ended),
+                    programCode: d.program_code || '',
+                    denomination: d.denomination,
+                    available: d.available,
+                    isEnded: Boolean(d.is_ended || c.is_ended),
+                    description: d.description
+                });
+            });
+        });
+        return items;
+    }, [campaignSummaries]);
 
-    // Tự động chọn chương trình đầu tiên nếu chưa chọn hoặc nếu chương trình đang chọn bị ẩn/không hợp lệ
+    // Danh sách biến thể sau khi lọc theo chip chương trình và ô tìm kiếm nhanh
+    const filteredVariants = useMemo<VariantOptionItem[]>(() => {
+        let list = allVariants;
+        if (campaignFilter !== 'ALL') {
+            list = list.filter(item => item.campaignName === campaignFilter);
+        }
+        if (searchQuery.trim()) {
+            const q = searchQuery.trim().toLowerCase();
+            const qCompact = q.replace(/[.,\sđk]/g, '');
+            list = list.filter(item => {
+                const denomStr = String(item.denomination);
+                const denomK = `${Math.round(item.denomination / 1000)}k`;
+                return (
+                    item.programCode.toLowerCase().includes(q) ||
+                    item.campaignName.toLowerCase().includes(q) ||
+                    (item.description && item.description.toLowerCase().includes(q)) ||
+                    denomStr.includes(qCompact) ||
+                    denomK.includes(q)
+                );
+            });
+        }
+        return [...list].sort((a, b) => {
+            const aAvail = a.available > 0 && !a.isEnded ? 1 : 0;
+            const bAvail = b.available > 0 && !b.isEnded ? 1 : 0;
+            if (bAvail !== aAvail) return bAvail - aAvail;
+            return a.denomination - b.denomination;
+        });
+    }, [allVariants, campaignFilter, searchQuery]);
+
+    // Tự động chọn biến thể khả dụng đầu tiên nếu chưa có lựa chọn hợp lệ
     useEffect(() => {
-        if (campaignSummaries.length > 0) {
-            const currentValid = selectedCampaign && campaignSummaries.find(c => c.campaign_name === selectedCampaign);
-            if (!currentValid) {
-                const firstAvailable = campaignSummaries.find(c => c.total_available > 0) || campaignSummaries[0];
-                setSelectedCampaign(firstAvailable.campaign_name);
-                const firstDenom = firstAvailable.denominations.find(d => d.available > 0) || firstAvailable.denominations[0];
-                if (firstDenom) setSelectedDenomination(firstDenom.denomination);
-            } else {
-                const isDenomValid = currentValid.denominations.some(d => d.denomination === selectedDenomination);
-                if (!isDenomValid) {
-                    const firstDenom = currentValid.denominations.find(d => d.available > 0) || currentValid.denominations[0];
-                    if (firstDenom) setSelectedDenomination(firstDenom.denomination);
-                }
+        if (allVariants.length === 0) {
+            if (selectedCampaign || selectedDenomination) {
+                setSelectedCampaign('');
+                setSelectedProgramCode('');
+                setSelectedDenomination(0);
             }
-        } else if (selectedCampaign) {
-            setSelectedCampaign('');
-            setSelectedDenomination(0);
+            return;
         }
-    }, [campaignSummaries, selectedCampaign, selectedDenomination]);
+        const stillValid = allVariants.some(
+            v =>
+                v.campaignName === selectedCampaign &&
+                v.programCode === selectedProgramCode &&
+                v.denomination === selectedDenomination &&
+                v.available > 0 &&
+                !v.isEnded
+        );
+        if (!stillValid) {
+            const pool = filteredVariants.length > 0 ? filteredVariants : allVariants;
+            const firstAvailable = pool.find(v => v.available > 0 && !v.isEnded);
+            if (firstAvailable) {
+                setSelectedCampaign(firstAvailable.campaignName);
+                setSelectedProgramCode(firstAvailable.programCode);
+                setSelectedDenomination(firstAvailable.denomination);
+            } else {
+                setSelectedCampaign('');
+                setSelectedProgramCode('');
+                setSelectedDenomination(0);
+            }
+        }
+    }, [allVariants, filteredVariants, selectedCampaign, selectedProgramCode, selectedDenomination]);
 
-    // Khi đổi chương trình, chọn mệnh giá còn hàng đầu tiên
-    const handleSelectCampaign = (cName: string) => {
-        setSelectedCampaign(cName);
-        const camp = campaignSummaries.find(c => c.campaign_name === cName);
-        if (camp) {
-            const availableDenom = camp.denominations.find(d => d.available > 0) || camp.denominations[0];
-            setSelectedDenomination(availableDenom ? availableDenom.denomination : 0);
+    const handleSelectCampaignChip = (cName: string) => {
+        setCampaignFilter(cName);
+        setErrorMsg('');
+        if (cName !== 'ALL') {
+            const firstAvail = allVariants.find(v => v.campaignName === cName && v.available > 0 && !v.isEnded);
+            if (firstAvail) {
+                setSelectedCampaign(firstAvail.campaignName);
+                setSelectedProgramCode(firstAvail.programCode);
+                setSelectedDenomination(firstAvail.denomination);
+            }
         }
+    };
+
+    const handleSelectVariant = (item: VariantOptionItem) => {
+        if (item.available <= 0 || item.isEnded) return;
+        setSelectedCampaign(item.campaignName);
+        setSelectedProgramCode(item.programCode);
+        setSelectedDenomination(item.denomination);
         setErrorMsg('');
     };
 
@@ -200,12 +267,8 @@ export default function VoucherClaimPage() {
         e.preventDefault();
         setErrorMsg('');
 
-        if (!selectedCampaign) {
-            setErrorMsg('Vui lòng chọn chương trình voucher!');
-            return;
-        }
-        if (!selectedDenomination || selectedDenomination <= 0) {
-            setErrorMsg('Vui lòng chọn mệnh giá voucher cần cấp!');
+        if (!selectedCampaign || !selectedDenomination || selectedDenomination <= 0) {
+            setErrorMsg('Vui lòng chọn loại PMH cần cấp!');
             return;
         }
         if (!orderId.trim()) {
@@ -213,7 +276,7 @@ export default function VoucherClaimPage() {
             return;
         }
         if (!termsAgreed) {
-            setErrorMsg('Bạn cần tick cam kết điều khoản sử dụng mã trước khi lấy!');
+            setErrorMsg('Bạn cần xác nhận cam kết sử dụng mã trước khi lấy!');
             return;
         }
 
@@ -223,6 +286,7 @@ export default function VoucherClaimPage() {
                 store_name: userStoreName,
                 accessible_stores: accessibleStores,
                 campaign_name: selectedCampaign,
+                program_code: selectedProgramCode || undefined,
                 denomination: selectedDenomination,
                 order_id: orderId.trim().toUpperCase(),
                 employee_id: currentUser.employee_id || currentUser.id || 'NV',
@@ -236,9 +300,9 @@ export default function VoucherClaimPage() {
 
             setJustClaimedVoucher(res.voucher);
             setOrderId('');
-            setTermsAgreed(false);
             showToast('🎉 Đã cấp mã voucher thành công!');
             await loadData();
+            formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } catch (e: any) {
             setErrorMsg(e.message || 'Lỗi hệ thống');
         } finally {
@@ -246,16 +310,12 @@ export default function VoucherClaimPage() {
         }
     };
 
-    // Nút Lấy Mã Mới: đưa user về đầu trang để thao tác chọn coupon cần lấy
     const handleRequestNewVoucher = () => {
         setJustClaimedVoucher(null);
         setErrorMsg('');
-        if (formTopRef.current) {
-            formTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // Xác nhận trả lại mã voucher đã lấy về kho
     const handleConfirmReturn = async () => {
         if (!voucherToReturn) return;
         setIsReturning(true);
@@ -297,9 +357,10 @@ export default function VoucherClaimPage() {
     }, [myClaimedVouchers, visibleHistoryCount]);
 
     const remainingHistoryCount = myClaimedVouchers.length - visibleHistoryCount;
+    const totalAvailableAll = useMemo(() => allVariants.reduce((sum, v) => sum + (v.isEnded ? 0 : v.available), 0), [allVariants]);
 
     return (
-        <div ref={formTopRef} className="space-y-4 pb-16 max-w-lg mx-auto">
+        <div ref={formTopRef} className="space-y-3 pb-24 max-w-lg mx-auto">
             {toastMessage && (
                 <div
                     role="status"
@@ -312,28 +373,28 @@ export default function VoucherClaimPage() {
             )}
 
             {/* 1. HERO BANNER DI ĐỘNG */}
-            <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white rounded-3xl p-5 shadow-md relative overflow-hidden">
+            <div className="bg-blue-700 text-white rounded-2xl p-3.5 sm:p-4 border-2 border-blue-800 shadow-md">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shadow-md shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-sm">
                             <Ticket className="w-5 h-5" aria-hidden="true" />
                         </div>
                         <div className="min-w-0">
-                            <h1 className="text-base sm:text-lg font-black text-amber-300 uppercase tracking-tight">
+                            <h1 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
                                 CẤP MÃ PHIẾU MUA HÀNG
                             </h1>
-                            <div className="text-[11px] text-emerald-100 font-bold flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <div className="text-[11px] text-blue-100 font-semibold flex items-center gap-1.5 flex-wrap mt-0.5">
                                 <span className="inline-flex items-center gap-1 min-w-0">
-                                    <Store className="w-3.5 h-3.5 text-emerald-200 shrink-0" aria-hidden="true" />
+                                    <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
                                     <span className="truncate">{userStoreName}</span>
                                 </span>
                                 {accessibleStores.length > 1 && (
-                                    <span className="bg-emerald-950/90 text-amber-200 px-2 py-0.5 rounded-full text-[10px] font-black border border-emerald-500/60 tabular-nums">
+                                    <span className="bg-blue-800/90 text-amber-200 px-2 py-0.5 rounded-full text-[10px] font-bold border border-blue-500/60 tabular-nums">
                                         Cụm {accessibleStores.length} ST
                                     </span>
                                 )}
-                                <span className="bg-emerald-950/90 text-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-black border border-emerald-500/60 flex items-center gap-1">
-                                    <Cloud className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                                <span className="bg-emerald-500 text-white px-2 py-0.5 rounded-full text-[10px] font-black flex items-center gap-1 shadow-xs">
+                                    <Cloud className="w-3 h-3 text-white" aria-hidden="true" />
                                     <span>Cloud Realtime</span>
                                 </span>
                             </div>
@@ -344,7 +405,7 @@ export default function VoucherClaimPage() {
                         aria-label="Tải lại kho mã"
                         onClick={loadData}
                         disabled={loading}
-                        className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-emerald-950/70 hover:bg-emerald-950 text-emerald-100 border border-emerald-600/40 transition cursor-pointer shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/60 transition cursor-pointer shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                         title="Tải lại kho mã"
                     >
                         <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -352,121 +413,265 @@ export default function VoucherClaimPage() {
                 </div>
             </div>
 
-            {/* 2. KẾT QUẢ VỪA CẤP THÀNH CÔNG (NẾU CÓ) */}
-            {justClaimedVoucher && (
-                <div className="bg-emerald-50 border-2 border-emerald-500 rounded-3xl p-4 sm:p-5 shadow-lg space-y-3">
-                    <div className="flex items-center justify-between text-emerald-950">
-                        <div className="flex items-center gap-2 font-black text-sm">
-                            <CheckCircle2 className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-                            <span>CẤP MÃ VOUCHER THÀNH CÔNG!</span>
-                        </div>
-                        <span className="text-[11px] font-bold bg-emerald-200/80 text-emerald-950 px-2.5 py-0.5 rounded-full">
-                            Sẵn Sàng Dùng
-                        </span>
-                    </div>
+            {/* 2. THANH CHUYỂN TAB GỌN (CẤP MÃ NHANH | LỊCH SỬ) */}
+            <div className="grid grid-cols-2 gap-1.5 bg-blue-100/80 p-1 rounded-2xl border border-blue-200">
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('claim')}
+                    className={`py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                        activeTab === 'claim'
+                            ? 'bg-blue-700 text-white shadow-sm'
+                            : 'text-blue-900 hover:bg-white/60'
+                    }`}
+                >
+                    <Ticket className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Cấp Mã Nhanh</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('history')}
+                    className={`py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                        activeTab === 'history'
+                            ? 'bg-blue-700 text-white shadow-sm'
+                            : 'text-blue-900 hover:bg-white/60'
+                    }`}
+                >
+                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Lịch Sử ({myClaimedVouchers.length})</span>
+                </button>
+            </div>
 
-                    <VoucherCard
-                        voucher={justClaimedVoucher}
-                        onCopySuccess={() => showToast('📋 Đã copy mã vào bộ nhớ tạm!')}
-                        onReturn={(v) => setVoucherToReturn(v)}
-                        isReturning={isReturning && voucherToReturn?.id === justClaimedVoucher.id}
-                    />
+            {activeTab === 'claim' ? (
+                <>
+                    {/* KẾT QUẢ VỪA CẤP THÀNH CÔNG */}
+                    {justClaimedVoucher && (
+                        <div className="bg-emerald-100/85 border-2 border-emerald-500 rounded-3xl p-4 shadow-md space-y-3">
+                            <div className="flex items-center justify-between text-emerald-950">
+                                <div className="flex items-center gap-2 font-black text-sm">
+                                    <CheckCircle2 className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                                    <span>CẤP MÃ THÀNH CÔNG!</span>
+                                </div>
+                                <span className="text-[11px] font-black bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">
+                                    Sẵn Sàng Dùng
+                                </span>
+                            </div>
 
-                    <button
-                        type="button"
-                        onClick={handleRequestNewVoucher}
-                        className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs transition cursor-pointer shadow-md flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                    >
-                        <ArrowUp className="w-4 h-4 text-amber-300" aria-hidden="true" />
-                        <span>LẤY THÊM MÃ MỚI CHO ĐƠN TIẾP THEO</span>
-                    </button>
-                </div>
-            )}
+                            <VoucherCard
+                                voucher={justClaimedVoucher}
+                                onCopySuccess={() => showToast('📋 Đã copy mã vào bộ nhớ tạm!')}
+                                onReturn={(v) => setVoucherToReturn(v)}
+                                isReturning={isReturning && voucherToReturn?.id === justClaimedVoucher.id}
+                            />
 
-            {/* 3. FORM THAO TÁC CẤP MÃ */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-2">
-                        <Tag className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                        <h2 className="text-xs font-black uppercase text-slate-800 tracking-wider">
-                            Chọn PMH Cần Lấy
-                        </h2>
-                    </div>
-                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
-                        <span>Kho Sẵn Sàng Cấp</span>
-                    </span>
-                </div>
-
-                <form onSubmit={handleClaim} className="space-y-4 text-xs">
-                    {errorMsg && (
-                        <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl flex items-center gap-2 font-bold">
-                            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>{errorMsg}</span>
+                            <button
+                                type="button"
+                                onClick={handleRequestNewVoucher}
+                                className="w-full py-2.5 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black text-xs transition cursor-pointer shadow-sm flex items-center justify-center gap-2 border border-blue-800"
+                            >
+                                <ArrowUp className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                                <span>LẤY MÃ MỚI CHO ĐƠN TIẾP THEO</span>
+                            </button>
                         </div>
                     )}
 
-                    {/* BƯỚC 1: CHỌN CHƯƠNG TRÌNH */}
-                    <div>
-                        <div id="voucher-campaign-label" className="block text-[11px] font-black uppercase text-slate-700 mb-1.5">
-                            1. Chương Trình Áp Dụng:
+                    {/* TÌM NHANH + CHIP CHƯƠNG TRÌNH CUỘN NGANG */}
+                    <div className="bg-white rounded-3xl p-3.5 sm:p-4 border-2 border-blue-200 shadow-sm space-y-3">
+                        {/* Ô tìm kiếm nhanh */}
+                        <div className="relative">
+                            <Search className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Tìm nhanh mã định danh, hãng, mệnh giá (VD: OPPO100, 100k)..."
+                                aria-label="Tìm nhanh PMH"
+                                className="w-full pl-9 pr-8 py-2 bg-blue-50/50 border border-blue-200 rounded-xl text-xs font-bold text-slate-900 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    aria-label="Xóa từ khóa tìm kiếm"
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-200 cursor-pointer"
+                                >
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
-                        <div role="radiogroup" aria-labelledby="voucher-campaign-label" className="grid grid-cols-1 gap-1.5">
-                            {loading ? (
-                                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-center text-slate-600 font-bold text-xs flex items-center justify-center gap-2">
-                                    <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" aria-hidden="true" />
-                                    <span>Đang đồng bộ kho mã từ hệ thống...</span>
-                                </div>
-                            ) : campaignSummaries.length === 0 ? (
-                                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-center space-y-2">
-                                    <div className="text-slate-600 font-bold text-xs">
-                                        Chưa có chương trình nào nạp mã khả dụng cho ST này.
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={loadData}
-                                        className="px-3.5 py-2 min-h-[34px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-                                    >
-                                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                                        <span>Tải lại kho mã</span>
-                                    </button>
-                                </div>
-                            ) : (
-                                campaignSummaries.map(c => {
-                                    const isSelected = selectedCampaign === c.campaign_name;
-                                    const isEnded = Boolean(c.is_ended);
-                                    const hasStock = c.total_available > 0;
 
+                        {/* Chip Chương Trình cuộn ngang */}
+                        {campaignSummaries.length > 0 && (
+                            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectCampaignChip('ALL')}
+                                    className={`px-3 py-1.5 rounded-full text-[11px] font-black shrink-0 transition cursor-pointer border ${
+                                        campaignFilter === 'ALL'
+                                            ? 'bg-blue-700 text-white border-blue-800 shadow-xs'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-blue-50'
+                                    }`}
+                                >
+                                    Tất cả ({allVariants.length})
+                                </button>
+                                {campaignSummaries.map(c => {
+                                    const active = campaignFilter === c.campaign_name;
+                                    const hasStock = c.total_available > 0 && !c.is_ended;
                                     return (
                                         <button
                                             key={c.campaign_name}
                                             type="button"
-                                            role="radio"
-                                            aria-checked={isSelected}
-                                            onClick={() => handleSelectCampaign(c.campaign_name)}
-                                            className={`p-3 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
-                                                isSelected
-                                                    ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-500/20 text-emerald-950 font-black'
-                                                    : isEnded
-                                                    ? 'bg-slate-100/70 border-slate-200 text-slate-700 hover:bg-slate-100'
-                                                    : 'bg-slate-50/70 border-slate-200 hover:bg-slate-100 text-slate-800'
+                                            onClick={() => handleSelectCampaignChip(c.campaign_name)}
+                                            className={`px-3 py-1.5 rounded-full text-[11px] font-black shrink-0 transition cursor-pointer border flex items-center gap-1.5 ${
+                                                active
+                                                    ? 'bg-blue-700 text-white border-blue-800 shadow-xs'
+                                                    : hasStock
+                                                    ? 'bg-blue-50/60 text-blue-950 border-blue-200 hover:bg-blue-100'
+                                                    : 'bg-slate-100 text-slate-500 border-slate-200'
                                             }`}
                                         >
-                                            <div className="truncate pr-2">
-                                                <div className="text-xs font-black truncate">{c.campaign_name}</div>
-                                                <div className="text-[10px] text-slate-600 mt-0.5 tabular-nums">
-                                                    {c.denominations.length} mức mệnh giá
+                                            <span
+                                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                                    c.is_ended ? 'bg-slate-400' : hasStock ? 'bg-emerald-400' : 'bg-rose-500'
+                                                }`}
+                                                aria-hidden="true"
+                                            />
+                                            <span className="max-w-[140px] truncate">{c.campaign_name}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* DANH SÁCH THẺ NGANG 1 CỘT (LIST-CARD) */}
+                        <div role="radiogroup" aria-label="Danh sách loại PMH khả dụng" className="space-y-2">
+                            {loading ? (
+                                <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl text-center text-slate-600 font-bold text-xs flex items-center justify-center gap-2">
+                                    <RefreshCw className="w-4 h-4 animate-spin text-blue-700" aria-hidden="true" />
+                                    <span>Đang đồng bộ kho mã từ hệ thống...</span>
+                                </div>
+                            ) : filteredVariants.length === 0 ? (
+                                <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl text-center space-y-2">
+                                    <div className="text-slate-600 font-bold text-xs">
+                                        {searchQuery
+                                            ? `Không tìm thấy PMH nào khớp với "${searchQuery}".`
+                                            : 'Chưa có PMH nào khả dụng cho ST này.'}
+                                    </div>
+                                    {searchQuery ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSearchQuery('');
+                                                setCampaignFilter('ALL');
+                                            }}
+                                            className="px-3 py-1.5 bg-blue-700 text-white rounded-xl text-[11px] font-black cursor-pointer"
+                                        >
+                                            Xóa bộ lọc
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={loadData}
+                                            className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <span>Tải lại kho mã</span>
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                filteredVariants.map(item => {
+                                    const isSelected =
+                                        selectedCampaign === item.campaignName &&
+                                        selectedProgramCode === item.programCode &&
+                                        selectedDenomination === item.denomination;
+                                    const isAvailable = item.available > 0 && !item.isEnded;
+                                    const hot = getDenominationHotStyle(item.denomination);
+                                    const condLines = item.description ? parseConditionLines(item.description) : [];
+
+                                    return (
+                                        <button
+                                            key={`${item.campaignName}___${item.programCode}___${item.denomination}`}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={isSelected}
+                                            disabled={!isAvailable}
+                                            onClick={() => handleSelectVariant(item)}
+                                            className={`w-full p-3 rounded-2xl border-2 text-left transition cursor-pointer flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                                isSelected
+                                                    ? `${hot.activeClass} shadow-sm`
+                                                    : isAvailable
+                                                    ? `${hot.bgClass} ${hot.borderClass} hover:border-blue-500`
+                                                    : 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed opacity-75'
+                                            }`}
+                                        >
+                                            {/* Trái: Mã định danh, Chương trình, Điều kiện đầy đủ, Tồn kho */}
+                                            <div className="min-w-0 flex-1 space-y-1">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    {item.programCode && (
+                                                        <span className={`font-mono text-[10.5px] font-black px-2 py-0.5 rounded-md border ${
+                                                            isSelected
+                                                                ? 'bg-amber-300 text-slate-950 border-amber-400'
+                                                                : 'bg-white text-blue-900 border-blue-300'
+                                                        }`}>
+                                                            {item.programCode}
+                                                        </span>
+                                                    )}
+                                                    <span className={`text-[10.5px] font-bold truncate max-w-[160px] ${
+                                                        isSelected ? 'text-white/95' : 'text-slate-700'
+                                                    }`}>
+                                                        {item.campaignName}
+                                                    </span>
+                                                    <span className={`text-[9.5px] font-black uppercase px-1.5 py-0.5 rounded border ${
+                                                        isSelected ? 'bg-white/20 text-white border-white/35' : hot.badgeClass
+                                                    }`}>
+                                                        {hot.label}
+                                                    </span>
+                                                </div>
+
+                                                {condLines.length > 0 && (
+                                                    <div className={`text-[11px] leading-snug space-y-0.5 ${
+                                                        isSelected ? 'text-white/95' : 'text-slate-800'
+                                                    }`}>
+                                                        {condLines.map((line, idx) => (
+                                                            <div key={idx} className="flex items-start gap-1 font-medium">
+                                                                <span className="shrink-0" aria-hidden="true">•</span>
+                                                                <span>{line}</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                <div className={`text-[10.5px] font-black tabular-nums ${
+                                                    isSelected
+                                                        ? 'text-amber-200'
+                                                        : item.isEnded
+                                                        ? 'text-slate-600'
+                                                        : isAvailable
+                                                        ? 'text-emerald-800'
+                                                        : 'text-rose-700'
+                                                }`}>
+                                                    {item.isEnded
+                                                        ? '⛔ Đã kết thúc'
+                                                        : isAvailable
+                                                        ? '🟢 Còn mã'
+                                                        : '🔴 Tạm hết • Liên hệ QL/TC nạp thêm'}
                                                 </div>
                                             </div>
-                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                                                isEnded
-                                                    ? 'bg-slate-200 text-slate-800'
-                                                    : hasStock
-                                                    ? 'bg-emerald-100 text-emerald-900'
-                                                    : 'bg-rose-100 text-rose-800'
-                                            }`}>
-                                                {isEnded ? '⛔ Đã kết thúc' : hasStock ? '🟢 Còn mã' : '🔴 Tạm hết mã'}
-                                            </span>
+
+                                            {/* Phải: Mệnh giá + Checkmark */}
+                                            <div className="shrink-0 text-right flex flex-col items-end gap-1">
+                                                <div className={`font-mono tabular-nums font-black text-base sm:text-lg ${
+                                                    isSelected ? 'text-white' : hot.textClass
+                                                }`}>
+                                                    {formatCurrency(item.denomination)}
+                                                </div>
+                                                {isSelected && (
+                                                    <span className="inline-flex items-center gap-1 text-[10px] font-black bg-white text-slate-950 px-2 py-0.5 rounded-full">
+                                                        <Check className="w-3 h-3 stroke-[3] text-emerald-700" aria-hidden="true" />
+                                                        <span>Đang chọn</span>
+                                                    </span>
+                                                )}
+                                            </div>
                                         </button>
                                     );
                                 })
@@ -474,230 +679,133 @@ export default function VoucherClaimPage() {
                         </div>
                     </div>
 
-                    {/* BƯỚC 2: CHỌN MỆNH GIÁ */}
-                    {activeCampaignData && (
-                        <div>
-                            <div id="voucher-denom-label" className="block text-[11px] font-black uppercase text-slate-700 mb-1.5">
-                                2. Mệnh Giá Voucher &amp; Điều Kiện Áp Dụng:
+                    {/* THANH CẤP MÃ GHIM ĐÁY (STICKY BOTTOM ACTION BAR) */}
+                    <form
+                        onSubmit={handleClaim}
+                        className="sticky bottom-2 z-30 bg-white rounded-2xl p-3 border-2 border-blue-600 shadow-xl space-y-2"
+                    >
+                        {errorMsg && (
+                            <div role="alert" className="p-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center gap-1.5 text-[11px] font-bold">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>{errorMsg}</span>
                             </div>
+                        )}
 
-                            {/* Thông báo nếu toàn bộ chương trình đã kết thúc */}
-                            {activeCampaignData.is_ended && (
-                                <div className="mb-2 p-2.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 text-xs flex items-center gap-2">
-                                    <span className="text-sm shrink-0" aria-hidden="true">⛔</span>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <div className="font-bold text-slate-700 truncate">
+                                {selectedDenomination > 0 ? (
                                     <span>
-                                        Chương trình <strong>&ldquo;{activeCampaignData.campaign_name}&rdquo;</strong> đã hết mã hoàn toàn và chính thức kết thúc.
+                                        Đang chọn:{' '}
+                                        {selectedProgramCode && (
+                                            <strong className="font-mono text-blue-800 mr-1">{selectedProgramCode}</strong>
+                                        )}
+                                        <strong className="text-orange-700 font-mono tabular-nums">
+                                            {formatCurrency(selectedDenomination)}
+                                        </strong>
                                     </span>
-                                </div>
-                            )}
-
-                            {/* Thông báo nếu có mệnh giá tạm hết mã */}
-                            {!activeCampaignData.is_ended && activeCampaignData.denominations.some(d => !d.is_ended && d.available === 0) && (
-                                <div className="mb-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-center gap-2">
-                                    <span className="text-sm shrink-0" aria-hidden="true">💡</span>
-                                    <span>
-                                        <strong>Lưu ý:</strong> Một số mệnh giá đang tạm hết mã. Nhân viên vui lòng liên hệ <strong>Quản lý hoặc Trưởng ca</strong> để nạp thêm tồn kho vào hệ thống.
-                                    </span>
-                                </div>
-                            )}
-
-                            <div role="radiogroup" aria-labelledby="voucher-denom-label" className="grid grid-cols-2 gap-2">
-                                {activeCampaignData.denominations.map(d => {
-                                    const isSelected = selectedDenomination === d.denomination;
-                                    const isEnded = Boolean(d.is_ended || activeCampaignData.is_ended);
-                                    const isAvailable = d.available > 0 && !isEnded;
-                                    const hot = getDenominationHotStyle(d.denomination);
-
-                                    return (
-                                        <button
-                                            key={d.denomination}
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={isSelected}
-                                            disabled={!isAvailable}
-                                            onClick={() => setSelectedDenomination(d.denomination)}
-                                            className={`p-3 rounded-2xl border text-center transition cursor-pointer relative overflow-hidden flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
-                                                isSelected
-                                                    ? hot.activeClass
-                                                    : isAvailable
-                                                    ? `${hot.bgClass} ${hot.borderClass} hover:shadow-sm`
-                                                    : isEnded
-                                                    ? 'bg-slate-100 border-slate-300 text-slate-600 cursor-not-allowed'
-                                                    : 'bg-rose-50/70 border-rose-200 text-rose-900 cursor-not-allowed'
-                                            }`}
-                                        >
-                                            {/* Tag độ hot của mệnh giá */}
-                                            <div className="flex items-center justify-between gap-1 w-full mb-1">
-                                                <span className="text-[11px]" aria-hidden="true">{hot.tagIcon}</span>
-                                                <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
-                                                    isSelected ? 'bg-slate-950/35 text-white border-white/30' : hot.badgeClass
-                                                }`}>
-                                                    {hot.label}
-                                                </span>
-                                            </div>
-
-                                            {/* Số tiền */}
-                                            <div className={`font-mono tabular-nums font-black text-sm my-0.5 ${isSelected ? 'text-white' : hot.textClass}`}>
-                                                {formatCurrency(d.denomination)}
-                                            </div>
-
-                                            {/* Diễn giải / Điều kiện sử dụng nếu có */}
-                                            {(() => {
-                                                const condLines = d.description ? parseConditionLines(d.description) : [];
-                                                if (condLines.length === 0) return null;
-                                                return (
-                                                    <div
-                                                        className={`text-[10px] my-1 p-1.5 rounded-lg text-left transition ${
-                                                            isSelected
-                                                                ? 'bg-black/30 text-white'
-                                                                : 'bg-white/95 text-slate-800 border border-slate-200/90 shadow-sm'
-                                                        }`}
-                                                        title={d.description}
-                                                    >
-                                                        <div className="font-bold text-[9px] uppercase tracking-wider mb-0.5">
-                                                            Điều kiện:
-                                                        </div>
-                                                        <div className="space-y-0.5">
-                                                            {condLines.map((line, lIdx) => (
-                                                                <div key={lIdx} className="leading-tight flex items-start gap-1 font-medium">
-                                                                    <span className="text-[9px] font-bold shrink-0" aria-hidden="true">•</span>
-                                                                    <span className="line-clamp-2">{line}</span>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })()}
-
-                                            {/* Trạng thái còn / tạm hết / hết mã hoàn toàn */}
-                                            <div className={`text-[10px] font-black mt-1 ${
-                                                isSelected 
-                                                    ? 'text-white' 
-                                                    : isEnded 
-                                                    ? 'text-slate-600' 
-                                                    : isAvailable 
-                                                    ? 'text-emerald-800' 
-                                                    : 'text-rose-700'
-                                            }`}>
-                                                {isEnded ? (
-                                                    <span>⛔ Hết mã - Kết thúc</span>
-                                                ) : isAvailable ? (
-                                                    <span>🟢 Còn mã</span>
-                                                ) : (
-                                                    <div className="flex flex-col items-center">
-                                                        <span>🔴 Tạm hết mã</span>
-                                                        <span className="text-[9px] font-semibold text-rose-700 mt-0.5 leading-tight">Liên hệ QL/TC để nạp thêm</span>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </button>
-                                    );
-                                })}
+                                ) : (
+                                    <span className="text-rose-700">Chưa có PMH khả dụng được chọn</span>
+                                )}
                             </div>
                         </div>
-                    )}
 
-                    {/* BƯỚC 3: MÃ ĐƠN HÀNG */}
-                    <div>
-                        <label htmlFor="voucher-order-id" className="block text-[11px] font-black uppercase text-slate-700 mb-1">
-                            3. Mã Đơn Hàng: <span className="text-rose-700">*</span>
-                        </label>
-                        <div className="relative">
-                            <ShoppingBag className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                            <input
-                                id="voucher-order-id"
-                                name="orderId"
-                                type="text"
-                                value={orderId}
-                                onChange={(e) => setOrderId(e.target.value)}
-                                placeholder="Nhập mã đơn (VD: 00123SO...)"
-                                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-2xl font-mono text-sm font-bold text-slate-900 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 uppercase"
-                                required
-                            />
+                        <div className="flex items-stretch gap-2">
+                            <div className="relative flex-1 min-w-0">
+                                <ShoppingBag className="w-4 h-4 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                                <input
+                                    id="voucher-order-id"
+                                    name="orderId"
+                                    type="text"
+                                    value={orderId}
+                                    onChange={(e) => setOrderId(e.target.value)}
+                                    placeholder="Mã đơn hàng (00123SO...)"
+                                    aria-label="Mã đơn hàng"
+                                    className="w-full h-full pl-8 pr-2.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs sm:text-sm font-bold text-slate-900 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 uppercase"
+                                    required
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={isSubmitting || !termsAgreed || !selectedDenomination}
+                                className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white font-black text-xs sm:text-sm uppercase tracking-wide transition cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0"
+                            >
+                                <Ticket className="w-4 h-4 text-white" aria-hidden="true" />
+                                <span>{isSubmitting ? 'ĐANG CẤP...' : 'CẤP MÃ'}</span>
+                            </button>
                         </div>
-                    </div>
 
-                    {/* BƯỚC 4: XÁC NHẬN ĐIỀU KHOẢN */}
-                    <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200">
-                        <label htmlFor="voucher-terms-agree" className="flex items-start gap-2.5 cursor-pointer">
+                        <label htmlFor="voucher-terms-agree" className="flex items-center gap-2 cursor-pointer text-[10.5px] text-slate-600">
                             <input
                                 id="voucher-terms-agree"
                                 name="termsAgreed"
                                 type="checkbox"
                                 checked={termsAgreed}
                                 onChange={(e) => setTermsAgreed(e.target.checked)}
-                                className="mt-0.5 w-4 h-4 rounded text-emerald-700 focus:ring-emerald-600 cursor-pointer shrink-0"
+                                className="w-3.5 h-3.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
                             />
-                            <span className="text-[11px] text-slate-700 font-medium leading-relaxed">
-                                Tôi cam kết sử dụng voucher cho đúng đơn hàng thực tế của khách hàng, tuyệt đối <strong>không đầu cơ tích trữ mã</strong>.
-                            </span>
+                            <span>Cam kết cấp đúng đơn hàng thực tế, không đầu cơ tích trữ mã.</span>
                         </label>
-                    </div>
-
-                    {/* BƯỚC 5: NÚT CẤP MÃ */}
-                    <button
-                        type="submit"
-                        disabled={isSubmitting || !termsAgreed || !selectedDenomination}
-                        className="w-full py-3.5 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-black text-sm uppercase tracking-wider transition cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                    >
-                        <Ticket className="w-5 h-5 text-white" aria-hidden="true" />
-                        <span>{isSubmitting ? 'ĐANG CẤP MÃ...' : 'CẤP MÃ VOUCHER NGAY'}</span>
-                    </button>
-                </form>
-            </div>
-
-            {/* 4. LỊCH SỬ MÃ ĐÃ NHẬN (MẶC ĐỊNH 5 MÃ, XEM THÊM MỞ RỘNG MỖI LẦN 5 MÃ) */}
-            {myClaimedVouchers.length > 0 && (
-                <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between text-xs font-black text-slate-800 border-b border-slate-100 pb-2.5 flex-wrap gap-1">
+                    </form>
+                </>
+            ) : (
+                /* TAB 2: LỊCH SỬ MÃ ĐÃ NHẬN */
+                <div className="bg-white rounded-3xl p-4 sm:p-5 border-2 border-blue-200 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between text-xs font-black text-blue-950 border-b border-blue-100 pb-2.5 flex-wrap gap-1">
                         <div className="flex items-center gap-1.5">
-                            <History className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                            <History className="w-4 h-4 text-blue-600" aria-hidden="true" />
                             <span>Lịch Sử Mã Voucher Bạn Đã Nhận:</span>
                         </div>
-                        <span className="text-[10px] text-emerald-900 bg-emerald-100 px-2.5 py-0.5 rounded-full font-bold tabular-nums">
-                            Hiển thị {displayedHistoryVouchers.length}/{myClaimedVouchers.length} mã
+                        <span className="text-[10px] text-white bg-blue-600 px-2.5 py-0.5 rounded-full font-black tabular-nums">
+                            {displayedHistoryVouchers.length}/{myClaimedVouchers.length} mã
                         </span>
                     </div>
 
-                    <div className="space-y-2.5">
-                        {displayedHistoryVouchers.map(v => (
-                            <VoucherCard
-                                key={v.id}
-                                voucher={v}
-                                compact
-                                onCopySuccess={() => showToast('📋 Đã copy mã!')}
-                                onReturn={(voucher) => setVoucherToReturn(voucher)}
-                                isReturning={isReturning && voucherToReturn?.id === v.id}
-                            />
-                        ))}
-                    </div>
+                    {myClaimedVouchers.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-slate-600 font-semibold">
+                            Bạn chưa cấp mã voucher nào trong phiên làm việc gần đây.
+                        </div>
+                    ) : (
+                        <>
+                            <div className="space-y-2.5">
+                                {displayedHistoryVouchers.map(v => (
+                                    <VoucherCard
+                                        key={v.id}
+                                        voucher={v}
+                                        compact
+                                        onCopySuccess={() => showToast('📋 Đã copy mã!')}
+                                        onReturn={(voucher) => setVoucherToReturn(voucher)}
+                                        isReturning={isReturning && voucherToReturn?.id === v.id}
+                                    />
+                                ))}
+                            </div>
 
-                    {/* NÚT XEM THÊM (+5 MÃ) & THU GỌN */}
-                    <div className="pt-1 flex items-center justify-center gap-2">
-                        {remainingHistoryCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setVisibleHistoryCount(prev => prev + 5)}
-                                className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99]"
-                            >
-                                <ChevronDown className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                                <span>Xem thêm 5 mã (còn {remainingHistoryCount} mã nữa)</span>
-                            </button>
-                        )}
-                        {visibleHistoryCount > 5 && (
-                            <button
-                                type="button"
-                                onClick={() => setVisibleHistoryCount(5)}
-                                className="py-2.5 px-4 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
-                            >
-                                Thu gọn
-                            </button>
-                        )}
-                    </div>
+                            <div className="pt-1 flex items-center justify-center gap-2">
+                                {remainingHistoryCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setVisibleHistoryCount(prev => prev + 5)}
+                                        className="w-full py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99]"
+                                    >
+                                        <ChevronDown className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                                        <span>Xem thêm 5 mã (còn {remainingHistoryCount} mã nữa)</span>
+                                    </button>
+                                )}
+                                {visibleHistoryCount > 5 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setVisibleHistoryCount(5)}
+                                        className="py-2.5 px-4 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer"
+                                    >
+                                        Thu gọn
+                                    </button>
+                                )}
+                            </div>
+                        </>
+                    )}
                 </div>
             )}
 
-            {/* 5. MODAL XÁC NHẬN HOÀN TRẢ MÃ VOUCHER VỀ KHO */}
+            {/* MODAL XÁC NHẬN HOÀN TRẢ MÃ VOUCHER VỀ KHO */}
             {voucherToReturn && createPortal(
                 <div
                     role="dialog"
@@ -731,7 +839,6 @@ export default function VoucherClaimPage() {
                             </button>
                         </div>
 
-                        {/* Thẻ thông tin mã cần trả */}
                         <div className="bg-amber-50/70 rounded-2xl p-3 border border-amber-200 space-y-1.5 text-xs text-slate-700">
                             <div className="flex items-center justify-between">
                                 <span className="text-[10px] uppercase font-bold text-slate-600">Mã voucher:</span>
@@ -761,17 +868,13 @@ export default function VoucherClaimPage() {
                             )}
                         </div>
 
-                        {/* Cảnh báo ghi chú */}
                         <div className="bg-slate-50 rounded-2xl p-2.5 border border-slate-200 text-[11px] text-slate-700 leading-relaxed space-y-1">
-                            <p className="font-bold text-slate-900 flex items-center gap-1">
-                                <span>Lưu ý:</span>
-                            </p>
+                            <p className="font-bold text-slate-900">Lưu ý:</p>
                             <p>
                                 Chỉ hoàn trả khi mã này <strong>thực sự chưa áp dụng vào đơn thanh toán</strong> của khách hàng. Mã sẽ lập tức quay về trạng thái sẵn sàng để đồng nghiệp khác sử dụng.
                             </p>
                         </div>
 
-                        {/* Nút hành động */}
                         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                             <button
                                 type="button"

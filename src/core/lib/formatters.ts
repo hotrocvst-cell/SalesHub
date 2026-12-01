@@ -110,8 +110,21 @@ export function isStoreAuthorized(name: string): boolean {
 }
 
 /**
+ * Chuẩn hóa tên ST đã đổi tên theo hệ thống công ty để đảm bảo dữ liệu lịch sử & OCR nối tiếp chính xác:
+ * - ST 111: TGD_BRV_VTA -> TGD_HCM_TTN (290 Trương Công Định)
+ * - ST 10335: AAR_BRV_VTA -> AAR_HCM_TTN (290 Trương Công Định)
+ */
+export function canonicalizeRenamedStoreName(name: string): string {
+    if (!name) return '';
+    return name
+        .replace(/TGD_BRV_VTA/gi, 'TGD_HCM_TTN')
+        .replace(/AAR_BRV_VTA/gi, 'AAR_HCM_TTN');
+}
+
+/**
  * So sánh chính xác 2 tên ST có cùng là một ST hay không
  * Ngăn chặn tuyệt đối việc nhầm lẫn giữa các ST có cùng số nhà/địa chỉ (ví dụ: AAR và TGD cùng tại 290 Trương Công Định)
+ * Hỗ trợ tương thích ngược giữa tên ST cũ và tên ST mới sau khi công ty đổi tên.
  */
 export function isStoreMatch(
     storeNameA: string | undefined | null,
@@ -119,8 +132,8 @@ export function isStoreMatch(
     storesList?: Array<{ code?: string; name: string; id?: string }>
 ): boolean {
     if (!storeNameA || !storeNameB) return false;
-    const a = storeNameA.trim();
-    const b = storeNameB.trim();
+    const a = canonicalizeRenamedStoreName(storeNameA.trim());
+    const b = canonicalizeRenamedStoreName(storeNameB.trim());
     if (a.toLowerCase() === b.toLowerCase()) return true;
 
     // Kiểm tra 'all' hoặc 'Toàn Cụm'
@@ -139,8 +152,17 @@ export function isStoreMatch(
 
     // Nếu có danh sách stores từ DB, đối chiếu chính xác theo store code/id
     if (storesList && storesList.length > 0) {
-        const objA = storesList.find(s => s.name === a || (s.code && (a.startsWith(s.code) || a.includes(`(${s.code})`) || a.includes(`[${s.code}]`))));
-        const objB = storesList.find(s => s.name === b || (s.code && (b.startsWith(s.code) || b.includes(`(${s.code})`) || b.includes(`[${s.code}]`))));
+        const findStoreObj = (target: string) =>
+            storesList.find(s => {
+                const sCanon = canonicalizeRenamedStoreName(s.name || '').toLowerCase();
+                const tLower = target.toLowerCase();
+                return (
+                    sCanon === tLower ||
+                    (s.code && (target.startsWith(s.code) || target.includes(`(${s.code})`) || target.includes(`[${s.code}]`)))
+                );
+            });
+        const objA = findStoreObj(a);
+        const objB = findStoreObj(b);
         if (objA && objB) {
             return Boolean((objA.id && objA.id === objB.id) || (objA.code && objA.code === objB.code));
         }

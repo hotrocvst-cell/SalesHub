@@ -28,8 +28,8 @@ import { calculateStockForecasts, getDenominationHotStyle, formatCurrency, parse
 interface Props {
     vouchers: VoucherItem[];
     campaignStatuses?: Record<string, VoucherCampaignStatusConfig>;
-    onOpenImportModalWithPreset?: (campaignName: string, denomination: number, description?: string) => void;
-    onToggleCampaignEndStatus?: (campaignName: string, denomination: number, currentIsEnded: boolean) => void;
+    onOpenImportModalWithPreset?: (campaignName: string, denomination: number, description?: string, programCode?: string) => void;
+    onToggleCampaignEndStatus?: (campaignName: string, denomination: number, currentIsEnded: boolean, programCode?: string) => void;
     onToggleCampaignHiddenStatus?: (campaignName: string, currentIsHidden: boolean) => void;
     onOpenDeleteCampaignModal?: () => void;
     onDeleteCampaign?: (campaignName: string) => Promise<void>;
@@ -151,6 +151,7 @@ export default function VoucherStockSummaryTable({
             const q = searchKeyword.trim().toLowerCase();
             list = list.filter(f =>
                 f.campaign_name.toLowerCase().includes(q) ||
+                (f.program_code && f.program_code.toLowerCase().includes(q)) ||
                 (f.description && f.description.toLowerCase().includes(q)) ||
                 String(f.denomination).includes(q)
             );
@@ -164,7 +165,7 @@ export default function VoucherStockSummaryTable({
     }
 
     return (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-3xl border-2 border-blue-200 shadow-sm overflow-hidden">
             {/* Header phân hệ Tổng Hợp & Cảnh Báo Tồn Kho (Click vào để mở rộng/thu gọn) */}
             <div
                 role="button"
@@ -177,7 +178,7 @@ export default function VoucherStockSummaryTable({
                         setIsExpanded(prev => !prev);
                     }
                 }}
-                className="bg-slate-900 p-4 sm:p-5 text-white flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-slate-950 transition"
+                className="bg-blue-700 p-4 sm:p-5 text-white border-b-4 border-amber-400 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none hover:bg-blue-800 transition"
                 title="Bấm để mở rộng hoặc thu ẩn bảng tổng hợp dự báo"
             >
                 <div className="flex items-center gap-3">
@@ -186,35 +187,35 @@ export default function VoucherStockSummaryTable({
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="text-sm sm:text-base font-black uppercase tracking-wide text-amber-300">
+                            <h2 className="text-sm sm:text-base font-black uppercase tracking-wide text-white">
                                 Tổng Hợp Số Lượng &amp; Cảnh báo tồn kho PMH
                             </h2>
-                            <span className="bg-slate-800 text-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-700">
+                            <span className="bg-blue-800 text-amber-200 text-[10px] font-black px-2 py-0.5 rounded-full border border-blue-500">
                                 {filteredForecasts.length} loại PMH
                             </span>
                             {hiddenCampaignNames.length > 0 && (
-                                <span className="bg-slate-800 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-slate-700 flex items-center gap-1">
-                                    <EyeOff className="w-2.5 h-2.5 text-amber-400" aria-hidden="true" />
+                                <span className="bg-blue-800 text-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-500 flex items-center gap-1">
+                                    <EyeOff className="w-2.5 h-2.5 text-amber-300" aria-hidden="true" />
                                     <span>Đã ẩn {hiddenCampaignNames.length} CT</span>
                                 </span>
                             )}
                             {urgentCount > 0 && (
-                                <span className="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full border border-rose-400">
+                                <span className="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full border border-rose-300">
                                     🚨 {urgentCount} loại cần bổ sung gấp
                                 </span>
                             )}
                             {warningCount > 0 && (
-                                <span className="bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-300">
+                                <span className="bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-200">
                                     ⚠️ {warningCount} loại sắp hết
                                 </span>
                             )}
                             {urgentCount === 0 && warningCount === 0 && (
-                                <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
+                                <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
                                     🟢 Tồn kho an toàn
                                 </span>
                             )}
                         </div>
-                        <p className="text-xs text-slate-300 mt-0.5">
+                        <p className="text-xs text-blue-100 mt-0.5">
                             Phân tích trung bình cấp mã mỗi ngày và cảnh báo tồn kho PMH
                         </p>
                     </div>
@@ -222,9 +223,9 @@ export default function VoucherStockSummaryTable({
 
                 {/* Nút bấm chuyển đổi thu gọn / mở rộng */}
                 <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-amber-200 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/10 flex items-center gap-1.5 transition">
+                    <span className="text-xs font-black text-slate-950 bg-amber-300 hover:bg-amber-400 px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition shadow-xs">
                         <span>{isExpanded ? 'Thu Gọn' : 'Xem Chi Tiết'}</span>
-                        {isExpanded ? <ChevronUp className="w-4 h-4 text-amber-300" aria-hidden="true" /> : <ChevronDown className="w-4 h-4 text-amber-300" aria-hidden="true" />}
+                        {isExpanded ? <ChevronUp className="w-4 h-4 text-slate-950" aria-hidden="true" /> : <ChevronDown className="w-4 h-4 text-slate-950" aria-hidden="true" />}
                     </span>
                 </div>
             </div>
@@ -431,7 +432,7 @@ export default function VoucherStockSummaryTable({
 
                                         return (
                                             <tr
-                                                key={`${item.campaign_name}_${item.denomination}`}
+                                                key={`${item.campaign_name}_${item.program_code || ''}_${item.denomination}`}
                                                 className={`hover:bg-slate-50/80 transition ${isEnded
                                                     ? 'bg-slate-100/60 opacity-85'
                                                     : isOutOfStock
@@ -445,6 +446,11 @@ export default function VoucherStockSummaryTable({
                                                 <td className="py-2.5 px-2.5">
                                                     <div className="font-black text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
                                                         <span>{item.campaign_name}</span>
+                                                        {item.program_code && (
+                                                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-300">
+                                                                {item.program_code}
+                                                            </span>
+                                                        )}
                                                         {onOpenRenameCampaignModal && (
                                                             <button
                                                                 type="button"
@@ -587,7 +593,7 @@ export default function VoucherStockSummaryTable({
                                                         {onOpenImportModalWithPreset && !isEnded && (
                                                             <button
                                                                 type="button"
-                                                                onClick={() => onOpenImportModalWithPreset(item.campaign_name, item.denomination, item.description)}
+                                                                onClick={() => onOpenImportModalWithPreset(item.campaign_name, item.denomination, item.description, item.program_code)}
                                                                 className={`px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] whitespace-nowrap ${isOutOfStock || isCritical
                                                                     ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                                                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
@@ -603,7 +609,7 @@ export default function VoucherStockSummaryTable({
                                                             isEnded ? (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, true)}
+                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, true, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap"
                                                                     title="Mở lại khả năng nạp thêm cho chương trình/mệnh giá này"
                                                                 >
@@ -613,7 +619,7 @@ export default function VoucherStockSummaryTable({
                                                             ) : (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, false)}
+                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, false, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-300 whitespace-nowrap"
                                                                     title="Đánh dấu hết mã hoàn toàn - Kết thúc chương trình"
                                                                 >

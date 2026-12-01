@@ -1,7 +1,9 @@
 import type { UserRole } from '../../shared/contexts/AuthContext';
 
-// Danh sách ST được cấp quyền vận hành hệ thống
+// Danh sách ST được cấp quyền vận hành hệ thống (ưu tiên tên mới, giữ tên cũ để tương thích ngược)
 export const ALLOWED_STORES = [
+    'TGD_HCM_TTN - 290 Trương Công Định',
+    'AAR_HCM_TTN - 290 Trương Công Định',
     'TGD_BRV_VTA - 290 Trương Công Định',
     'AAR_BRV_VTA - 290 Trương Công Định'
 ];
@@ -9,8 +11,13 @@ export const ALLOWED_STORES = [
 /**
  * Danh sách định danh ST thuộc Cụm 290 Trương Công Định (bao gồm TGD và Topzone / AAR)
  * Dùng cho cấu hình phân quyền các trang / tính năng mới (thử nghiệm / pilot)
+ * Bao gồm cả tên mới (HCM_TTN) và tên cũ (BRV_VTA) để tương thích ngược dữ liệu/tài khoản
  */
 export const CLUSTER_290_TCD_STORES: string[] = [
+    '111 - TGD_HCM_TTN - 290 Trương Công Định',
+    '10335 - AAR_HCM_TTN - 290 Trương Công Định',
+    'TGD_HCM_TTN - 290 Trương Công Định',
+    'AAR_HCM_TTN - 290 Trương Công Định',
     '111 - TGD_BRV_VTA - 290 Trương Công Định',
     '10335 - AAR_BRV_VTA - 290 Trương Công Định',
     'TGD_BRV_VTA - 290 Trương Công Định',

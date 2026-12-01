@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { formatCapitalizeWords } from './formatters';
+import { formatCapitalizeWords, isStoreMatch } from './formatters';
 import {
     getGuestDemoStoreItem,
     getGuestDemoEmployees,
@@ -592,20 +592,18 @@ export async function fetchEmployees(storeName?: string, options?: { includeDemo
     }
 
     try {
-        let query = supabase
+        const { data, error } = await supabase
             .from('employees')
             .select('*')
             .order('store_name', { ascending: true })
             .order('full_name', { ascending: true });
 
-        if (storeName && storeName !== 'all') {
-            query = query.eq('store_name', storeName);
-        }
-
-        const { data, error } = await query;
         if (error) throw error;
         const rawList = (data as any[]) || [];
-        const list: EmployeeItem[] = rawList.map(item => ({
+        const filteredRaw = (storeName && storeName !== 'all')
+            ? rawList.filter(item => isStoreMatch(item.store_name, storeName))
+            : rawList;
+        const list: EmployeeItem[] = filteredRaw.map(item => ({
             ...item,
             job_title: item.job_title || item.department || item.role || ''
         }));

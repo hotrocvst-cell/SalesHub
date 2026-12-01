@@ -96,6 +96,7 @@ export default function VoucherListTable({
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [filterStatus, setFilterStatus] = useState<string>(prefilterStatus || 'ALL');
     const [filterCampaign, setFilterCampaign] = useState<string>('ALL');
+    const [filterProgramCodeDenom, setFilterProgramCodeDenom] = useState<string>('ALL');
     const [filterDenomination, setFilterDenomination] = useState<string>('ALL');
     const [filterStore, setFilterStore] = useState<string>('ALL');
     const [filterImportTime, setFilterImportTime] = useState<string>('ALL');
@@ -107,7 +108,7 @@ export default function VoucherListTable({
     // Tự động reset số lượng hiển thị về 20 khi thay đổi bất kỳ bộ lọc nào
     useEffect(() => {
         setVisibleCount(20);
-    }, [searchQuery, filterStatus, filterCampaign, filterDenomination, filterStore, prefilterEmployeeId, filterImportTime, sortBy]);
+    }, [searchQuery, filterStatus, filterCampaign, filterProgramCodeDenom, filterDenomination, filterStore, prefilterEmployeeId, filterImportTime, sortBy]);
 
     useEffect(() => {
         if (prefilterStatus) {
@@ -121,6 +122,39 @@ export default function VoucherListTable({
         vouchers.forEach(v => set.add(v.campaign_name.trim()));
         return Array.from(set).sort();
     }, [vouchers]);
+
+    // Danh sách cặp (Mã định danh - Mệnh giá) duy nhất
+    const programCodeDenomOptions = useMemo(() => {
+        const map = new Map<string, { key: string; programCode: string; denomination: number; label: string }>();
+        vouchers.forEach(v => {
+            if (filterCampaign !== 'ALL' && v.campaign_name.trim() !== filterCampaign) return;
+            const pCode = (v.program_code || '').trim().toUpperCase();
+            const denom = Number(v.denomination) || 0;
+            const key = `${pCode}___${denom}`;
+            if (!map.has(key)) {
+                map.set(key, {
+                    key,
+                    programCode: pCode,
+                    denomination: denom,
+                    label: pCode ? `${pCode} - ${formatCurrency(denom)}` : `(Chưa có mã) - ${formatCurrency(denom)}`
+                });
+            }
+        });
+        return Array.from(map.values()).sort((a, b) => {
+            if (a.programCode !== b.programCode) {
+                if (!a.programCode) return 1;
+                if (!b.programCode) return -1;
+                return a.programCode.localeCompare(b.programCode);
+            }
+            return a.denomination - b.denomination;
+        });
+    }, [vouchers, filterCampaign]);
+
+    useEffect(() => {
+        if (filterProgramCodeDenom !== 'ALL' && !programCodeDenomOptions.some(o => o.key === filterProgramCodeDenom)) {
+            setFilterProgramCodeDenom('ALL');
+        }
+    }, [filterProgramCodeDenom, programCodeDenomOptions]);
 
     // Danh sách mệnh giá duy nhất
     const denominationOptions = useMemo(() => {
@@ -195,6 +229,15 @@ export default function VoucherListTable({
             list = list.filter(v => v.campaign_name.trim() === filterCampaign);
         }
 
+        if (filterProgramCodeDenom !== 'ALL') {
+            const [targetCode, targetDenomStr] = filterProgramCodeDenom.split('___');
+            const targetDenom = Number(targetDenomStr);
+            list = list.filter(v =>
+                (v.program_code || '').trim().toUpperCase() === targetCode &&
+                Number(v.denomination) === targetDenom
+            );
+        }
+
         if (filterDenomination !== 'ALL') {
             const dVal = Number(filterDenomination);
             list = list.filter(v => Number(v.denomination) === dVal);
@@ -236,6 +279,7 @@ export default function VoucherListTable({
             const q = searchQuery.trim().toLowerCase();
             list = list.filter(v =>
                 v.code.toLowerCase().includes(q) ||
+                (v.program_code && v.program_code.toLowerCase().includes(q)) ||
                 (v.order_id && v.order_id.toLowerCase().includes(q)) ||
                 (v.claimed_by_name && v.claimed_by_name.toLowerCase().includes(q)) ||
                 (v.claimed_by_id && v.claimed_by_id.toLowerCase().includes(q)) ||
@@ -264,7 +308,7 @@ export default function VoucherListTable({
             }
             return (b.id || '').localeCompare(a.id || '');
         });
-    }, [vouchers, prefilterEmployeeId, filterStatus, filterCampaign, filterDenomination, filterStore, filterImportTime, sortBy, searchQuery]);
+    }, [vouchers, prefilterEmployeeId, filterStatus, filterCampaign, filterProgramCodeDenom, filterDenomination, filterStore, filterImportTime, sortBy, searchQuery]);
 
     // Danh sách hiển thị thực tế (mặc định 20 mã mới nhất, người dùng có thể nạp thêm 20 mã)
     const displayedList = useMemo(() => {
@@ -463,6 +507,30 @@ export default function VoucherListTable({
                                 );
                             })}
                         </select>
+
+                        {/* Lọc Mã định danh - Mệnh giá */}
+                        {programCodeDenomOptions.length > 0 && (
+                            <select
+                                id="voucher-filter-program-code"
+                                name="voucher_filter_program_code"
+                                aria-label="Lọc theo mã định danh và mệnh giá"
+                                value={filterProgramCodeDenom}
+                                onChange={(e) => setFilterProgramCodeDenom(e.target.value)}
+                                className={`w-full sm:w-auto sm:max-w-[220px] truncate border rounded-xl px-2.5 py-1.5 text-xs font-bold cursor-pointer font-mono ${
+                                    filterProgramCodeDenom !== 'ALL'
+                                        ? 'bg-blue-50 border-blue-400 text-blue-900 font-black'
+                                        : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                                title="Lọc theo Mã định danh - Mệnh giá"
+                            >
+                                <option value="ALL">🏷️ Tất cả Mã ĐD - MG</option>
+                                {programCodeDenomOptions.map(opt => (
+                                    <option key={opt.key} value={opt.key}>
+                                        {opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
 
                         {/* Lọc Mệnh giá */}
                         <select
@@ -841,6 +909,11 @@ export default function VoucherListTable({
                                         <td className="py-2 px-1.5 max-w-[148px]">
                                             <div className="font-bold text-slate-800 truncate flex items-center gap-1" title={item.campaign_name}>
                                                 <span className="truncate">{item.campaign_name}</span>
+                                                {item.program_code && (
+                                                    <span className="font-mono text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-300 shrink-0">
+                                                        {item.program_code}
+                                                    </span>
+                                                )}
                                                 {isCampaignHidden(campaignStatuses, item.campaign_name) && (
                                                     <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 border border-slate-300 inline-flex items-center gap-0.5 shrink-0" title="Chương trình này đã được ẩn">
                                                         <EyeOff className="w-2.5 h-2.5 text-slate-600" aria-hidden="true" />

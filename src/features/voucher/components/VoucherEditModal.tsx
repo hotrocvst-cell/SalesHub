@@ -55,6 +55,7 @@ export default function VoucherEditModal({
     const [singleStoreName, setSingleStoreName] = useState<string>('');
     const [campaignName, setCampaignName] = useState<string>('');
     const [customCampaign, setCustomCampaign] = useState<string>('');
+    const [programCode, setProgramCode] = useState<string>('');
     const [denomination, setDenomination] = useState<number>(50000);
     const [description, setDescription] = useState<string>('');
     const [expiresAt, setExpiresAt] = useState<string>('');
@@ -81,6 +82,7 @@ export default function VoucherEditModal({
         setCode(voucher.code);
         setCampaignName(existingCampaigns.includes(voucher.campaign_name) ? voucher.campaign_name : 'NEW');
         setCustomCampaign(existingCampaigns.includes(voucher.campaign_name) ? '' : voucher.campaign_name);
+        setProgramCode(voucher.program_code || '');
         setDenomination(Number(voucher.denomination) || 50000);
         setDescription(voucher.description || '');
         setExpiresAt(voucher.expires_at || getDefaultExpiryDate());
@@ -176,6 +178,11 @@ export default function VoucherEditModal({
             return;
         }
 
+        if (!programCode.trim()) {
+            setErrorMsg('Vui lòng nhập Mã Định Danh PMH (VD: ICT100, OPPO100)!');
+            return;
+        }
+
         if (denomination <= 0) {
             setErrorMsg('Mệnh giá voucher phải lớn hơn 0đ!');
             return;
@@ -227,6 +234,7 @@ export default function VoucherEditModal({
                 {
                     code: code.trim(),
                     campaign_name: effectiveCampaign,
+                    program_code: programCode.trim().toUpperCase(),
                     denomination,
                     description: description.trim() || undefined,
                     expires_at: expiresAt,
@@ -488,6 +496,22 @@ export default function VoucherEditModal({
                                 ? `Mã chỉ cấp cho nhân viên đang làm việc tại ST ${getShortStoreName(singleStoreName)}.`
                                 : 'Mã dùng chung cho toàn bộ nhân viên trên toàn quốc.'}
                         </p>
+                    </div>
+
+                    {/* Mã định danh biến thể PMH */}
+                    <div>
+                        <label htmlFor="voucher-edit-program-code" className="block text-[11px] font-black uppercase text-slate-700 mb-1 cursor-pointer">
+                            Mã Định Danh PMH <span className="text-rose-500">*</span> <span className="text-slate-500 font-semibold normal-case">(Bắt buộc • VD: ICT100, OPPO100)</span>
+                        </label>
+                        <input
+                            id="voucher-edit-program-code"
+                            type="text"
+                            value={programCode}
+                            onChange={(e) => setProgramCode(e.target.value.toUpperCase())}
+                            placeholder="VD: ICT100 (All ICT) hoặc OPPO100 (Chỉ OPPO)..."
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 font-mono font-bold text-slate-900 uppercase focus:bg-white focus:outline-blue-600"
+                            required
+                        />
                     </div>
 
                     {/* 3. Chương Trình Áp Dụng */}

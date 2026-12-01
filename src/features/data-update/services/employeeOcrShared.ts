@@ -157,7 +157,7 @@ CẤU TRÚC GIAO DIỆN TRÊN ẢNH:
 2. CÁC TAB & TÙY CHỌN:
    - Tab đang chọn: "Tỷ trọng trả góp" (có gạch xanh bên dưới).
    - Cấp hiển thị: Nút "Nhân viên" đang được chọn (màu xanh đậm).
-   - Dòng breadcrumb vị trí bên dưới các nút: "Tất cả vùng > [Tên ST/Shop] - [Địa chỉ]" (ví dụ: "Tất cả vùng > AAR_BRV_VTA - 290 Trương Công Định", "Tất cả vùng > TGD_BRV_VTA - 290 Trương Công Định").
+   - Dòng breadcrumb vị trí bên dưới các nút: "Tất cả vùng > [Tên ST/Shop] - [Địa chỉ]" (ví dụ: "Tất cả vùng > AAR_HCM_TTN - 290 Trương Công Định", "Tất cả vùng > TGD_HCM_TTN - 290 Trương Công Định").
 3. BẢNG DỮ LIỆU CHÍNH:
    - Cột 1: "Nhân viên" (tiêu đề nền xám, bên dưới chỉ hiển thị họ và tên nhân viên như "Lê Quang Vinh", "Vũ Trọng Khiêm", "Nguyễn Thị Ánh Tuyết", "Trần Thị Tuyết Nga"...; không có mã số NV).
    - Cột 2: "Tỷ trọng trả chậm %" (tiêu đề có icon mũi tên sắp xếp, bên dưới là tỷ lệ phần trăm như "62.55%", "99.27%", "90.89%", "50.0%", "0%").
@@ -174,7 +174,7 @@ YÊU CẦU TRÍCH XUẤT CỰC KỲ QUAN TRỌNG:
    - installmentRate: Số phần trăm ở cột "Tỷ trọng trả chậm %" (bỏ dấu %, giữ nguyên số thập phân, ví dụ: "62.55%" -> 62.55, "99.27%" -> 99.27, "90.89%" -> 90.89, "0%" -> 0).
 4. THỜI GIAN & ĐỊA ĐIỂM:
    - screenshotTimestamp: Chuỗi sau chữ "Cập nhật lúc:" (ví dụ "12:04:04 24/11/2026").
-   - storeBreadcrumb: Tên ST ở dòng breadcrumb (ví dụ "AAR_BRV_VTA - 290 Trương Công Định" hoặc "TGD_BRV_VTA - 290 Trương Công Định").
+   - storeBreadcrumb: Tên ST ở dòng breadcrumb (ví dụ "AAR_HCM_TTN - 290 Trương Công Định" hoặc "TGD_HCM_TTN - 290 Trương Công Định").
 
 Trả về DUY NHẤT một khối JSON thuần:
 {

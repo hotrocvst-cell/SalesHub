@@ -11,6 +11,7 @@ import FestiveBanner from '../theme/FestiveBanner';
 import FallingEffectsCanvas from '../theme/FallingEffectsCanvas';
 import FestiveLogoDecorator from '../theme/FestiveLogoDecorator';
 import FestiveSceneDecorations from '../theme/FestiveSceneDecorations';
+import ChristmasMusicPlayer from '../theme/ChristmasMusicPlayer';
 import ThemeConfigModal from '../../../features/admin-config/components/ThemeConfigModal';
 import {
     Store,
@@ -160,7 +161,15 @@ export default function MainLayout() {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 flex flex-col antialiased text-slate-800 relative">
+        <div
+            className={`min-h-screen flex flex-col antialiased text-slate-800 relative transition-colors ${
+                activeTheme === 'CHRISTMAS'
+                    ? 'bg-gradient-to-br from-rose-50/60 via-slate-100 to-emerald-50/60'
+                    : activeTheme === 'TET_LUNAR_NEW_YEAR'
+                    ? 'bg-gradient-to-br from-rose-50/50 via-slate-100 to-amber-50/60'
+                    : 'bg-slate-100'
+            }`}
+        >
             {/* DẢI BANNER LỄ HỘI CHÚC MỪNG (NẾU ĐƯỢC BẬT) */}
             <FestiveBanner />
 
@@ -510,6 +519,9 @@ export default function MainLayout() {
 
             {/* CỤM TRANG TRÍ GIÁNG SINH (NHÀ TUYẾT, CÂY THÔNG, ÔNG GIÀ NOEL) */}
             <FestiveSceneDecorations />
+
+            {/* TRÌNH PHÁT NHẠC NỀN PIANO GIÁNG SINH */}
+            <ChristmasMusicPlayer />
 
             {/* MODAL QUẢN TRỊ CHỦ ĐỀ GIAO DIỆN (CHỈ DÀNH CHO ADMIN) */}
             {isActualAdmin && (

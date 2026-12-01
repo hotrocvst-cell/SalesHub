@@ -986,7 +986,7 @@ export default function EmployeePerformanceReportPage() {
                             value={selectedStore}
                             onChange={e => setSelectedStore(e.target.value)}
                             disabled={isLockedToSingleStore}
-                            title={currentUser?.is_guest ? 'Tài khoản trải nghiệm sử dụng dữ liệu ST 10335 - AAR_BRV_VTA - 290 Trương Công Định' : (isLockedToSingleStore ? 'Tài khoản nhân viên được cố định theo ST đã đăng ký' : undefined)}
+                            title={currentUser?.is_guest ? 'Tài khoản trải nghiệm sử dụng dữ liệu ST 10335 - AAR_HCM_TTN - 290 Trương Công Định' : (isLockedToSingleStore ? 'Tài khoản nhân viên được cố định theo ST đã đăng ký' : undefined)}
                             className={`bg-transparent text-xs font-black outline-none w-full min-w-0 sm:min-w-[240px] truncate ${isLockedToSingleStore
                                 ? 'cursor-not-allowed text-amber-900'
                                 : 'cursor-pointer text-slate-900'

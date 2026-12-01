@@ -52,6 +52,7 @@ export default function VoucherBatchEditModal({
     // Các công tắc (Toggles) chọn trường nào sẽ được cập nhật hàng loạt
     const [applyScope, setApplyScope] = useState<boolean>(true); // Mặc định bật vì đây là nhu cầu trọng tâm
     const [applyCampaign, setApplyCampaign] = useState<boolean>(false);
+    const [applyProgramCode, setApplyProgramCode] = useState<boolean>(false);
     const [applyDenomination, setApplyDenomination] = useState<boolean>(false);
     const [applyExpiresAt, setApplyExpiresAt] = useState<boolean>(false);
     const [applyStatus, setApplyStatus] = useState<boolean>(false);
@@ -62,9 +63,10 @@ export default function VoucherBatchEditModal({
     const [selectedStoresInCluster, setSelectedStoresInCluster] = useState<string[]>([]);
     const [singleStoreName, setSingleStoreName] = useState<string>('');
 
-    // 2. Chương trình
+    // 2. Chương trình & Mã định danh
     const [campaignName, setCampaignName] = useState<string>('');
     const [customCampaign, setCustomCampaign] = useState<string>('');
+    const [programCode, setProgramCode] = useState<string>('');
 
     // 3. Mệnh giá
     const [denomination, setDenomination] = useState<number>(50000);
@@ -153,6 +155,7 @@ export default function VoucherBatchEditModal({
     const enabledFieldsCount = [
         applyScope,
         applyCampaign,
+        applyProgramCode,
         applyDenomination,
         applyDescription,
         applyExpiresAt,
@@ -203,6 +206,15 @@ export default function VoucherBatchEditModal({
                 return;
             }
             updates.campaign_name = effectiveCampaign;
+        }
+
+        // 2.1 Cập nhật mã định danh PMH
+        if (applyProgramCode) {
+            if (!programCode.trim()) {
+                setErrorMsg('Vui lòng nhập Mã Định Danh PMH (VD: ICT100, OPPO100)!');
+                return;
+            }
+            updates.program_code = programCode.trim().toUpperCase();
         }
 
         // 3. Cập nhật mệnh giá
@@ -525,6 +537,41 @@ export default function VoucherBatchEditModal({
                                         autoFocus
                                     />
                                 )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 2.1 CẬP NHẬT MÃ ĐỊNH DANH PMH */}
+                    <div className={`rounded-2xl border transition p-3 sm:p-3.5 space-y-2.5 ${
+                        applyProgramCode ? 'bg-blue-50/70 border-blue-300' : 'bg-slate-50/60 border-slate-200 opacity-80'
+                    }`}>
+                        <div className="flex items-center justify-between cursor-pointer" onClick={() => setApplyProgramCode(!applyProgramCode)}>
+                            <label className="flex items-center gap-2 font-black text-xs text-slate-900 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={applyProgramCode}
+                                    onChange={(e) => setApplyProgramCode(e.target.checked)}
+                                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                />
+                                <Tag className="w-4 h-4 text-blue-700" />
+                                <span className="uppercase">2.1. Cập Nhật Mã Định Danh PMH</span>
+                            </label>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                applyProgramCode ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-200 text-slate-600 border-slate-300'
+                            }`}>
+                                {applyProgramCode ? 'Đang bật' : 'Bỏ qua'}
+                            </span>
+                        </div>
+
+                        {applyProgramCode && (
+                            <div className="space-y-1.5 pt-1 pl-6">
+                                <input
+                                    type="text"
+                                    value={programCode}
+                                    onChange={(e) => setProgramCode(e.target.value.toUpperCase())}
+                                    placeholder="Nhập mã định danh bắt buộc (VD: ICT100, OPPO100)..."
+                                    className="w-full bg-white border border-blue-300 rounded-xl p-2.5 font-mono font-bold text-slate-900 uppercase focus:outline-blue-600"
+                                />
                             </div>
                         )}
                     </div>

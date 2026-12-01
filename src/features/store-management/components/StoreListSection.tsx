@@ -347,7 +347,7 @@ export default function StoreListSection({
                                 </label>
                                 <input
                                     type="text"
-                                    placeholder="Ví dụ: AAR_BRV_VTA - 290 Trương Công Định"
+                                    placeholder="Ví dụ: AAR_HCM_TTN - 290 Trương Công Định"
                                     value={editingStore.name || ''}
                                     onChange={e => setEditingStore({ ...editingStore, name: e.target.value })}
                                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"

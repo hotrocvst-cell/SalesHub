@@ -37,57 +37,65 @@ export default function VoucherAdminStats({ vouchers, hoardingAlerts, campaignSt
     return (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3">
             {/* 1. Tổng kho */}
-            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200 shadow-sm">
-                <div className="flex items-center justify-between text-slate-600 mb-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider">Tổng Kho</span>
-                    <Ticket className="w-4 h-4 text-blue-600" aria-hidden="true" />
+            <div className="bg-blue-50/80 rounded-2xl p-3 sm:p-3.5 border-2 border-blue-300 shadow-sm">
+                <div className="flex items-center justify-between text-blue-900 mb-1">
+                    <span className="text-[10.5px] font-black uppercase tracking-wider">Tổng Kho</span>
+                    <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                        <Ticket className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
                 </div>
-                <div className="text-xl sm:text-2xl font-black font-mono text-slate-900">
+                <div className="text-xl sm:text-2xl font-black font-mono text-blue-950">
                     {total.toLocaleString('vi-VN')}
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
+                <div className="text-[10px] text-blue-800 font-semibold mt-0.5">
                     Tất cả chương trình
                 </div>
             </div>
 
             {/* 2. Khả dụng (chưa cấp và còn hạn) */}
-            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-emerald-200 bg-emerald-50/30 shadow-sm">
-                <div className="flex items-center justify-between text-emerald-800 mb-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider">Khả Dụng</span>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+            <div className="bg-emerald-50/80 rounded-2xl p-3 sm:p-3.5 border-2 border-emerald-300 shadow-sm">
+                <div className="flex items-center justify-between text-emerald-900 mb-1">
+                    <span className="text-[10.5px] font-black uppercase tracking-wider">Khả Dụng</span>
+                    <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
                 </div>
-                <div className="text-xl sm:text-2xl font-black font-mono text-emerald-800">
+                <div className="text-xl sm:text-2xl font-black font-mono text-emerald-900">
                     {available.toLocaleString('vi-VN')}
                 </div>
-                <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                <div className="text-[10px] text-emerald-800 font-bold mt-0.5">
                     {total > 0 ? Math.round((available / total) * 100) : 0}% khả dụng
                 </div>
             </div>
 
             {/* 3. Đang giữ */}
-            <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-amber-200 bg-amber-50/30 shadow-sm">
-                <div className="flex items-center justify-between text-amber-900 mb-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider">Đã Cấp (Đang Giữ)</span>
-                    <Clock className="w-4 h-4 text-amber-700" aria-hidden="true" />
+            <div className="bg-amber-50/80 rounded-2xl p-3 sm:p-3.5 border-2 border-amber-400 shadow-sm">
+                <div className="flex items-center justify-between text-amber-950 mb-1">
+                    <span className="text-[10.5px] font-black uppercase tracking-wider">Đã Cấp (Đang Giữ)</span>
+                    <div className="w-7 h-7 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
                 </div>
-                <div className="text-xl sm:text-2xl font-black font-mono text-amber-800">
+                <div className="text-xl sm:text-2xl font-black font-mono text-amber-900">
                     {claimed.toLocaleString('vi-VN')}
                 </div>
-                <div className="text-[10px] text-amber-800 font-semibold mt-0.5">
+                <div className="text-[10px] text-amber-900 font-bold mt-0.5">
                     Chưa xác nhận dùng: {claimed}
                 </div>
             </div>
 
             {/* 4. Mã Hết Hạn / Cần Dọn Kho */}
-            <div className={`rounded-2xl p-3 sm:p-3.5 border shadow-sm transition ${expiredCount > 0
-                ? 'bg-rose-50/50 border-rose-300 text-rose-950 ring-1 ring-rose-200'
-                : 'bg-white border-slate-200 text-slate-700'
+            <div className={`rounded-2xl p-3 sm:p-3.5 border-2 shadow-sm transition ${expiredCount > 0
+                ? 'bg-rose-50/90 border-rose-400 text-rose-950'
+                : 'bg-slate-50 border-slate-300 text-slate-700'
                 }`}>
-                <div className="flex items-center justify-between text-slate-600 mb-1">
-                    <span className={`text-[10.5px] font-bold uppercase tracking-wider ${expiredCount > 0 ? 'text-rose-700 font-black' : ''}`}>
+                <div className="flex items-center justify-between text-slate-700 mb-1">
+                    <span className={`text-[10.5px] font-black uppercase tracking-wider ${expiredCount > 0 ? 'text-rose-800' : ''}`}>
                         Quá Hạn (Cần Dọn)
                     </span>
-                    <Trash2 className={`w-4 h-4 ${expiredCount > 0 ? 'text-rose-600' : 'text-slate-500'}`} aria-hidden="true" />
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${expiredCount > 0 ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'}`}>
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
                 </div>
                 <div className="flex items-baseline justify-between gap-1">
                     <div className={`text-xl sm:text-2xl font-black font-mono ${expiredCount > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
@@ -125,15 +133,17 @@ export default function VoucherAdminStats({ vouchers, hoardingAlerts, campaignSt
             </div>
 
             {/* 5. Cảnh báo đầu cơ */}
-            <div className={`rounded-2xl p-3 sm:p-3.5 border shadow-sm ${criticalAlerts > 0 ? 'border-rose-300 bg-rose-50/40 text-rose-950 col-span-2 sm:col-span-1' : 'bg-white border-slate-200 col-span-2 sm:col-span-1'
+            <div className={`rounded-2xl p-3 sm:p-3.5 border-2 shadow-sm col-span-2 sm:col-span-1 ${criticalAlerts > 0 ? 'border-rose-400 bg-rose-50/70 text-rose-950' : 'bg-violet-50/70 border-violet-300 text-violet-950'
                 }`}>
-                <div className="flex items-center justify-between text-slate-600 mb-1">
-                    <span className="text-[10.5px] font-bold uppercase tracking-wider">Cảnh Báo Đầu Cơ</span>
-                    {criticalAlerts > 0 ? (
-                        <Flame className="w-4 h-4 text-rose-600" aria-hidden="true" />
-                    ) : (
-                        <AlertTriangle className="w-4 h-4 text-amber-600" aria-hidden="true" />
-                    )}
+                <div className="flex items-center justify-between text-slate-700 mb-1">
+                    <span className="text-[10.5px] font-black uppercase tracking-wider">Cảnh Báo Đầu Cơ</span>
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${criticalAlerts > 0 ? 'bg-rose-600 text-white' : 'bg-violet-600 text-white'}`}>
+                        {criticalAlerts > 0 ? (
+                            <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                    </div>
                 </div>
                 <div className="flex items-baseline gap-1.5">
                     <span className="text-xl sm:text-2xl font-black font-mono text-rose-600">

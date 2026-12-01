@@ -27,10 +27,10 @@ export default function FestiveBanner() {
 
     return (
         <div
-            className={`relative px-3 text-white text-[11px] sm:text-xs font-bold shadow-md select-none transition-all z-35 flex items-center justify-between gap-2 overflow-hidden ${
+            className={`relative px-3 sm:px-5 text-white text-sm sm:text-base md:text-lg font-black shadow-md select-none transition-all z-35 flex items-center justify-between gap-2 overflow-hidden ${
                 isChristmas
-                    ? 'pt-3 pb-2 bg-gradient-to-r from-red-900 via-rose-800 to-emerald-900 border-b border-amber-300/40'
-                    : 'py-2 bg-gradient-to-r from-red-800 via-red-600 to-amber-600 border-b border-yellow-300/60'
+                    ? 'pt-4 pb-2.5 sm:pt-4 sm:pb-3 bg-gradient-to-r from-red-900 via-rose-800 to-emerald-900 border-b-2 border-amber-300/60'
+                    : 'py-2.5 sm:py-3 bg-gradient-to-r from-red-800 via-red-600 to-amber-600 border-b border-yellow-300/60'
             }`}
         >
             {/* Vệt ánh sáng lướt nhẹ tạo độ lung linh */}
@@ -69,12 +69,12 @@ export default function FestiveBanner() {
                 </div>
             )}
 
-            <div className="relative z-10 flex items-center justify-center gap-1.5 sm:gap-2 flex-1 text-center min-w-0">
-                <Sparkles className="w-3.5 h-3.5 text-yellow-300 animate-pulse shrink-0 hidden sm:inline" aria-hidden="true" />
-                <p className="truncate tracking-wide drop-shadow-xs">
+            <div className="relative z-10 flex items-center justify-center gap-2 sm:gap-2.5 flex-1 text-center min-w-0">
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-300 animate-pulse shrink-0 hidden sm:inline" aria-hidden="true" />
+                <p className="truncate tracking-wide drop-shadow-sm leading-snug">
                     {bannerText}
                 </p>
-                <Sparkles className="w-3.5 h-3.5 text-yellow-300 animate-pulse shrink-0 hidden sm:inline" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-300 animate-pulse shrink-0 hidden sm:inline" aria-hidden="true" />
             </div>
 
             <button

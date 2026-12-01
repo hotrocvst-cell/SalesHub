@@ -191,7 +191,7 @@ export function useUserStoreCampaignFilter(
 
         // Nếu là tài khoản trải nghiệm, chỉ xem ST 10335
         if (currentUser?.is_guest) {
-            return [defaultUserStore || '10335 - AAR_BRV_VTA - 290 Trương Công Định'];
+            return [defaultUserStore || '10335 - AAR_HCM_TTN - 290 Trương Công Định'];
         }
 
         // Nếu là nhân viên thông thường, chỉ xem shop của mình
