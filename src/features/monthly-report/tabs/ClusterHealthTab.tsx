@@ -87,6 +87,7 @@ interface ClusterHealthTabProps {
     availableDates: string[];
     isAdmin: boolean;
     isGuest: boolean;
+    userRole?: string;
     canAccessStore: (store: string) => boolean;
     showToast: (msg: string, tone?: 'success' | 'error') => void;
     onRefreshData: () => void;
@@ -106,6 +107,7 @@ export default function ClusterHealthTab({
     availableDates,
     isAdmin,
     isGuest,
+    userRole,
     canAccessStore,
     showToast,
     onRefreshData,
@@ -120,7 +122,7 @@ export default function ClusterHealthTab({
     const [isTargetModalOpen, setIsTargetModalOpen] = useState<boolean>(false);
     const [isExportingImg, setIsExportingImg] = useState<boolean>(false);
 
-    const canConfigureTarget = !isGuest && isAdmin;
+    const canConfigureTarget = !isGuest && (isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(userRole || ''));
 
     // 1. TÍNH TOÁN DỮ LIỆU CÁC ST TRONG CỤM
     const allAccessibleClusterRows = useMemo<ClusterStoreRow[]>(() => {

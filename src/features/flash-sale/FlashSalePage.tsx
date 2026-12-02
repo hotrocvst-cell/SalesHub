@@ -237,7 +237,7 @@ export default function FlashSalePage() {
         const cleanName = cleanFlashSaleProductName(editForm.product_name.trim() || targetItem.product_name);
         const updatedItem: FlashSaleItem = {
             ...targetItem,
-            category_group: normalizeFlashSaleGroup(editForm.category_group.trim() || targetItem.category_group, cleanName),
+            category_group: editForm.category_group.trim() || targetItem.category_group,
             product_code: editForm.product_code.trim() || targetItem.product_code,
             product_name: cleanName,
             original_price: finalOrig,

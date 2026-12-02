@@ -205,6 +205,33 @@ function normalizeOcrStoreName(rawName: string): string {
 }
 
 /**
+ * Chuẩn hóa reportDate từ OCR (YYYY-MM-DD):
+ * Nếu Gemini đọc nhầm định dạng DD/MM/YYYY thành MM/DD/YYYY (ví dụ 02/12/2026 -> 2026-02-12)
+ * trong khi đảo lại (2026-12-02) khớp đúng với ngày hôm nay thì tự động hiệu chỉnh về ngày hôm nay.
+ */
+function normalizeOcrReportDate(rawDate?: string): string {
+    if (!rawDate) return '';
+    const trimmed = rawDate.trim();
+    const match = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!match) return trimmed;
+
+    const year = match[1];
+    const m = match[2].padStart(2, '0');
+    const d = match[3].padStart(2, '0');
+    const normalized = `${year}-${m}-${d}`;
+
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (normalized !== todayKey) {
+        const swapped = `${year}-${d}-${m}`;
+        if (swapped === todayKey) {
+            return todayKey;
+        }
+    }
+    return normalized;
+}
+
+/**
  * 1. TRÍCH XUẤT ẢNH DOANH THU QUY ĐỔI (MẪU THẺ MOBILE / BẢNG DOANH THU HỢP NHẤT)
  * Thông tin cần lấy: Doanh thu QĐ, DT Trả góp QĐ, Target, TB 3 Tháng, % TT Doanh thu
  */
@@ -228,13 +255,21 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
 2. BỎ QUA HOÀN TOÀN thẻ "Tổng" hoặc "Tổng (n dòng)".
 3. BỎ QUA HOÀN TOÀN các thẻ bị cắt mất phần tiêu đề tên ST ở mép trên cùng ảnh (không ghép nhầm số liệu của thẻ bị cắt vào thẻ phía dưới).
 4. Đọc ngày giờ cập nhật ở góc trên bên phải ảnh ("Cập nhật lúc: HH:mm:ss DD/MM/YYYY") để điền reportDate (YYYY-MM-DD) và reportTime (HH:mm:ss).
-5. Với mỗi thẻ ST đầy đủ tiêu đề, CHỈ lấy đúng 5 chỉ số sau (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn). Nếu chỉ số nào KHÔNG hiển thị trên thẻ (ví dụ thẻ đang ẩn TARGET, TB 3 THÁNG hoặc % TT DOANH THU), trả về 0, TUYỆT ĐỐI KHÔNG lấy số của dòng khác thay thế:
+5. Với mỗi thẻ ST đầy đủ tiêu đề, trích xuất đầy đủ các chỉ số sau (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn). Nếu chỉ số là dấu gạch ngang "—" hoặc không hiển thị trên thẻ thì trả về null (riêng các dòng doanh thu 0 thì trả về 0), TUYỆT ĐỐI KHÔNG lấy số của dòng khác thay thế:
    - storeRawName: Tên đầy đủ của ST trên dải tiêu đề thẻ
-   - revenueQd: Giá trị dòng "DOANH THU QĐ" (ví dụ: "6,554" -> 6554, "231" -> 231, "- 16" -> -16). LƯU Ý: Khi ST có nhập trả lớn hơn bán ra, "DOANH THU QĐ" có thể là SỐ ÂM (có dấu "-" phía trước, ví dụ "- 16" hoặc "-16") -> BẮT BUỘC giữ nguyên dấu âm (-16). KHÔNG nhầm với "DT TRẢ THẲNG QĐ", "DT NHẬP TRẢ QĐ" hay "DT DỰ KIẾN".
-   - installmentQd: Giá trị dòng "DT TRẢ GÓP QĐ" (ví dụ: "3,236" -> 3236, "189" -> 189, "0" -> 0).
-   - targetQd: Giá trị dòng "TARGET" (nếu không hiển thị trên thẻ thì trả về 0).
-   - avg3Months: Giá trị dòng "TB 3 THÁNG" (nếu không hiển thị trên thẻ thì trả về 0).
-   - pctGrowth: Giá trị dòng "% TT DOANH THU" ở cột phải (ví dụ: "+39.2%" -> 39.2, "- 10.5%" -> -10.5). Giữ nguyên dấu âm nếu là số âm, KHÔNG nhầm với "SSG" hay "% HT TARGET" (nếu không hiển thị "% TT DOANH THU" thì trả về 0).
+   - revenueQd: Giá trị dòng "DOANH THU QĐ" (ví dụ: "6,554" -> 6554, "470" -> 470, "- 16" -> -16). LƯU Ý: Giữ nguyên dấu âm nếu là số âm.
+   - installmentQd: Giá trị dòng "DT TRẢ GÓP QĐ" (ví dụ: "257" -> 257, "0" -> 0).
+   - directQd: Giá trị dòng "DT TRẢ THẲNG QĐ" (ví dụ: "212" -> 212, "0" -> 0).
+   - returnQd: Giá trị dòng "DT NHẬP TRẢ QĐ" (ví dụ: "37" -> 37, "0" -> 0).
+   - loanQd: Giá trị dòng "DT QĐ KHOẢN VAY" (ví dụ: "0" -> 0).
+   - forecastRevenue: Giá trị dòng "DT DỰ KIẾN" (ví dụ: "14,307" -> 14307).
+   - targetQd: Giá trị dòng "TARGET" (ví dụ: "12,818" -> 12818; nếu không hiển thị trả về 0).
+   - avg3Months: Giá trị dòng "TB 3 THÁNG" (nếu không hiển thị trả về 0).
+   - tlpvtc: Giá trị ô "TLPVTC" ở cột phải (ví dụ: "15.5%" -> 15.5; nếu là "—" hoặc không hiển thị trả về null).
+   - pctGrowth: Giá trị ô "% TT DOANH THU" ở cột phải (ví dụ: "+39.2%" -> 39.2, "- 10.5%" -> -10.5; nếu là "—" hoặc không hiển thị trả về null).
+   - pctDk: Giá trị ô "% HT DỰ KIẾN" ở cột phải (ví dụ: "111.6%" -> 111.6; nếu là "—" trả về null).
+   - pctTarget: Giá trị ô "% HT TARGET" ở cột phải (ví dụ: "3.7%" -> 3.7; nếu là "—" trả về null).
+   - ssg: Giá trị ô "SSG" ở cột phải (ví dụ: "- 32.3%" -> -32.3, "+38.1%" -> 38.1; nếu là "—" trả về null). Giữ nguyên dấu âm nếu có.
 
 Định dạng JSON trả về duy nhất:
 {
@@ -243,11 +278,19 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
   "stores": [
     {
       "storeRawName": "10335 - AAR_HCM_TTN - 290 Trương Công Định",
-      "revenueQd": 6554,
-      "installmentQd": 3236,
-      "targetQd": 12259,
-      "avg3Months": 4707,
-      "pctGrowth": 39.2
+      "revenueQd": 470,
+      "installmentQd": 257,
+      "directQd": 212,
+      "returnQd": 0,
+      "loanQd": 0,
+      "forecastRevenue": 14307,
+      "targetQd": 12818,
+      "avg3Months": 0,
+      "tlpvtc": null,
+      "pctGrowth": null,
+      "pctDk": 111.6,
+      "pctTarget": 3.7,
+      "ssg": -32.3
     }
   ]
 }`;
@@ -837,7 +880,7 @@ export async function extractAndMergeAllImages(
 
     qdResults.forEach(qdRes => {
         if (!qdRes) return;
-        if (qdRes.reportDate) detectedReportDate = qdRes.reportDate;
+        if (qdRes.reportDate) detectedReportDate = normalizeOcrReportDate(qdRes.reportDate);
         if (qdRes.reportTime) detectedReportTime = qdRes.reportTime;
 
         (qdRes.stores || []).forEach((st: any) => {
@@ -860,16 +903,39 @@ export async function extractAndMergeAllImages(
                 const val = cleanBiNumber(st.avg3Months);
                 if (val > 0 || store.avg3Months === 0) store.avg3Months = val;
             }
-            if (st.pctGrowth !== undefined && st.pctGrowth !== null) {
-                const val = cleanBiPercent(st.pctGrowth);
-                if (val !== 0 || store.pctGrowth === 0) store.pctGrowth = val;
+            if (st.directQd !== undefined && st.directQd !== null) {
+                store.directQd = cleanBiNumber(st.directQd);
+            }
+            if (st.returnQd !== undefined && st.returnQd !== null) {
+                store.returnQd = cleanBiNumber(st.returnQd);
+            }
+            if (st.loanQd !== undefined && st.loanQd !== null) {
+                store.loanQd = cleanBiNumber(st.loanQd);
+            }
+            if (st.forecastRevenue !== undefined && st.forecastRevenue !== null) {
+                store.forecastRevenue = cleanBiNumber(st.forecastRevenue);
+            }
+            if (st.tlpvtc !== undefined && st.tlpvtc !== null && String(st.tlpvtc).trim() !== '—') {
+                store.tlpvtc = cleanBiPercent(st.tlpvtc);
+            }
+            if (st.pctGrowth !== undefined && st.pctGrowth !== null && String(st.pctGrowth).trim() !== '—') {
+                store.pctGrowth = cleanBiPercent(st.pctGrowth);
+            }
+            if (st.pctDk !== undefined && st.pctDk !== null && String(st.pctDk).trim() !== '—') {
+                store.pctDk = cleanBiPercent(st.pctDk);
+            }
+            if (st.pctTarget !== undefined && st.pctTarget !== null && String(st.pctTarget).trim() !== '—') {
+                store.pctTarget = cleanBiPercent(st.pctTarget);
+            }
+            if (st.ssg !== undefined && st.ssg !== null && String(st.ssg).trim() !== '—') {
+                store.ssg = cleanBiPercent(st.ssg);
             }
         });
     });
 
     instResults.forEach(instRes => {
         if (!instRes) return;
-        if (!detectedReportDate && instRes.reportDate) detectedReportDate = instRes.reportDate;
+        if (!detectedReportDate && instRes.reportDate) detectedReportDate = normalizeOcrReportDate(instRes.reportDate);
         if (!detectedReportTime && instRes.reportTime) detectedReportTime = instRes.reportTime;
 
         (instRes.stores || []).forEach(st => {
@@ -945,7 +1011,7 @@ export async function extractAndMergeAllImages(
 
         emuResults.forEach(emuRes => {
             if (!emuRes) return;
-            if (!detectedReportDate && emuRes.reportDate) detectedReportDate = emuRes.reportDate;
+            if (!detectedReportDate && emuRes.reportDate) detectedReportDate = normalizeOcrReportDate(emuRes.reportDate);
             if (!detectedReportTime && emuRes.reportTime) detectedReportTime = emuRes.reportTime;
             if (emuRes.isRealtime) isDetectedRealtime = true;
             if (emuRes.targetType) detectedTargetType = emuRes.targetType;

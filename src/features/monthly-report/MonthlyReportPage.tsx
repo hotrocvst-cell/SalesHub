@@ -544,15 +544,17 @@ export default function MonthlyReportPage() {
                                             <Camera className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
                                             <span>Nạp Số Liệu LK</span>
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => navigate('/cau-hinh-st')}
-                                            className="text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2.5 py-1 min-h-[30px] rounded-lg flex items-center gap-1.5 transition cursor-pointer"
-                                            title="Cấu hình chỉ tiêu và tham số ST"
-                                        >
-                                            <Target className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
-                                            <span>Cấu Hình ST</span>
-                                        </button>
+                                        {(isAdmin || currentUser?.role === 'QUAN_LY') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate('/cau-hinh-sieu-thi-nhan-vien')}
+                                                className="text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2.5 py-1 min-h-[30px] rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+                                                title="Cấu hình chỉ tiêu và tham số ST"
+                                            >
+                                                <Target className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                                                <span>Cấu Hình ST</span>
+                                            </button>
+                                        )}
                                     </>
                                 )}
                             </div>
@@ -704,6 +706,7 @@ export default function MonthlyReportPage() {
                             availableDates={availableDates}
                             isAdmin={isAdmin}
                             isGuest={isGuest}
+                            userRole={currentUser?.role}
                             canAccessStore={canAccessStore}
                             showToast={showToast}
                             onRefreshData={loadAllMonthlyData}

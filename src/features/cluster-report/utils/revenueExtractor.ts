@@ -25,6 +25,15 @@ export interface ExtractedStoreRevenue {
     pctGrowth?: number;         // % Tăng trưởng so với TB 3 tháng
     installmentRevenue?: number;// DT trả góp (Triệu đồng)
     installmentRate?: number;   // % Trả góp
+    installmentQd?: number;     // DT Trả góp QĐ (Triệu đồng)
+    directQd?: number;          // DT Trả thẳng QĐ (Triệu đồng)
+    returnQd?: number;          // DT Nhập trả QĐ (Triệu đồng)
+    loanQd?: number;            // DT QĐ Khoản vay (Triệu đồng)
+    forecastRevenue?: number;   // DT Dự kiến (Triệu đồng)
+    tlpvtc?: number;            // Tỷ lệ phục vụ tài chính / TLPVTC (%)
+    pctDk?: number;             // % HT Dự kiến
+    pctTarget?: number;         // % HT Target
+    ssg?: number;               // Same Store Growth / SSG (%)
 }
 
 export function extractStoreRevenueDetails(
@@ -35,9 +44,28 @@ export function extractStoreRevenueDetails(
 
     const lines = rawRevenue.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
-    // Xử lý chuỗi riêng lẻ 1 ST (được tạo bởi hệ thống OCR hoặc nhập liệu ngắn)
-    if (lines.length <= 6 && (rawRevenue.includes('DTQĐ:') || rawRevenue.includes('DTQD:') || rawRevenue.includes('DT Thực:') || rawRevenue.includes('DT Thuc:'))) {
-        const qdMatch = rawRevenue.match(/DTQĐ:\s*([\d,.]+)/i) || rawRevenue.match(/DTQD:\s*([\d,.]+)/i);
+    // Helper parse số an toàn từ regex
+    const parseOptNum = (regex: RegExp): number | undefined => {
+        const m = rawRevenue.match(regex);
+        if (!m) return undefined;
+        const cleaned = m[1].replace(/\s+/g, '').replace(/,/g, '');
+        const num = parseFloat(cleaned);
+        return Number.isFinite(num) ? num : undefined;
+    };
+
+    // Xử lý chuỗi riêng lẻ 1 ST (được tạo bởi hệ thống OCR hoặc nhập liệu dạng key: value)
+    if (
+        lines.length <= 25 &&
+        (rawRevenue.includes('DTQĐ:') ||
+            rawRevenue.includes('DTQD:') ||
+            rawRevenue.includes('DOANH THU QĐ:') ||
+            rawRevenue.includes('DT Thực:') ||
+            rawRevenue.includes('DT Thuc:'))
+    ) {
+        const qdMatch =
+            rawRevenue.match(/DTQĐ:\s*([\d,.]+)/i) ||
+            rawRevenue.match(/DTQD:\s*([\d,.]+)/i) ||
+            rawRevenue.match(/DOANH\s*THU\s*QĐ:\s*([\d,.]+)/i);
         const realMatch = rawRevenue.match(/DT\s*Th[ựu]c:\s*([\d,.]+)/i);
         const tgMatch = rawRevenue.match(/Target:\s*([\d,.]+)/i);
         const instMatch = rawRevenue.match(/(?:^|[|\n])\s*(?:DT\s*)?Tr[ảa]\s*g[óo]p(?:\s*QĐ|\s*QD)?:\s*([\d,.]+)/i);
@@ -53,12 +81,22 @@ export function extractStoreRevenueDetails(
         const avg3Val = avg3Match ? parseFloat(avg3Match[1].replace(/,/g, '')) || undefined : undefined;
         const pctGrowthVal = pctGrowthMatch ? parseFloat(pctGrowthMatch[1].replace(/\s+/g, '').replace(/,/g, '')) : undefined;
 
+        const installmentQd = parseOptNum(/(?:^|[|\n])\s*DT\s*Tr[ảa]\s*g[óo]p\s*(?:QĐ|QD):\s*([\d,.]+)/i);
+        const directQd = parseOptNum(/(?:^|[|\n])\s*DT\s*Tr[ảa]\s*th[ẳa]ng\s*(?:QĐ|QD):\s*([\d,.]+)/i);
+        const returnQd = parseOptNum(/(?:^|[|\n])\s*DT\s*Nh[ậa]p\s*tr[ảa]\s*(?:QĐ|QD):\s*([\d,.]+)/i);
+        const loanQd = parseOptNum(/(?:^|[|\n])\s*DT\s*(?:QĐ|QD)\s*Kho[ảa]n\s*vay:\s*([\d,.]+)/i);
+        const forecastRevenue = parseOptNum(/(?:^|[|\n])\s*DT\s*D[ựư]\s*ki[ếe]n:\s*([\d,.]+)/i);
+        const tlpvtc = parseOptNum(/(?:^|[|\n])\s*TLPVTC:\s*([\d,.]+)%?/i);
+        const pctDk = parseOptNum(/(?:^|[|\n])\s*%\s*HT\s*D[ựư]\s*ki[ếe]n:\s*([\d,.]+)%?/i);
+        const pctTarget = parseOptNum(/(?:^|[|\n])\s*%\s*HT\s*Target:\s*([\d,.]+)%?/i);
+        const ssg = parseOptNum(/(?:^|[|\n])\s*SSG:\s*([+-]?\s*[\d,.]+)%?/i);
+
         // Trích xuất riêng biệt Target DTQĐ vs Target DT Thực nếu chuỗi chứa cả 2
         let targetQd: number | undefined;
         let targetReal: number | undefined;
 
         for (const line of lines) {
-            if (line.includes('DTQĐ:') || line.includes('DTQD:')) {
+            if (line.includes('DTQĐ:') || line.includes('DTQD:') || line.includes('DOANH THU QĐ:')) {
                 const tgQdMatch = line.match(/Target:\s*([\d,.]+)/i);
                 if (tgQdMatch) targetQd = parseFloat(tgQdMatch[1].replace(/,/g, '')) || undefined;
             }
@@ -80,7 +118,16 @@ export function extractStoreRevenueDetails(
                 avg3Months: avg3Val,
                 pctGrowth: (pctGrowthVal !== undefined && !isNaN(pctGrowthVal)) ? pctGrowthVal : undefined,
                 installmentRevenue: instVal,
-                installmentRate: instRateVal
+                installmentRate: instRateVal,
+                installmentQd,
+                directQd,
+                returnQd,
+                loanQd,
+                forecastRevenue,
+                tlpvtc,
+                pctDk,
+                pctTarget,
+                ssg
             };
         }
     }
@@ -296,7 +343,16 @@ export function extractStoreRevenueDetailsWithReal(
                 avg3Months: realExtracted.avg3Months ?? qdExtracted.avg3Months,
                 pctGrowth: realExtracted.pctGrowth ?? qdExtracted.pctGrowth,
                 installmentRevenue: instRev,
-                installmentRate: realInstRate
+                installmentRate: realInstRate,
+                installmentQd: qdExtracted.installmentQd ?? realExtracted.installmentQd,
+                directQd: qdExtracted.directQd ?? realExtracted.directQd,
+                returnQd: qdExtracted.returnQd ?? realExtracted.returnQd,
+                loanQd: qdExtracted.loanQd ?? realExtracted.loanQd,
+                forecastRevenue: qdExtracted.forecastRevenue ?? realExtracted.forecastRevenue,
+                tlpvtc: realExtracted.tlpvtc ?? qdExtracted.tlpvtc,
+                pctDk: qdExtracted.pctDk ?? realExtracted.pctDk,
+                pctTarget: qdExtracted.pctTarget ?? realExtracted.pctTarget,
+                ssg: qdExtracted.ssg ?? realExtracted.ssg
             };
         } else if (qdExtracted) {
             return qdExtracted;

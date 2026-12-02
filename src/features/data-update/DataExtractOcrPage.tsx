@@ -110,9 +110,9 @@ function convertBusinessRecordsToStoreReportingData(records: BusinessDayRecord[]
         const avg3Months = meta?.avg3Months !== undefined
             ? Number(meta.avg3Months) || 0
             : (extracted?.avg3Months ?? (realInfo ? Number(realInfo.avg3MonthsReal) || 0 : 0));
-        const pctGrowth = meta?.pctGrowth !== undefined
-            ? Number(meta.pctGrowth) || 0
-            : (extracted?.pctGrowth ?? 0);
+        const pctGrowth = meta?.pctGrowth !== undefined && meta?.pctGrowth !== null
+            ? Number(meta.pctGrowth)
+            : extracted?.pctGrowth;
         const installmentRate = meta?.installmentRate !== undefined
             ? Number(meta.installmentRate) || 0
             : (realInfo?.installmentRateReal !== undefined
@@ -125,9 +125,17 @@ function convertBusinessRecordsToStoreReportingData(records: BusinessDayRecord[]
             storeShortName: getShortStoreName(r.storeName),
             revenueQd: Number(r.revenueActual) || 0,
             installmentQd,
+            directQd: meta?.directQd !== undefined ? Number(meta.directQd) : extracted?.directQd,
+            returnQd: meta?.returnQd !== undefined ? Number(meta.returnQd) : extracted?.returnQd,
+            loanQd: meta?.loanQd !== undefined ? Number(meta.loanQd) : extracted?.loanQd,
+            forecastRevenue: meta?.forecastRevenue !== undefined ? Number(meta.forecastRevenue) : extracted?.forecastRevenue,
             targetQd: Number(r.revenueTarget) || 0,
             avg3Months,
             pctGrowth,
+            tlpvtc: meta?.tlpvtc !== undefined ? Number(meta.tlpvtc) : extracted?.tlpvtc,
+            pctDk: meta?.pctDk !== undefined ? Number(meta.pctDk) : extracted?.pctDk,
+            pctTarget: meta?.pctTarget !== undefined ? Number(meta.pctTarget) : extracted?.pctTarget,
+            ssg: meta?.ssg !== undefined ? Number(meta.ssg) : extracted?.ssg,
             installmentRate,
             emulations: emus
         };
@@ -446,26 +454,53 @@ export default function DataExtractOcrPage() {
                     };
                 });
 
-                // Lưu kèm metadata mới (DT Trả góp QĐ, TB 3 Tháng, % TT Doanh thu, % Tỷ trọng trả góp)
+                // Lưu kèm metadata mới (đầy đủ 13 chỉ số thẻ mobile + % Tỷ trọng trả góp)
                 const safeInstallmentQd = Number(st.installmentQd) || 0;
                 const safeInstallmentRate = Math.min(999.99, Math.max(0, Number(st.installmentRate) || 0));
                 const safeAvg3Months = Number(st.avg3Months) || 0;
-                const safePctGrowth = Number(st.pctGrowth) || 0;
+                const safePctGrowth = st.pctGrowth !== undefined && st.pctGrowth !== null ? Number(st.pctGrowth) : undefined;
 
                 emulationSummary['__revenue_meta'] = {
                     storeName: st.storeRawName,
                     installmentQd: safeInstallmentQd,
+                    directQd: st.directQd,
+                    returnQd: st.returnQd,
+                    loanQd: st.loanQd,
+                    forecastRevenue: st.forecastRevenue,
                     avg3Months: safeAvg3Months,
                     pctGrowth: safePctGrowth,
+                    tlpvtc: st.tlpvtc,
+                    pctDk: st.pctDk,
+                    pctTarget: st.pctTarget,
+                    ssg: st.ssg,
                     installmentRate: safeInstallmentRate
                 };
 
-                const rawForecastRate = (st.targetQd > 0 && passedDays > 0)
-                    ? ((st.revenueQd / passedDays * totalDays) / st.targetQd) * 100
-                    : 0;
+                const rawForecastRate = st.pctDk !== undefined && st.pctDk !== null
+                    ? Number(st.pctDk)
+                    : ((st.targetQd > 0 && passedDays > 0)
+                        ? ((st.revenueQd / passedDays * totalDays) / st.targetQd) * 100
+                        : 0);
                 const safeForecastRate = Math.min(9999.99, Math.max(0, Number(rawForecastRate.toFixed(2))));
 
-                const combinedRawRevenue = `${st.storeRawName}\nDTQĐ: ${st.revenueQd} | Target: ${st.targetQd} | DT Trả góp QĐ: ${safeInstallmentQd} | TB 3 Tháng: ${safeAvg3Months} | % TT Doanh thu: ${safePctGrowth}% | % Tỷ trọng trả góp: ${safeInstallmentRate}%`;
+                const rawParts = [
+                    `DTQĐ: ${st.revenueQd}`,
+                    `Target: ${st.targetQd}`,
+                    `DT Trả góp QĐ: ${safeInstallmentQd}`,
+                    st.directQd !== undefined ? `DT Trả thẳng QĐ: ${st.directQd}` : null,
+                    st.returnQd !== undefined ? `DT Nhập trả QĐ: ${st.returnQd}` : null,
+                    st.loanQd !== undefined ? `DT QĐ Khoản vay: ${st.loanQd}` : null,
+                    st.forecastRevenue !== undefined ? `DT Dự kiến: ${st.forecastRevenue}` : null,
+                    `TB 3 Tháng: ${safeAvg3Months}`,
+                    safePctGrowth !== undefined ? `% TT Doanh thu: ${safePctGrowth}%` : null,
+                    st.tlpvtc !== undefined ? `TLPVTC: ${st.tlpvtc}%` : null,
+                    st.pctDk !== undefined ? `% HT Dự kiến: ${st.pctDk}%` : null,
+                    st.pctTarget !== undefined ? `% HT Target: ${st.pctTarget}%` : null,
+                    st.ssg !== undefined ? `SSG: ${st.ssg}%` : null,
+                    `% Tỷ trọng trả góp: ${safeInstallmentRate}%`
+                ].filter(Boolean);
+
+                const combinedRawRevenue = `${st.storeRawName}\n${rawParts.join(' | ')}`;
 
                 return {
                     storeName: st.storeRawName || st.storeShortName,

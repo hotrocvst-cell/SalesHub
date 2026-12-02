@@ -646,18 +646,36 @@ export function getLocalDateKey(dateInput?: string | Date): string {
 }
 
 /**
- * Lấy ngày local YYYY-MM-DD của một phiên Realtime (ưu tiên screenshot_time_str dạng DD/MM/YYYY)
+ * Lấy ngày local YYYY-MM-DD của một phiên Realtime (ưu tiên screenshot_time_str dạng DD/MM/YYYY,
+ * tự động hiệu chỉnh nếu screenshot_time_str bị đảo MM/DD so với session_time/updated_at thực tế)
  */
 export function getSessionLocalDateKey(session: RealtimeStoreSessionRecord): string {
+    const fallbackDateKey = getLocalDateKey(session.session_time || session.updated_at);
     const rawStr = (session.screenshot_time_str || '').trim();
-    const dmyMatch = rawStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-    if (dmyMatch) {
-        const day = dmyMatch[1].padStart(2, '0');
-        const month = dmyMatch[2].padStart(2, '0');
-        const year = dmyMatch[3];
-        return `${year}-${month}-${day}`;
+    const dateMatch = rawStr.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (dateMatch) {
+        const p1 = dateMatch[1].padStart(2, '0');
+        const p2 = dateMatch[2].padStart(2, '0');
+        const year = dateMatch[3];
+        const dmyKey = `${year}-${p2}-${p1}`;
+        const mdyKey = `${year}-${p1}-${p2}`;
+
+        if (dmyKey === fallbackDateKey) {
+            return dmyKey;
+        }
+        // Nếu chuỗi ngày trên ảnh bị đảo DD/MM <-> MM/DD (ví dụ 12/02/2026 thay vì 02/12/2026)
+        // nhưng khớp chính xác với ngày tạo/cập nhật phiên thực tế thì ưu tiên ngày thực tế
+        if (Number(p1) >= 1 && Number(p1) <= 12 && Number(p2) >= 1 && Number(p2) <= 31 && mdyKey === fallbackDateKey) {
+            return mdyKey;
+        }
+        if (Number(p2) >= 1 && Number(p2) <= 12) {
+            return dmyKey;
+        }
+        if (Number(p1) >= 1 && Number(p1) <= 12) {
+            return mdyKey;
+        }
     }
-    return getLocalDateKey(session.session_time || session.updated_at);
+    return fallbackDateKey;
 }
 
 /**

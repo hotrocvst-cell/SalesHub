@@ -14,6 +14,7 @@ import {
     formatRemainingTarget
 } from '../../../core/lib/formatters';
 import type { BusinessDayRecord, CampaignDictItem } from '../../../core/lib/storage';
+import { extractStoreRevenueDetailsWithReal } from '../../cluster-report/utils/revenueExtractor';
 import type { AssessmentTemplate } from '../../../shared/components/report/ReportAssessmentModal';
 import {
     Store,
@@ -21,12 +22,16 @@ import {
     AlertCircle,
     Trophy,
     ArrowUpDown,
+    ArrowUpRight,
+    ArrowDownRight,
     Filter,
     Copy,
     Coins,
     Award,
     CheckCircle2,
-    Calendar
+    Calendar,
+    Target,
+    Layers
 } from 'lucide-react';
 
 export interface EmulationRowItem {
@@ -356,7 +361,173 @@ export default function MonthlyEmulationTab({
         }
     }, [onRegisterExportHandler, handleCaptureAction]);
 
-    if (!currentRecord) {
+    // 6. TỔNG HỢP CHỈ SỐ KPI CHI TIẾT (HỖ TRỢ CẢ ĐƠN ST & TOÀN CỤM)
+    const kpiSummary = useMemo(() => {
+        if (!currentRecord) return null;
+
+        const passedDays = Number(currentRecord.passedDays) || 0;
+        const totalDays = Number(currentRecord.totalDays) || 30;
+        const baseActual = Number(currentRecord.revenueActual) || 0;
+        const baseTarget = Number(currentRecord.revenueTarget) || 0;
+        const baseInstallment = Number(currentRecord.revenueInstallment) || 0;
+        const baseInstallmentRate = Number(currentRecord.installmentRate) || 0;
+        const basePctHt = baseTarget > 0 ? (baseActual / baseTarget) * 100 : 0;
+        const basePctDk = typeof currentRecord.forecastCompletionRate === 'number'
+            ? currentRecord.forecastCompletionRate
+            : basePctHt;
+
+        if (!isAllMode) {
+            const ext = extractStoreRevenueDetailsWithReal(currentRecord.rawRevenue, currentRecord.storeName);
+            const revQd = ext?.revenueQd || baseActual;
+            const revTarget = ext?.targetQd || ext?.revenueTarget || baseTarget;
+            const pctHt = ext?.pctTarget ?? (revTarget > 0 ? (revQd / revTarget) * 100 : basePctHt);
+            const pctDk = ext?.pctDk ?? basePctDk;
+            const forecastRev = ext?.forecastRevenue ?? (revTarget > 0 && pctDk > 0
+                ? (pctDk / 100) * revTarget
+                : (passedDays > 0 ? (revQd / passedDays) * totalDays : revQd));
+            const instQd = ext?.installmentQd ?? (baseInstallment > 0 ? baseInstallment : undefined);
+            const instRate = ext?.installmentRate ?? (baseInstallmentRate > 0 ? baseInstallmentRate : (revQd > 0 && instQd !== undefined ? (instQd / revQd) * 100 : 0));
+
+            return {
+                revenueQd: revQd,
+                revenueTarget: revTarget,
+                forecastRevenue: forecastRev,
+                pctHt,
+                pctDk,
+                installmentQd: instQd,
+                directQd: ext?.directQd,
+                returnQd: ext?.returnQd,
+                loanQd: ext?.loanQd,
+                installmentRate: instRate,
+                tlpvtc: ext?.tlpvtc,
+                ssg: ext?.ssg,
+                pctGrowth: ext?.pctGrowth,
+                avg3Months: ext?.avg3Months ?? 0,
+                storeBreakdowns: [] as Array<{
+                    storeName: string;
+                    shortName: string;
+                    revenueQd: number;
+                    sharePct: number;
+                    forecastRevenue: number;
+                    pctDk: number;
+                    ssg?: number;
+                    tlpvtc?: number;
+                }>
+            };
+        }
+
+        const memberStores = recordsInActiveDay.filter(r => {
+            const sName = getShortStoreName(r.storeName);
+            if (sName === 'Tổng' || /^(tổng|tong)/i.test(r.storeName)) return false;
+            return isAdmin || canAccessStore(r.storeName) || canAccessStore(sName);
+        });
+
+        let sumInstQd = 0;
+        let hasInstQd = false;
+        let sumDirectQd = 0;
+        let hasDirectQd = false;
+        let sumReturnQd = 0;
+        let hasReturnQd = false;
+        let sumLoanQd = 0;
+        let hasLoanQd = false;
+        let sumForecast = 0;
+        let sumAvg3M = 0;
+
+        let tlpvtcWeighted = 0;
+        let tlpvtcWeight = 0;
+        let ssgWeighted = 0;
+        let ssgWeight = 0;
+        let growthWeighted = 0;
+        let growthWeight = 0;
+
+        const rawBreakdowns = memberStores.map(r => {
+            const ext = extractStoreRevenueDetailsWithReal(r.rawRevenue, r.storeName);
+            const sRevQd = ext?.revenueQd || Number(r.revenueActual) || 0;
+            const sTarget = ext?.targetQd || ext?.revenueTarget || Number(r.revenueTarget) || 0;
+            const sPctDk = ext?.pctDk ?? (typeof r.forecastCompletionRate === 'number'
+                ? r.forecastCompletionRate
+                : (sTarget > 0 ? (sRevQd / sTarget) * 100 : 0));
+            const sForecast = ext?.forecastRevenue ?? (sTarget > 0 && sPctDk > 0
+                ? (sPctDk / 100) * sTarget
+                : (passedDays > 0 ? (sRevQd / passedDays) * totalDays : sRevQd));
+
+            const sInst = ext?.installmentQd ?? (Number(r.revenueInstallment) > 0 ? Number(r.revenueInstallment) : undefined);
+            if (sInst !== undefined) {
+                sumInstQd += sInst;
+                hasInstQd = true;
+            }
+            if (ext?.directQd !== undefined) {
+                sumDirectQd += ext.directQd;
+                hasDirectQd = true;
+            }
+            if (ext?.returnQd !== undefined) {
+                sumReturnQd += ext.returnQd;
+                hasReturnQd = true;
+            }
+            if (ext?.loanQd !== undefined) {
+                sumLoanQd += ext.loanQd;
+                hasLoanQd = true;
+            }
+            sumForecast += sForecast;
+            if (ext?.avg3Months) sumAvg3M += ext.avg3Months;
+
+            const weight = sRevQd > 0 ? sRevQd : 1;
+            if (ext?.tlpvtc !== undefined) {
+                tlpvtcWeighted += ext.tlpvtc * weight;
+                tlpvtcWeight += weight;
+            }
+            if (ext?.ssg !== undefined) {
+                ssgWeighted += ext.ssg * weight;
+                ssgWeight += weight;
+            }
+            if (ext?.pctGrowth !== undefined) {
+                growthWeighted += ext.pctGrowth * weight;
+                growthWeight += weight;
+            }
+
+            return {
+                storeName: r.storeName,
+                shortName: getShortStoreName(r.storeName),
+                revenueQd: sRevQd,
+                forecastRevenue: sForecast,
+                pctDk: sPctDk,
+                ssg: ext?.ssg,
+                tlpvtc: ext?.tlpvtc
+            };
+        });
+
+        const totalRevQd = baseActual > 0 ? baseActual : rawBreakdowns.reduce((s, x) => s + x.revenueQd, 0);
+        const storeBreakdowns = rawBreakdowns
+            .map(s => ({
+                ...s,
+                sharePct: totalRevQd > 0 ? (s.revenueQd / totalRevQd) * 100 : 0
+            }))
+            .sort((a, b) => b.revenueQd - a.revenueQd);
+
+        const finalForecast = sumForecast > 0
+            ? sumForecast
+            : (baseTarget > 0 && basePctDk > 0 ? (basePctDk / 100) * baseTarget : (passedDays > 0 ? (totalRevQd / passedDays) * totalDays : totalRevQd));
+
+        return {
+            revenueQd: totalRevQd,
+            revenueTarget: baseTarget,
+            forecastRevenue: finalForecast,
+            pctHt: basePctHt,
+            pctDk: basePctDk,
+            installmentQd: hasInstQd ? sumInstQd : (baseInstallment > 0 ? baseInstallment : undefined),
+            directQd: hasDirectQd ? sumDirectQd : undefined,
+            returnQd: hasReturnQd ? sumReturnQd : undefined,
+            loanQd: hasLoanQd ? sumLoanQd : undefined,
+            installmentRate: baseInstallmentRate > 0 ? baseInstallmentRate : (totalRevQd > 0 && hasInstQd ? (sumInstQd / totalRevQd) * 100 : 0),
+            tlpvtc: tlpvtcWeight > 0 ? tlpvtcWeighted / tlpvtcWeight : undefined,
+            ssg: ssgWeight > 0 ? ssgWeighted / ssgWeight : undefined,
+            pctGrowth: growthWeight > 0 ? growthWeighted / growthWeight : undefined,
+            avg3Months: sumAvg3M,
+            storeBreakdowns
+        };
+    }, [currentRecord, isAllMode, recordsInActiveDay, isAdmin, canAccessStore]);
+
+    if (!currentRecord || !kpiSummary) {
         return (
             <div className="bg-white p-12 sm:p-16 rounded-3xl border border-slate-200 text-center space-y-4 shadow-sm">
                 <div className="w-14 h-14 bg-amber-50 text-amber-700 rounded-2xl flex items-center justify-center mx-auto border border-amber-200">
@@ -374,17 +545,22 @@ export default function MonthlyEmulationTab({
         );
     }
 
-    const hasInstallment = (currentRecord.installmentRate || 0) > 0;
-    const targetRev = Number(currentRecord.revenueTarget) || 0;
-    const actualRev = Number(currentRecord.revenueActual) || 0;
-    const pctHT = targetRev > 0 ? (actualRev / targetRev * 100) : 0;
-    const pctDK = typeof currentRecord.forecastCompletionRate === 'number'
-        ? currentRecord.forecastCompletionRate
-        : pctHT;
+    const progressBarWidth = Math.min(100, Math.max(0, kpiSummary.pctHt));
+    const dkToneClass = kpiSummary.pctDk >= 100
+        ? 'text-emerald-700'
+        : kpiSummary.pctDk >= 80
+            ? 'text-amber-700'
+            : 'text-rose-700';
+    const dkBadgeClass = kpiSummary.pctDk >= 100
+        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+        : kpiSummary.pctDk >= 80
+            ? 'bg-amber-100 text-amber-800 border-amber-200'
+            : 'bg-rose-100 text-rose-800 border-rose-200';
+    const dkLabel = kpiSummary.pctDk >= 100 ? 'Vượt đích' : kpiSummary.pctDk >= 80 ? 'Cận đích' : 'Cần tăng tốc';
 
     return (
         <div className="space-y-4">
-            {/* VÙNG CHỤP ẢNH BÁO CÁO (BANNER + 6 THẺ KPI + BẢNG 24 NGÀNH HÀNG) */}
+            {/* VÙNG CHỤP ẢNH BÁO CÁO (BANNER + KHỐI KPI 3 TẦNG + BẢNG 24 NGÀNH HÀNG) */}
             <div
                 ref={reportRef}
                 data-capture-target="true"
@@ -413,89 +589,237 @@ export default function MonthlyEmulationTab({
                     </div>
                 </div>
 
-                {/* 2. KHỐI 6 CARD KPI TỔNG HỢP */}
-                <div className={`grid grid-cols-2 ${hasInstallment ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-2 lg:grid-cols-5'} gap-2.5 sm:gap-3`}>
-                    {/* Thẻ 1: DTQĐ Thực Hiện */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                            DTQĐ Thực Hiện
-                        </div>
-                        <div className="text-base sm:text-lg font-black text-slate-900 mt-1 tabular-nums">
-                            {formatValue(actualRev)}
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                            Target: <b className="text-slate-700 tabular-nums">{formatValue(targetRev)}</b>
-                        </div>
-                    </div>
-
-                    {/* Thẻ 2: DT Thực */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                            Doanh Thu Thực
-                        </div>
-                        <div className="text-base sm:text-lg font-black text-slate-900 mt-1 tabular-nums">
-                            {formatValue(actualRev)}
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                            Tỷ trọng: <b className="text-slate-700">100%</b>
-                        </div>
-                    </div>
-
-                    {/* Thẻ 3: Dự Kiến Hoàn Thành */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                            Dự Kiến Hoàn Thành
-                        </div>
-                        <div className={`text-base sm:text-lg font-black mt-1 tabular-nums ${pctDK >= 100 ? 'text-emerald-700' : pctDK >= 80 ? 'text-amber-700' : 'text-rose-700'}`}>
-                            {pctDK.toFixed(1)}%
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                            Trạng thái: <b className={pctDK >= 100 ? 'text-emerald-700' : pctDK >= 80 ? 'text-amber-700' : 'text-rose-700'}>
-                                {pctDK >= 100 ? 'Vượt đích' : pctDK >= 80 ? 'Cận đích' : 'Cần tăng tốc'}
-                            </b>
-                        </div>
-                    </div>
-
-                    {/* Thẻ 4: Trả Chậm (nếu có) */}
-                    {hasInstallment && (
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                            <div className="text-[10px] sm:text-[11px] font-bold text-purple-700 uppercase tracking-wider truncate">
-                                Trả Chậm
+                {/* 2. KHỐI KPI TỔNG HỢP 3 TẦNG */}
+                <div className="space-y-2.5 sm:space-y-3">
+                    {/* TẦNG 1: HERO DOANH THU QĐ (2/3) + TIẾN ĐỘ & DỰ KIẾN (1/3) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                        {/* Thẻ 1 (Hero): Doanh Thu QĐ & Cơ Cấu */}
+                        <div className="sm:col-span-2 bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200 space-y-2.5">
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                                        <Coins className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                        <span>Doanh Thu QĐ</span>
+                                    </div>
+                                    <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1 tabular-nums tracking-tight">
+                                        {formatValue(kpiSummary.revenueQd)}
+                                    </div>
+                                </div>
+                                <div className="text-right space-y-0.5 shrink-0">
+                                    <div className="text-[11px] text-slate-600 tabular-nums">
+                                        Target: <b className="text-slate-900 font-bold">{formatValue(kpiSummary.revenueTarget)}</b>
+                                    </div>
+                                    <div className="text-[11px] text-slate-600 tabular-nums">
+                                        DT Dự kiến: <b className="text-blue-800 font-bold">{formatValue(kpiSummary.forecastRevenue)}</b>
+                                    </div>
+                                </div>
                             </div>
-                            <div className="text-base sm:text-lg font-black text-purple-900 mt-1 tabular-nums">
-                                {formatValue(Number(currentRecord.revenueInstallment) || 0)}
+
+                            {/* Thanh tiến độ HT Target */}
+                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden" aria-hidden="true">
+                                <div
+                                    className={`h-full rounded-full transition-all ${kpiSummary.pctDk >= 100 ? 'bg-emerald-600' : kpiSummary.pctDk >= 80 ? 'bg-amber-500' : 'bg-blue-600'}`}
+                                    style={{ width: `${progressBarWidth}%` }}
+                                />
                             </div>
-                            <div className="text-[10px] text-purple-700 mt-0.5 truncate">
-                                Tỷ lệ: <b className="tabular-nums">{Number(currentRecord.installmentRate).toFixed(1)}%</b>
+
+                            {/* Dải 4 chip cơ cấu DTQĐ */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-semibold text-slate-600 truncate">Trả góp QĐ</span>
+                                    <span className="text-xs font-black text-slate-900 tabular-nums shrink-0">
+                                        {kpiSummary.installmentQd !== undefined ? formatValue(kpiSummary.installmentQd) : '—'}
+                                    </span>
+                                </div>
+                                <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-semibold text-slate-600 truncate">Trả thẳng QĐ</span>
+                                    <span className="text-xs font-black text-slate-900 tabular-nums shrink-0">
+                                        {kpiSummary.directQd !== undefined ? formatValue(kpiSummary.directQd) : '—'}
+                                    </span>
+                                </div>
+                                <div className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 ${(kpiSummary.returnQd || 0) > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
+                                    <span className={`text-[10px] font-semibold truncate ${(kpiSummary.returnQd || 0) > 0 ? 'text-amber-800' : 'text-slate-600'}`}>Nhập trả QĐ</span>
+                                    <span className={`text-xs font-black tabular-nums shrink-0 ${(kpiSummary.returnQd || 0) > 0 ? 'text-amber-900' : 'text-slate-500'}`}>
+                                        {kpiSummary.returnQd !== undefined ? formatValue(kpiSummary.returnQd) : '—'}
+                                    </span>
+                                </div>
+                                <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-center justify-between gap-1.5">
+                                    <span className="text-[10px] font-semibold text-slate-600 truncate">Khoản vay QĐ</span>
+                                    <span className={`text-xs font-black tabular-nums shrink-0 ${(kpiSummary.loanQd || 0) > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
+                                        {kpiSummary.loanQd !== undefined ? formatValue(kpiSummary.loanQd) : '—'}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Thẻ 2: Tiến Độ & Dự Kiến */}
+                        <div className="bg-slate-50 p-3.5 sm:p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3 sm:block sm:space-y-2.5">
+                            <div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                                        <Target className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                        <span>% HT Dự Kiến</span>
+                                    </span>
+                                    <span className={`hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-md border ${dkBadgeClass}`}>
+                                        {dkLabel}
+                                    </span>
+                                </div>
+                                <div className={`text-2xl font-black mt-1 tabular-nums tracking-tight ${dkToneClass}`}>
+                                    {kpiSummary.pctDk.toFixed(1)}%
+                                </div>
+                            </div>
+                            <div className="text-right sm:text-left space-y-1 sm:pt-2 sm:border-t sm:border-slate-200">
+                                <div className="text-[11px] text-slate-600 flex items-center justify-end sm:justify-between gap-2">
+                                    <span>% HT Target:</span>
+                                    <b className="text-slate-900 font-black tabular-nums">{kpiSummary.pctHt.toFixed(1)}%</b>
+                                </div>
+                                <div className="text-[11px] text-slate-600 flex items-center justify-end sm:justify-between gap-2">
+                                    <span>Tiến độ ngày:</span>
+                                    <b className="text-slate-800 font-bold tabular-nums">{currentRecord.passedDays}/{currentRecord.totalDays} ngày</b>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* TẦNG 2: HÀNG KPI VẬN HÀNH & TĂNG TRƯỞNG */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                        {/* Thẻ 3: Trả Chậm & TLPVTC */}
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-purple-800 uppercase tracking-wider truncate">
+                                    <Award className="w-3.5 h-3.5 text-purple-700 shrink-0" aria-hidden="true" />
+                                    <span>Trả Chậm & TLPVTC</span>
+                                </div>
+                                <div className="text-base sm:text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                                    {kpiSummary.installmentRate > 0 ? `${kpiSummary.installmentRate.toFixed(1)}%` : '—'}
+                                    <span className="text-[11px] font-bold text-slate-500 ml-1.5">
+                                        ({kpiSummary.installmentQd !== undefined ? formatValue(kpiSummary.installmentQd) : '—'})
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                                <div className="text-[10px] font-bold text-slate-500 uppercase">TLPVTC</div>
+                                <div className="text-sm font-black text-purple-800 tabular-nums mt-0.5">
+                                    {kpiSummary.tlpvtc !== undefined ? `${kpiSummary.tlpvtc.toFixed(1)}%` : '—'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Thẻ 4: Tăng Trưởng (SSG & % TT) */}
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider truncate">
+                                    <TrendingUp className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                    <span>Tăng Trưởng SSG</span>
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1">
+                                    {kpiSummary.ssg !== undefined ? (
+                                        <span className={`inline-flex items-center gap-0.5 text-base sm:text-lg font-black tabular-nums ${kpiSummary.ssg >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                            {kpiSummary.ssg >= 0 ? (
+                                                <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            ) : (
+                                                <ArrowDownRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                            )}
+                                            {kpiSummary.ssg >= 0 ? '+' : ''}{kpiSummary.ssg.toFixed(1)}%
+                                        </span>
+                                    ) : (
+                                        <span className="text-base sm:text-lg font-black text-slate-400 tabular-nums">—</span>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="text-right shrink-0 space-y-0.5">
+                                <div className="text-[10px] text-slate-600 tabular-nums">
+                                    % TT DT: <b className="text-slate-900">{kpiSummary.pctGrowth !== undefined ? `${kpiSummary.pctGrowth >= 0 ? '+' : ''}${kpiSummary.pctGrowth.toFixed(1)}%` : '—'}</b>
+                                </div>
+                                <div className="text-[10px] text-slate-600 tabular-nums">
+                                    TB 3T: <b className="text-slate-900">{kpiSummary.avg3Months > 0 ? formatValue(kpiSummary.avg3Months) : '—'}</b>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Thẻ 5: Thi Đua Đạt DK */}
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider truncate">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                    <span>Thi Đua Đạt DK</span>
+                                </div>
+                                <div className="text-base sm:text-lg font-black text-emerald-700 mt-0.5 tabular-nums">
+                                    {emulationStats.passed}/{emulationStats.total}
+                                    <span className="text-[11px] font-semibold text-slate-500 ml-1.5">ngành hàng</span>
+                                </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                                <div className="text-[10px] font-bold text-slate-500 uppercase">Tỷ lệ đạt</div>
+                                <div className="text-sm font-black text-emerald-700 tabular-nums mt-0.5">
+                                    {emulationStats.passRate}%
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* TẦNG 3: DẢI TỶ TRỌNG ĐÓNG GÓP ST (CHỈ HIỆN KHI XEM TOÀN CỤM >= 2 ST) */}
+                    {isAllMode && kpiSummary.storeBreakdowns.length > 1 && (
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                                    <Layers className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                    <span>Tỷ Trọng Đóng Góp Theo ST</span>
+                                </span>
+                                <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                                    {kpiSummary.storeBreakdowns.length} ST thành viên
+                                </span>
+                            </div>
+
+                            {/* Thanh tỷ trọng cụm */}
+                            <div className="w-full h-2 rounded-full overflow-hidden bg-slate-200 flex" aria-hidden="true">
+                                {kpiSummary.storeBreakdowns.map((st, idx) => {
+                                    const barColors = ['bg-blue-600', 'bg-emerald-600', 'bg-amber-500', 'bg-purple-600'];
+                                    return (
+                                        <div
+                                            key={st.storeName}
+                                            className={`h-full ${barColors[idx % barColors.length]}`}
+                                            style={{ width: `${Math.max(0, st.sharePct)}%` }}
+                                        />
+                                    );
+                                })}
+                            </div>
+
+                            {/* Danh sách ST gọn */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {kpiSummary.storeBreakdowns.map((st, idx) => {
+                                    const dotColors = ['bg-blue-600', 'bg-emerald-600', 'bg-amber-500', 'bg-purple-600'];
+                                    return (
+                                        <div
+                                            key={st.storeName}
+                                            className="bg-white px-2.5 py-2 rounded-lg border border-slate-200 flex items-center justify-between gap-2"
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span className={`w-2 h-2 rounded-full shrink-0 ${dotColors[idx % dotColors.length]}`} aria-hidden="true" />
+                                                <span className="text-xs font-bold text-slate-800 truncate" title={st.storeName}>
+                                                    {st.shortName}
+                                                </span>
+                                                <span className="text-[10px] font-black text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded tabular-nums shrink-0">
+                                                    {st.sharePct.toFixed(1)}%
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2.5 text-[11px] tabular-nums shrink-0">
+                                                <span className="font-black text-slate-900">{formatValue(st.revenueQd)}</span>
+                                                <span className={`font-bold ${st.pctDk >= 100 ? 'text-emerald-700' : st.pctDk >= 80 ? 'text-amber-700' : 'text-rose-700'}`}>
+                                                    {st.pctDk.toFixed(1)}% DK
+                                                </span>
+                                                {st.ssg !== undefined && (
+                                                    <span className={`font-bold ${st.ssg >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                        {st.ssg >= 0 ? '+' : ''}{st.ssg.toFixed(1)}%
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </div>
                     )}
-
-                    {/* Thẻ 5: % Hoàn Thành Thực Tế */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                            % Hoàn Thành Hiện Tại
-                        </div>
-                        <div className={`text-base sm:text-lg font-black mt-1 tabular-nums ${pctHT >= 100 ? 'text-emerald-700' : 'text-slate-800'}`}>
-                            {pctHT.toFixed(1)}%
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                            Đã trôi: <b className="tabular-nums">{currentRecord.passedDays}/{currentRecord.totalDays} ngày</b>
-                        </div>
-                    </div>
-
-                    {/* Thẻ 6: Số CT Đạt */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                            Thi Đua Đạt DK
-                        </div>
-                        <div className="text-base sm:text-lg font-black text-emerald-700 mt-1 tabular-nums">
-                            {emulationStats.passed}/{emulationStats.total}
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 truncate">
-                            Tỷ lệ đạt: <b className="text-emerald-700 tabular-nums">{emulationStats.passRate}%</b>
-                        </div>
-                    </div>
                 </div>
 
                 {/* 3. BẢNG KẾT QUẢ THI ĐUA (NÂNG CẤP TIÊU ĐỀ NỔI BẬT & CÓ CỜ IGNORE BỘ LỌC KHI CHỤP ẢNH) */}

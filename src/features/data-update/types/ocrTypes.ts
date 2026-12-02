@@ -36,9 +36,17 @@ export interface StoreReportingData {
     // 1. Doanh thu quy đổi (Ảnh 1 - Doanh thu hợp nhất)
     revenueQd: number;          // Doanh thu QĐ (triệu đồng)
     installmentQd: number;      // DT Trả góp QĐ (triệu đồng)
+    directQd?: number;          // DT Trả thẳng QĐ (triệu đồng)
+    returnQd?: number;          // DT Nhập trả QĐ (triệu đồng)
+    loanQd?: number;            // DT QĐ Khoản vay (triệu đồng)
+    forecastRevenue?: number;   // DT Dự kiến (triệu đồng)
     targetQd: number;           // Target (triệu đồng)
     avg3Months: number;         // TB 3 Tháng (triệu đồng)
-    pctGrowth: number;          // % TT Doanh thu (%)
+    pctGrowth?: number;         // % TT Doanh thu (%)
+    tlpvtc?: number;            // TLPVTC (%)
+    pctDk?: number;             // % HT Dự kiến (%)
+    pctTarget?: number;         // % HT Target (%)
+    ssg?: number;               // SSG (%)
     quantityQd?: number;
     completionRateQd?: number;
     forecastRateQd?: number;

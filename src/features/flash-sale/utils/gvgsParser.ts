@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import mammoth from 'mammoth';
 import type { FlashSaleItem } from '../types';
 
 export const FLASH_SALE_GROUP_ORDER = [
@@ -8,6 +9,7 @@ export const FLASH_SALE_GROUP_ORDER = [
     'Máy Giặt',
     'Máy Lọc Nước',
     'GIA DỤNG',
+    'Quạt Máy',
     'XE ĐẠP',
     'QUẠT TRẦN'
 ] as const;
@@ -55,6 +57,20 @@ export function normalizeFlashSaleGroup(
             normName.includes('rua bat')
         ) {
             resolved = 'Máy Giặt';
+        } else if (normName.includes('tu lanh') || normName.includes('tu dong') || normName.includes('tu mat')) {
+            resolved = 'Tủ Lạnh';
+        } else if (normName.includes('xe dap')) {
+            resolved = 'XE ĐẠP';
+        } else if (normName.includes('quat tran')) {
+            resolved = 'QUẠT TRẦN';
+        } else if (normName.includes('quat ') || normName.startsWith('quat')) {
+            resolved = 'Quạt Máy';
+        } else if (
+            normName.includes('ban ui') ||
+            normName.includes('lo vi song') ||
+            normName.includes('noi com')
+        ) {
+            resolved = 'GIA DỤNG';
         }
     }
 
@@ -81,8 +97,10 @@ export function normalizeFlashSaleGroup(
             resolved = 'Máy Lọc Nước';
         } else if (normGroup.includes('xe dap')) {
             resolved = 'XE ĐẠP';
-        } else if (normGroup.includes('quat tran') || normGroup === 'quat') {
+        } else if (normGroup.includes('quat tran')) {
             resolved = 'QUẠT TRẦN';
+        } else if (normGroup.includes('quat')) {
+            resolved = 'Quạt Máy';
         } else if (
             normGroup.includes('gia dung') ||
             normGroup.includes('ban ui') ||
@@ -101,10 +119,11 @@ export function normalizeFlashSaleGroup(
     if (!resolved) {
         if (combined.includes('may say toc')) resolved = 'GIA DỤNG';
         else if (combined.includes('may giat') || combined.includes('may say') || combined.includes('rua chen') || combined.includes('rua bat')) resolved = 'Máy Giặt';
-        else if (combined.includes('tu lanh')) resolved = 'Tủ Lạnh';
+        else if (combined.includes('tu lanh') || combined.includes('tu dong') || combined.includes('tu mat')) resolved = 'Tủ Lạnh';
         else if (combined.includes('loc nuoc')) resolved = 'Máy Lọc Nước';
         else if (combined.includes('xe dap')) resolved = 'XE ĐẠP';
         else if (combined.includes('quat tran')) resolved = 'QUẠT TRẦN';
+        else if (combined.includes('quat')) resolved = 'Quạt Máy';
         else if (combined.includes('tivi') || combined.includes('qned') || combined.includes('oled')) resolved = 'Tivi';
         else if (combined.includes('loa')) resolved = 'Loa Kéo';
         else resolved = rawGroup.trim() || 'GIA DỤNG';
@@ -136,7 +155,15 @@ function extractCellString(val: any): string {
 
 function parsePriceNumber(val: any): number {
     if (typeof val === 'number' && isFinite(val)) return Math.round(val);
-    const str = extractCellString(val).replace(/[^\d.,-]/g, '').replace(/,/g, '');
+    const raw = extractCellString(val);
+    if (!raw) return 0;
+    // Loại bỏ các ô chứa text mô tả/mật khẩu/tiêu đề ngày tháng (vd: "pass: 123", "DSSP ... (04-06/12)")
+    const strippedCurrency = raw.replace(/\s*(vn[dđ]|[dđ])\s*$/i, '').trim();
+    if (!/^-?[\d.,\s]+$/.test(strippedCurrency)) return 0;
+    let str = strippedCurrency.replace(/\s+/g, '').replace(/,/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(str)) {
+        str = str.replace(/\./g, '');
+    }
     const num = parseFloat(str);
     return isFinite(num) ? Math.round(num) : 0;
 }
@@ -158,18 +185,36 @@ function findColumnIndices(headers: string[]) {
             groupIdx = idx;
         } else if (codeIdx === -1 && (h.includes('ma san pham') || h.includes('code san pham') || h === 'code' || h === 'ma sp')) {
             codeIdx = idx;
-        } else if (nameIdx === -1 && (h.includes('model') || h.includes('ten san pham') || h === 'ten sp' || h.includes('san pham'))) {
+        } else if (nameIdx === -1 && (h.includes('model') || h.includes('ten san pham') || h === 'ten sp' || h === 'san pham')) {
             nameIdx = idx;
-        } else if (origPriceIdx === -1 && (h.includes('gia niem yet') || h.includes('gia ban ny') || h.includes('gia ny'))) {
-            origPriceIdx = idx;
         } else if (
             salePriceIdx === -1 &&
-            (h.includes('gia ban event') || h.includes('gia km') || h.includes('gia giam') || h.includes('gia gio vang') || h.includes('gia sau giam') || h.includes('gia sgv') || h === 'sgv')
+            (h.includes('gia ban event') ||
+                h.includes('gia km') ||
+                h.includes('gia giam') ||
+                h.includes('gia gio vang') ||
+                h.includes('gia ban gio vang') ||
+                h.includes('gia cuoi') ||
+                (h.includes('gia') && h.includes('gvgs')) ||
+                h.includes('gia sau giam') ||
+                h.includes('gia sgv') ||
+                h === 'sgv' ||
+                (h.includes('gia') && h.includes('gia soc')))
         ) {
             salePriceIdx = idx;
+        } else if (
+            origPriceIdx === -1 &&
+            (h.includes('gia niem yet') ||
+                h.includes('gia ban ny') ||
+                h.includes('gia ny') ||
+                h === 'gia ban' ||
+                h.startsWith('gia ban (') ||
+                h.startsWith('gia ban('))
+        ) {
+            origPriceIdx = idx;
         } else if (quotaIdx === -1 && (h.includes('so suat') || h === 'suat' || h.includes('ngay 27') || h.includes('suat/ngay') || h.includes('suat ngay'))) {
             quotaIdx = idx;
-        } else if (noteIdx === -1 && (h.includes('ghi chu') || h === 'note')) {
+        } else if (noteIdx === -1 && (h.includes('ghi chu') || h === 'note' || h.includes('phan bo so suat'))) {
             noteIdx = idx;
         }
     });
@@ -224,12 +269,23 @@ function buildFlashSaleItem(
     if (!code && !name) return null;
     if (salePrice <= 0 && origPrice <= 0) return null;
 
-    // Bỏ qua các dòng tiêu đề lặp hoặc dòng tổng
+    // Bỏ qua các dòng tiêu đề lặp, dòng link tờ rơi, hoặc dòng tổng
+    const normCode = normalizeHeader(code);
     const normName = normalizeHeader(name);
-    if (normName.includes('ten san pham') || normName.includes('model gio vang')) return null;
+    if (
+        normName.includes('ten san pham') ||
+        normName.includes('model gio vang') ||
+        normName.startsWith('dssp ') ||
+        normName.startsWith('link ') ||
+        normCode.startsWith('link ') ||
+        normCode.startsWith('http')
+    ) {
+        return null;
+    }
 
     const finalOrig = origPrice > 0 ? origPrice : salePrice;
     const finalSale = salePrice > 0 ? salePrice : origPrice;
+    if (finalOrig < 10000 && finalSale < 10000) return null;
     const discountPct =
         finalOrig > 0 && finalOrig >= finalSale
             ? Math.round(((finalOrig - finalSale) / finalOrig) * 100)
@@ -255,10 +311,18 @@ function buildFlashSaleItem(
 function inferGroupFromFileName(fileName: string): string {
     const norm = normalizeHeader(fileName);
     if (norm.includes('dien tu') || norm.includes('tivi')) return 'Điện tử';
+    if (norm.includes('tu lanh') || norm.includes('tu dong')) return 'Tủ Lạnh';
     if (norm.includes('may giat')) return 'Máy giặt';
     if (norm.includes('loc nuoc')) return 'Máy lọc nước';
+    if (norm.includes('xe dap')) return 'XE ĐẠP';
+    if (norm.includes('quat tran')) return 'QUẠT TRẦN';
+    if (norm.includes('quat')) return 'Quạt Máy';
     if (norm.includes('lo vi song') || norm.includes('bep gas') || norm.includes('ban ui') || norm.includes('gia dung')) return 'Gia dụng';
     return 'Khác';
+}
+
+function isHeaderCandidate(cols: ReturnType<typeof findColumnIndices>): boolean {
+    return (cols.codeIdx !== -1 || cols.nameIdx !== -1) && (cols.origPriceIdx !== -1 || cols.salePriceIdx !== -1);
 }
 
 /**
@@ -275,8 +339,17 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
         // Chỉ rà soát dữ liệu từ các sheet đang hiển thị, bỏ qua các sheet bị ẩn (hidden / veryHidden)
         if (ws.state && ws.state !== 'visible') continue;
         const sheetNorm = normalizeHeader(ws.name);
-        // Bỏ qua sheet chỉ chứa danh sách siêu thị áp dụng nếu không có cột giá/sản phẩm
-        if (sheetNorm.includes('ds ap dung') || sheetNorm.includes('danh sach sieu thi')) continue;
+        // Bỏ qua các sheet danh sách siêu thị / chi tiết siêu thị áp dụng để tránh quét thừa
+        if (
+            sheetNorm.includes('ds ap dung') ||
+            sheetNorm.includes('danh sach sieu thi') ||
+            sheetNorm.includes('chi tiet st') ||
+            sheetNorm.includes('chi tiet sieu thi') ||
+            sheetNorm.includes('danh sach gvgs') ||
+            sheetNorm.includes('ds shop')
+        ) {
+            continue;
+        }
 
         let headerRowIdx = -1;
         let cols = { groupIdx: -1, codeIdx: -1, nameIdx: -1, origPriceIdx: -1, salePriceIdx: -1, noteIdx: -1, quotaIdx: -1 };
@@ -285,7 +358,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
         for (let r = 1; r <= maxScan; r++) {
             const rowVals = (ws.getRow(r).values as any[]).slice(1).map(extractCellString);
             const candidate = findColumnIndices(rowVals);
-            if ((candidate.codeIdx !== -1 || candidate.nameIdx !== -1) && (candidate.origPriceIdx !== -1 || candidate.salePriceIdx !== -1)) {
+            if (isHeaderCandidate(candidate)) {
                 headerRowIdx = r;
                 cols = candidate;
                 break;
@@ -298,6 +371,14 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
             const row = ws.getRow(r);
             const vals = (row.values as any[]).slice(1);
             if (!vals || vals.length === 0) continue;
+
+            // Hỗ trợ nhiều bảng nối tiếp trong cùng 1 sheet (vd: Xe đạp + Quạt trần)
+            const rowStrs = vals.map(extractCellString);
+            const reHeader = findColumnIndices(rowStrs);
+            if (isHeaderCandidate(reHeader)) {
+                cols = reHeader;
+                continue;
+            }
 
             const rawGroup = cols.groupIdx !== -1 ? extractCellString(vals[cols.groupIdx]) : '';
             const rawCode = cols.codeIdx !== -1 ? extractCellString(vals[cols.codeIdx]) : '';
@@ -316,29 +397,21 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
 }
 
 /**
- * Bóc tách bảng sản phẩm từ file .docx bằng cách đọc trực tiếp word/document.xml (0 thư viện ngoài)
+ * Bóc tách bảng sản phẩm từ file .docx bằng mammoth -> HTML -> DOMParser
  */
 async function parseDocxFile(file: File): Promise<FlashSaleItem[]> {
     const buffer = await file.arrayBuffer();
-    const wb = new ExcelJS.Workbook();
-    // ExcelJS đóng gói sẵn JSZip nội bộ, hoặc giải nén trực tiếp thông qua DecompressionStream / JSZip
-    // Dự phòng an toàn: tìm bảng XML nếu có thể, nếu không báo lỗi thân thiện
     try {
-        const JSZip = (wb as any)._zip?.constructor || (await import('jszip' as any)).default;
-        if (!JSZip) return [];
-        const zip = await JSZip.loadAsync(buffer);
-        const xmlFile = zip.file('word/document.xml');
-        if (!xmlFile) return [];
-
-        const xmlText = await xmlFile.async('text');
-        const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
-        const tables = Array.from(doc.getElementsByTagName('w:tbl'));
+        const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
+        const doc = new DOMParser().parseFromString(result.value, 'text/html');
+        const bodyQuota = shortenDailyQuotaText(doc.body?.textContent || '');
+        const tables = Array.from(doc.querySelectorAll('table'));
         const extracted: FlashSaleItem[] = [];
 
         for (const tbl of tables) {
-            const rows = Array.from(tbl.getElementsByTagName('w:tr')).map(tr =>
-                Array.from(tr.getElementsByTagName('w:tc')).map(tc =>
-                    Array.from(tc.getElementsByTagName('w:t')).map(t => t.textContent || '').join('').trim()
+            const rows = Array.from(tbl.querySelectorAll('tr')).map(tr =>
+                Array.from(tr.querySelectorAll('td, th')).map(cell =>
+                    (cell.textContent || '').replace(/\s+/g, ' ').trim()
                 )
             );
             if (rows.length < 2) continue;
@@ -347,7 +420,7 @@ async function parseDocxFile(file: File): Promise<FlashSaleItem[]> {
             let cols = { groupIdx: -1, codeIdx: -1, nameIdx: -1, origPriceIdx: -1, salePriceIdx: -1, noteIdx: -1, quotaIdx: -1 };
             for (let i = 0; i < Math.min(5, rows.length); i++) {
                 const candidate = findColumnIndices(rows[i]);
-                if ((candidate.codeIdx !== -1 || candidate.nameIdx !== -1) && (candidate.origPriceIdx !== -1 || candidate.salePriceIdx !== -1)) {
+                if (isHeaderCandidate(candidate)) {
                     headerIdx = i;
                     cols = candidate;
                     break;
@@ -357,20 +430,27 @@ async function parseDocxFile(file: File): Promise<FlashSaleItem[]> {
 
             for (let r = headerIdx + 1; r < rows.length; r++) {
                 const row = rows[r];
+                const reHeader = findColumnIndices(row);
+                if (isHeaderCandidate(reHeader)) {
+                    cols = reHeader;
+                    continue;
+                }
+
                 const rawGroup = cols.groupIdx !== -1 ? row[cols.groupIdx] || '' : '';
                 const rawCode = cols.codeIdx !== -1 ? row[cols.codeIdx] || '' : '';
                 const rawName = cols.nameIdx !== -1 ? row[cols.nameIdx] || '' : '';
                 const origPrice = cols.origPriceIdx !== -1 ? parsePriceNumber(row[cols.origPriceIdx]) : 0;
                 const salePrice = cols.salePriceIdx !== -1 ? parsePriceNumber(row[cols.salePriceIdx]) : 0;
                 const note = cols.noteIdx !== -1 ? row[cols.noteIdx] || '' : '';
-                const rawQuota = cols.quotaIdx !== -1 ? row[cols.quotaIdx] || '' : '';
+                const rawQuota = (cols.quotaIdx !== -1 ? row[cols.quotaIdx] || '' : '') || bodyQuota;
 
                 const item = buildFlashSaleItem(rawGroup, rawCode, rawName, origPrice, salePrice, note, file.name, rawQuota);
                 if (item) extracted.push(item);
             }
         }
         return extracted;
-    } catch {
+    } catch (err) {
+        console.warn(`[gvgsParser] Lỗi đọc file .docx (${file.name}):`, err);
         return [];
     }
 }
