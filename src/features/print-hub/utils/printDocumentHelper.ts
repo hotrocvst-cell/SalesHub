@@ -11,7 +11,19 @@ export function escapeHtml(raw: string): string {
 }
 
 const PRINT_FONTS_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@400;600;700&family=Montserrat:wght@400;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,500;0,700;0,900;1,400;1,700&family=Bai+Jamjuree:wght@400;600;700&family=Montserrat:wght@400;600;700;800;900&display=swap');
+@font-face {
+  font-family: 'UTM-Avo';
+  src: url('/fonts/UTM-Avo.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'UTM-Avo';
+  src: url('/fonts/UTM-AvoBold.ttf') format('truetype');
+  font-weight: bold;
+  font-style: normal;
+}
 @font-face {
   font-family: 'UTM-Colossalis';
   src: url('/print-assets/fonts/UTM-Colossalis.ttf') format('truetype');
@@ -45,6 +57,9 @@ export function buildStandalonePrintHtml(
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>SalesHub - Tài liệu in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,500;0,700;0,900;1,400;1,700&family=Bai+Jamjuree:wght@400;600;700&family=Montserrat:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
 <style>
   ${PRINT_FONTS_CSS}
   @page {
@@ -65,6 +80,10 @@ export function buildStandalonePrintHtml(
   @media print {
     body {
       padding: 5mm;
+    }
+    #sal-print-paper {
+      min-height: auto !important;
+      height: auto !important;
     }
   }
   #sal-print-paper {

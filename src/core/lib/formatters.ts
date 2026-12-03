@@ -132,8 +132,9 @@ export function isStoreMatch(
     storesList?: Array<{ code?: string; name: string; id?: string }>
 ): boolean {
     if (!storeNameA || !storeNameB) return false;
-    const a = canonicalizeRenamedStoreName(storeNameA.trim());
-    const b = canonicalizeRenamedStoreName(storeNameB.trim());
+    const stripEllipsis = (s: string) => s.replace(/(?:\.{2,}|…)+$/g, '').trim();
+    const a = stripEllipsis(canonicalizeRenamedStoreName(storeNameA.trim()));
+    const b = stripEllipsis(canonicalizeRenamedStoreName(storeNameB.trim()));
     if (a.toLowerCase() === b.toLowerCase()) return true;
 
     // Kiểm tra 'all' hoặc 'Toàn Cụm'
@@ -144,8 +145,8 @@ export function isStoreMatch(
     }
 
     // Nếu so sánh getShortStoreName khớp nhau thì là cùng 1 ST
-    const shortA = getShortStoreName(a).toLowerCase();
-    const shortB = getShortStoreName(b).toLowerCase();
+    const shortA = stripEllipsis(getShortStoreName(a)).toLowerCase();
+    const shortB = stripEllipsis(getShortStoreName(b)).toLowerCase();
     if (shortA && shortB && shortA === shortB && shortA !== 'tổng') {
         return true;
     }
@@ -213,7 +214,23 @@ export function isStoreMatch(
         return false;
     }
 
-    return cleanA.includes(cleanB) || cleanB.includes(cleanA);
+    if (cleanA.includes(cleanB) || cleanB.includes(cleanA)) {
+        return true;
+    }
+
+    if (
+        shortA &&
+        shortB &&
+        shortA !== 'tổng' &&
+        shortB !== 'tổng' &&
+        shortA.length >= 6 &&
+        shortB.length >= 6 &&
+        (shortA.includes(shortB) || shortB.includes(shortA))
+    ) {
+        return true;
+    }
+
+    return false;
 }
 
 /**
@@ -678,4 +695,4 @@ export {
     getReportTimestamp,
     type BuildReportFileNameParams
 } from '../../shared/utils/exportImage';
-
+

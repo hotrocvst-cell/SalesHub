@@ -9,6 +9,7 @@ import { QuickBatchFillBar } from './QuickBatchFillBar';
 import { TransferPackageControls } from './TransferPackageControls';
 import { WarrantyDeliveryControls } from './WarrantyDeliveryControls';
 import { FifoPrintControls } from './FifoPrintControls';
+import { StoreAddressSlipControls } from './StoreAddressSlipControls';
 import { usePrintHubController } from '../hooks/usePrintHubController';
 import { PRINT_PRESETS_SQL_DDL } from '../services/printPresetCloudService';
 import type { PrintCategoryKey } from '../types';
@@ -104,6 +105,12 @@ export const PrintCategoryPage: React.FC<PrintCategoryPageProps> = ({
             <FifoPrintControls
               config={c.fifoConfig}
               onChange={c.setFifoConfig}
+            />
+          ) : c.activeToolId === 'wrk_phieu_dia_chi_st' ? (
+            <StoreAddressSlipControls
+              config={c.storeAddressSlip}
+              onChange={c.setStoreAddressSlip}
+              activeStoreLabel={c.selectedStore !== 'all' ? c.activeStoreShort : undefined}
             />
           ) : c.activeToolId === 'sls_csbh_giao_hang' ? (
             <WarrantyDeliveryControls

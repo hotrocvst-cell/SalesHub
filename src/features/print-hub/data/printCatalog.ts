@@ -317,6 +317,13 @@ export const PRINT_TOOLS_CATALOG: PrintToolMeta[] = [
     shortDesc: '48 tem tròn A4 (8×6) — nhập tay hoặc nạp file Nhập NCC / Điều động',
     variants: [{ label: 'Chuẩn 48 tem tròn A4 (8×6)', rel: 'in-cong-viec/in-tem-fifo', paperSize: 'A4' }],
   },
+  {
+    id: 'wrk_phieu_dia_chi_st',
+    category: 'work',
+    name: 'Phiếu Địa Chỉ ST',
+    shortDesc: 'Bấm kèm tờ rơi A4/A5 — 2 cột A4 Dọc (16/18/20 phiếu), tự tạo mã QR từ URL',
+    variants: [{ label: 'Chuẩn A4 Dọc (bấm tờ rơi A4/A5)', rel: 'in-cong-viec/in-phieu-dia-chi-st', paperSize: 'A4' }],
+  },
 
   // 5. TRANG TRÍ ST (2 công cụ, 28 mẫu decor)
   {

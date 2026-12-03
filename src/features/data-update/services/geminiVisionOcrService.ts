@@ -792,10 +792,10 @@ export async function extractAndMergeAllImages(
         }
 
         // Fallback chuẩn hóa cho cụm 290 Trương Công Định (kể cả khi ảnh OCR bị cắt chữ cuối hoặc chưa có trong knownStores)
-        if (/^111\b/i.test(cleaned) || /TGD_HCM_TTN\s*[-–—]\s*290\s*Trươ/i.test(cleaned)) {
+        if (/^111\b/i.test(cleaned) || /TGD(?:_HCM_TTN|_BRV_VTA)?\s*[-–—]\s*290\s*Tr[uươ]/i.test(cleaned)) {
             return { resolvedName: '111 - TGD_HCM_TTN - 290 Trương Công Định', code: '111' };
         }
-        if (/^10335\b/i.test(cleaned) || /AAR_HCM_TTN\s*[-–—]\s*290\s*Trươ/i.test(cleaned)) {
+        if (/^10335\b/i.test(cleaned) || /AAR(?:_HCM_TTN|_BRV_VTA)?\s*[-–—]\s*290\s*Tr[uươ]/i.test(cleaned)) {
             return { resolvedName: '10335 - AAR_HCM_TTN - 290 Trương Công Định', code: '10335' };
         }
 

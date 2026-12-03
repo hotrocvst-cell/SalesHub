@@ -611,7 +611,7 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         order_index: 14.74,
         badge_enabled: true,
         badge_icon: '💼',
-        badge_text: '4 mẫu',
+        badge_text: '6 mẫu',
         badge_color: 'purple',
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']

@@ -314,10 +314,21 @@ export default function RealtimeDataUpdateModal({
 
             // Kiểm tra phân quyền nạp và lưu dữ liệu ST
             if (!effectiveIsAdmin) {
-                const unauthorizedStores = sessions.filter(s =>
-                    !canAccessStore(s.store_name) &&
-                    !canAccessStore(getShortStoreName(s.store_name))
+                const allowedList = availableStores.filter(st =>
+                    canAccessStore(st.name) ||
+                    canAccessStore(st.short_name || '') ||
+                    canAccessStore(getShortStoreName(st.name))
                 );
+                const unauthorizedStores = sessions.filter(s => {
+                    const directAllowed =
+                        canAccessStore(s.store_name) ||
+                        canAccessStore(getShortStoreName(s.store_name));
+                    if (directAllowed) return false;
+                    return !allowedList.some(opt =>
+                        isStoreMatch(opt.name, s.store_name, availableStores) ||
+                        (opt.short_name ? isStoreMatch(opt.short_name, s.store_name, availableStores) : false)
+                    );
+                });
                 if (unauthorizedStores.length > 0) {
                     const unauthorizedNames = unauthorizedStores.map(s => formatStoreDisplayName(s.store_name)).join(', ');
                     showToast(`❌ Bạn không có quyền nạp/lưu dữ liệu cho các ST: ${unauthorizedNames}. Vui lòng chỉ nạp cho ST bạn được phân quyền phụ trách!`);

@@ -346,7 +346,7 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 name: 'Công Việc ST',
                 path: '/in-an/cong-viec',
                 icon: Briefcase,
-                badge: '💼 5 mẫu'
+                badge: '💼 6 mẫu'
             },
             {
                 name: 'In Trang Trí',

@@ -22,6 +22,7 @@ import type {
   PrintCategoryKey,
   PrintPresetPayload,
   PrintPresetRecord,
+  StoreAddressSlipConfig,
   TransferPackageConfig,
   WarrantyDeliveryConfig,
 } from '../types';
@@ -52,6 +53,11 @@ import {
   getDefaultFifoConfig,
   renderFifoSheetHtml,
 } from '../utils/fifoSheetBuilder';
+import {
+  DEFAULT_STORE_ADDRESS_SLIP_CONFIG,
+  getStoreAddressSlipScopedCss,
+  renderStoreAddressSlipSheetHtml,
+} from '../utils/storeAddressSlipBuilder';
 import { injectStorePlaceholders, type BatchFieldSlot } from '../utils/exactSheetEngine';
 import type { ExactPaperHandle } from '../components/ExactPaperWorkspace';
 
@@ -118,6 +124,14 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     return { ...DEFAULT_WARRANTY_DELIVERY_CONFIG };
   });
   const [warrantySheetHtml, setWarrantySheetHtml] = useState('');
+  const [storeAddressSlip, setStoreAddressSlip] = useState<StoreAddressSlipConfig>(() => {
+    try {
+      const raw = localStorage.getItem('saleshub_store_address_slip_cfg_v1');
+      if (raw) return { ...DEFAULT_STORE_ADDRESS_SLIP_CONFIG, ...JSON.parse(raw) };
+    } catch {}
+    return { ...DEFAULT_STORE_ADDRESS_SLIP_CONFIG };
+  });
+  const [storeAddressSlipHtml, setStoreAddressSlipHtml] = useState('');
 
   const [decorCeilingVariant, setDecorCeilingVariant] = useState(1);
   const [decorCutoutGroup, setDecorCutoutGroup] = useState<'hoa' | 'sao' | 'ong' | 'buom'>('hoa');
@@ -217,6 +231,20 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     };
   }, [activeToolId, warrantyDelivery, activeVariantRel]);
 
+  useEffect(() => {
+    if (activeToolId !== 'wrk_phieu_dia_chi_st') return;
+    try {
+      localStorage.setItem('saleshub_store_address_slip_cfg_v1', JSON.stringify(storeAddressSlip));
+    } catch {}
+    let cancelled = false;
+    void renderStoreAddressSlipSheetHtml(storeAddressSlip).then((html) => {
+      if (!cancelled) setStoreAddressSlipHtml(html);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeToolId, storeAddressSlip]);
+
   const loadPresets = useCallback(async () => {
     const res = await fetchStorePrintPresets(selectedStore || 'all', activeToolId);
     setPresets(res.data);
@@ -268,6 +296,13 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       };
     }
 
+    if (activeToolId === 'wrk_phieu_dia_chi_st') {
+      return {
+        scopedCss: getStoreAddressSlipScopedCss(storeAddressSlip.density),
+        renderedHtml: storeAddressSlipHtml,
+      };
+    }
+
     if (activeToolId === 'sls_vattu') {
       return {
         scopedCss: MATERIAL_PRICE_SCOPED_CSS,
@@ -306,8 +341,10 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     exactTemplate,
     bagSheetHtml,
     warrantySheetHtml,
+    storeAddressSlipHtml,
     transferPackage,
     fifoConfig,
+    storeAddressSlip,
     activeVariantRel,
     activeStoreShort,
     activeStoreFull,
@@ -333,6 +370,7 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
       bagRows: activeToolId === 'wrk_codetui' ? bagRows : undefined,
       transferPackage: activeToolId === 'wrk_kienchuyenkho' ? transferPackage : undefined,
       fifoConfig: activeToolId === 'wrk_tem_fifo' ? fifoConfig : undefined,
+      storeAddressSlip: activeToolId === 'wrk_phieu_dia_chi_st' ? storeAddressSlip : undefined,
       warrantyDelivery: activeToolId === 'sls_csbh_giao_hang' ? warrantyDelivery : undefined,
       decorVariant: activeToolId === 'dec_ceiling' ? decorCeilingVariant : decorCutoutVariant,
       decorGroup: activeToolId === 'dec_cutouts' ? decorCutoutGroup : undefined,
@@ -365,6 +403,7 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     if (p.bagRows) setBagRows(p.bagRows);
     if (p.transferPackage) setTransferPackage(p.transferPackage);
     if (p.fifoConfig) setFifoConfig(p.fifoConfig);
+    if (p.storeAddressSlip) setStoreAddressSlip(p.storeAddressSlip);
     if (p.warrantyDelivery) setWarrantyDelivery(p.warrantyDelivery);
     if (p.decorGroup) setDecorCutoutGroup(p.decorGroup);
     if (p.decorVariant) {
@@ -414,6 +453,8 @@ export function usePrintHubController(options?: UsePrintHubControllerOptions) {
     setTransferPackage,
     fifoConfig,
     setFifoConfig,
+    storeAddressSlip,
+    setStoreAddressSlip,
     warrantyDelivery,
     setWarrantyDelivery,
     decorCeilingVariant,

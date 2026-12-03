@@ -58,6 +58,19 @@ export interface FifoPrintConfig {
   rows: FifoEntryRow[];
 }
 
+export type StoreAddressSlipDensity = 16 | 18 | 20;
+
+export interface StoreAddressSlipConfig {
+  categoryLine: string;
+  promoLabel: string;
+  storeTitle: string;
+  storeAddress: string;
+  note: string;
+  phone: string;
+  qrUrl: string;
+  density: StoreAddressSlipDensity;
+}
+
 export interface PrintPresetPayload {
   variantRel: string;
   paperSize: PaperSize;
@@ -68,6 +81,7 @@ export interface PrintPresetPayload {
   transferPackage?: TransferPackageConfig;
   warrantyDelivery?: WarrantyDeliveryConfig;
   fifoConfig?: FifoPrintConfig;
+  storeAddressSlip?: StoreAddressSlipConfig;
   decorVariant?: number;
   decorGroup?: 'hoa' | 'sao' | 'ong' | 'buom';
   decorCopies?: 1 | 2;
