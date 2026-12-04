@@ -21,7 +21,9 @@ import {
     getStartOfWeek,
     getTodayDateString,
     cleanEmployeeName,
-    getShortenedEmployeeName
+    getShortenedEmployeeName,
+    deduplicateStoreNames,
+    isStoreMatch
 } from '../../core/lib/formatters';
 import { generateStandardReportCanvas, buildReportImageFileName } from '../../shared/utils/exportImage';
 import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
@@ -80,18 +82,32 @@ export default function WorkSchedulePage() {
 
     const accessibleStores = useMemo(() => {
         const allNames = stores.map(s => s.name);
-        if (isAdmin) return allNames;
-        if (currentUser?.accessible_stores && currentUser.accessible_stores.length > 0) {
-            return currentUser.accessible_stores;
-        }
-        return currentUser?.store_name ? [currentUser.store_name] : allNames;
+        if (isAdmin) return deduplicateStoreNames(allNames, stores);
+        const raw =
+            currentUser?.accessible_stores && currentUser.accessible_stores.length > 0
+                ? currentUser.accessible_stores
+                : currentUser?.store_name
+                ? [currentUser.store_name]
+                : allNames;
+        return deduplicateStoreNames(raw, stores);
     }, [stores, isAdmin, currentUser]);
 
     useEffect(() => {
-        if (!selectedStore && accessibleStores.length > 0) {
-            setSelectedStore(currentUser?.store_name || accessibleStores[0]);
+        if (accessibleStores.length === 0) return;
+        const matched = selectedStore
+            ? accessibleStores.find(s => s === selectedStore || isStoreMatch(s, selectedStore, stores))
+            : undefined;
+        if (matched && matched !== selectedStore) {
+            setSelectedStore(matched);
+            return;
         }
-    }, [accessibleStores, selectedStore, currentUser]);
+        if (!selectedStore || !matched) {
+            const userMatched = currentUser?.store_name
+                ? accessibleStores.find(s => isStoreMatch(s, currentUser.store_name, stores))
+                : undefined;
+            setSelectedStore(userMatched || accessibleStores[0]);
+        }
+    }, [accessibleStores, selectedStore, currentUser, stores]);
 
     const weekDays = useMemo(() => getWeekDateRange(selectedWeekStart), [selectedWeekStart]);
     const weekEndDate = useMemo(() => addDaysToDateStr(selectedWeekStart, 6), [selectedWeekStart]);
@@ -136,7 +152,7 @@ export default function WorkSchedulePage() {
         setIsLoading(true);
         try {
             const [res, settingsRes] = await Promise.all([
-                fetchSchedulesInRange([selectedStore], selectedWeekStart, weekEndDate),
+                fetchSchedulesInRange([selectedStore], selectedWeekStart, weekEndDate, stores),
                 fetchStoreScheduleSettings(selectedStore)
             ]);
             setSchedules(res.schedules);
@@ -147,7 +163,7 @@ export default function WorkSchedulePage() {
         } finally {
             setIsLoading(false);
         }
-    }, [selectedStore, selectedWeekStart, weekEndDate]);
+    }, [selectedStore, selectedWeekStart, weekEndDate, stores]);
 
     const handleToggleHcAlert = async () => {
         if (!canManage || !selectedStore || isSavingSetting) return;

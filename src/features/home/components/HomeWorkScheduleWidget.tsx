@@ -4,7 +4,13 @@ import { CalendarDays, Clock, AlertTriangle, ArrowRight, Package, Wallet, Briefc
 import { useAuth } from '../../../shared/contexts/AuthContext';
 import { usePermissions } from '../../../shared/contexts/PermissionContext';
 import { fetchStores, type StoreItem } from '../../../core/lib/storage';
-import { getTodayDateString, cleanEmployeeName, getShortenedEmployeeName } from '../../../core/lib/formatters';
+import {
+    getTodayDateString,
+    cleanEmployeeName,
+    getShortenedEmployeeName,
+    deduplicateStoreNames,
+    isStoreMatch
+} from '../../../core/lib/formatters';
 import LiveShiftRosterCard from '../../work-schedule/components/LiveShiftRosterCard';
 import {
     SHIFT_DEFINITIONS,
@@ -53,29 +59,43 @@ export default function HomeWorkScheduleWidget() {
 
     const accessibleStores = useMemo(() => {
         const allNames = stores.map(s => s.name);
-        if (isAdmin) return allNames;
-        if (currentUser?.accessible_stores && currentUser.accessible_stores.length > 0) {
-            return currentUser.accessible_stores;
-        }
-        return currentUser?.store_name ? [currentUser.store_name] : allNames;
+        if (isAdmin) return deduplicateStoreNames(allNames, stores);
+        const raw =
+            currentUser?.accessible_stores && currentUser.accessible_stores.length > 0
+                ? currentUser.accessible_stores
+                : currentUser?.store_name
+                ? [currentUser.store_name]
+                : allNames;
+        return deduplicateStoreNames(raw, stores);
     }, [stores, isAdmin, currentUser]);
 
     useEffect(() => {
-        if (!selectedStore && accessibleStores.length > 0) {
-            setSelectedStore(currentUser?.store_name || accessibleStores[0]);
+        if (accessibleStores.length === 0) return;
+        const matched = selectedStore
+            ? accessibleStores.find(s => s === selectedStore || isStoreMatch(s, selectedStore, stores))
+            : undefined;
+        if (matched && matched !== selectedStore) {
+            setSelectedStore(matched);
+            return;
         }
-    }, [accessibleStores, selectedStore, currentUser]);
+        if (!selectedStore || !matched) {
+            const userMatched = currentUser?.store_name
+                ? accessibleStores.find(s => isStoreMatch(s, currentUser.store_name, stores))
+                : undefined;
+            setSelectedStore(userMatched || accessibleStores[0]);
+        }
+    }, [accessibleStores, selectedStore, currentUser, stores]);
 
     const loadToday = useCallback(async () => {
         if (!selectedStore) return;
         const [res, settingsRes] = await Promise.all([
-            fetchSchedulesInRange([selectedStore], todayStr, todayStr),
+            fetchSchedulesInRange([selectedStore], todayStr, todayStr, stores),
             fetchStoreScheduleSettings(selectedStore)
         ]);
         setSchedules(res.schedules);
         setAdminAssignments(res.adminAssignments);
         setRequireHcAlert(settingsRes.settings.require_hc_alert);
-    }, [selectedStore, todayStr]);
+    }, [selectedStore, todayStr, stores]);
 
     useEffect(() => {
         if (isAuthenticated && selectedStore) {

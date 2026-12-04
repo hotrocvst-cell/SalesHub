@@ -8,7 +8,7 @@ import {
     type EmployeeCampaignTargetItem
 } from '../../core/lib/storage';
 import { getShortStoreName } from '../../core/lib/formatters';
-import { filterCampaignsByMonth } from './utils/campaignMonthHelper';
+import { resolveMonthCampaignsWithCumulativeReport } from './utils/storeTargetCampaignHelper';
 import {
     Trophy,
     Save,
@@ -64,9 +64,13 @@ export default function EmployeeCampaignMatrixPage() {
             });
         }
 
-        // Giữ các campaign đang active HOẶC đã có target trong tháng được chọn (bảo toàn lịch sử tháng cũ)
-        const eligibleCamps = (campRes.data || []).filter((c: any) => c.is_active || existingTargetKeys.has(c.raw_key));
-        setCampaigns(filterCampaignsByMonth(eligibleCamps, selectedMonth, existingTargetKeys));
+        const monthCamps = await resolveMonthCampaignsWithCumulativeReport({
+            dictionaryCampaigns: campRes.data || [],
+            month: selectedMonth,
+            year: selectedYear,
+            existingTargetKeys
+        });
+        setCampaigns(monthCamps);
 
         // Xây dựng ma trận mục tiêu
         const matrix: Record<string, Record<string, number>> = {};

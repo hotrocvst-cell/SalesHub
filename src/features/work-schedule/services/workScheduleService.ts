@@ -1,5 +1,5 @@
 import { supabase } from '../../../core/lib/supabase';
-import { getStartOfWeek, getTodayDateString, cleanEmployeeName } from '../../../core/lib/formatters';
+import { getStartOfWeek, getTodayDateString, cleanEmployeeName, isStoreMatch } from '../../../core/lib/formatters';
 
 export type ShiftNumber = 1 | 2 | 3 | 4 | 5 | 6;
 export type AdminTaskRole = 'KHO' | 'THU_NGAN' | 'KHAC';
@@ -614,41 +614,84 @@ export interface FetchScheduleResult {
 /**
  * Tải lịch làm việc + phân công hành chính trong khoảng ngày [startDate..endDate]
  */
+function matchesAnyStore(
+    itemStore: string,
+    targetStores: string[],
+    knownStores?: Array<{ code?: string; name: string; id?: string }>
+): boolean {
+    if (targetStores.length === 0) return true;
+    return targetStores.some(target => isStoreMatch(itemStore, target, knownStores));
+}
+
+function deduplicateScheduleItems<T extends { store_name: string; updated_at?: string }>(
+    items: T[],
+    keyFn: (item: T) => string,
+    preferredStores: string[]
+): T[] {
+    const map = new Map<string, T>();
+    items.forEach(item => {
+        const key = keyFn(item);
+        const existing = map.get(key);
+        if (!existing) {
+            map.set(key, item);
+            return;
+        }
+        const itemExact = preferredStores.includes(item.store_name);
+        const existingExact = preferredStores.includes(existing.store_name);
+        if (itemExact && !existingExact) {
+            map.set(key, item);
+            return;
+        }
+        if (itemExact === existingExact) {
+            const itemTime = item.updated_at ? Date.parse(item.updated_at) : 0;
+            const existingTime = existing.updated_at ? Date.parse(existing.updated_at) : 0;
+            if (itemTime > existingTime) {
+                map.set(key, item);
+            }
+        }
+    });
+    return Array.from(map.values());
+}
+
 export async function fetchSchedulesInRange(
     storeNames: string[],
     startDate: string,
-    endDate: string
+    endDate: string,
+    knownStores?: Array<{ code?: string; name: string; id?: string }>
 ): Promise<FetchScheduleResult> {
-    const localSchedules = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
-        item =>
-            item.work_date >= startDate &&
-            item.work_date <= endDate &&
-            (storeNames.length === 0 || storeNames.includes(item.store_name))
+    const localSchedules = deduplicateScheduleItems(
+        readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
+            item =>
+                item.work_date >= startDate &&
+                item.work_date <= endDate &&
+                matchesAnyStore(item.store_name, storeNames, knownStores)
+        ),
+        item => `${String(item.employee_id).trim()}__${item.work_date}__${item.shift_number}`,
+        storeNames
     );
-    const localAdmins = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
-        item =>
-            item.work_date >= startDate &&
-            item.work_date <= endDate &&
-            (storeNames.length === 0 || storeNames.includes(item.store_name))
+    const localAdmins = deduplicateScheduleItems(
+        readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
+            item =>
+                item.work_date >= startDate &&
+                item.work_date <= endDate &&
+                matchesAnyStore(item.store_name, storeNames, knownStores)
+        ),
+        item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}`,
+        storeNames
     );
 
     try {
-        let schedQuery = supabase
+        const schedQuery = supabase
             .from('work_schedules')
             .select('*')
             .gte('work_date', startDate)
             .lte('work_date', endDate);
 
-        let adminQuery = supabase
+        const adminQuery = supabase
             .from('shift_admin_assignments')
             .select('*')
             .gte('work_date', startDate)
             .lte('work_date', endDate);
-
-        if (storeNames.length > 0) {
-            schedQuery = schedQuery.in('store_name', storeNames);
-            adminQuery = adminQuery.in('store_name', storeNames);
-        }
 
         const [schedRes, adminRes] = await Promise.all([schedQuery, adminQuery]);
 
@@ -665,17 +708,29 @@ export async function fetchSchedulesInRange(
         if (schedRes.error) throw schedRes.error;
         if (adminRes.error) throw adminRes.error;
 
-        const cloudSchedules = (schedRes.data || []) as WorkScheduleEntry[];
-        const cloudAdmins = (adminRes.data || []) as ShiftAdminAssignment[];
+        const cloudSchedules = deduplicateScheduleItems(
+            ((schedRes.data || []) as WorkScheduleEntry[]).filter(item =>
+                matchesAnyStore(item.store_name, storeNames, knownStores)
+            ),
+            item => `${String(item.employee_id).trim()}__${item.work_date}__${item.shift_number}`,
+            storeNames
+        );
+        const cloudAdmins = deduplicateScheduleItems(
+            ((adminRes.data || []) as ShiftAdminAssignment[]).filter(item =>
+                matchesAnyStore(item.store_name, storeNames, knownStores)
+            ),
+            item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}`,
+            storeNames
+        );
 
         // Cập nhật cache LocalStorage cho khoảng ngày này
         const allCachedSched = readLocalArray<WorkScheduleEntry>(LS_SCHEDULES_KEY).filter(
-            item => !(item.work_date >= startDate && item.work_date <= endDate && (storeNames.length === 0 || storeNames.includes(item.store_name)))
+            item => !(item.work_date >= startDate && item.work_date <= endDate && matchesAnyStore(item.store_name, storeNames, knownStores))
         );
         writeLocalArray(LS_SCHEDULES_KEY, [...allCachedSched, ...cloudSchedules]);
 
         const allCachedAdmin = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
-            item => !(item.work_date >= startDate && item.work_date <= endDate && (storeNames.length === 0 || storeNames.includes(item.store_name)))
+            item => !(item.work_date >= startDate && item.work_date <= endDate && matchesAnyStore(item.store_name, storeNames, knownStores))
         );
         writeLocalArray(LS_ADMIN_ROLES_KEY, [...allCachedAdmin, ...cloudAdmins]);
 

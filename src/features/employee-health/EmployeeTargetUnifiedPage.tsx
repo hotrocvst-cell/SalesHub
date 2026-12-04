@@ -19,7 +19,10 @@ import { filterCampaignsByMonth } from './utils/campaignMonthHelper';
 import UnifiedTargetTable from './components/UnifiedTargetTable';
 import ImportTargetModal from './components/ImportTargetModal';
 import ExportTargetTemplateModal from './components/ExportTargetTemplateModal';
-import { detectStoreTargetCampaignKeys } from './utils/storeTargetCampaignHelper';
+import {
+    detectStoreTargetCampaignKeys,
+    resolveMonthCampaignsWithCumulativeReport
+} from './utils/storeTargetCampaignHelper';
 import SupabaseSyncStatusBar, { type SyncStatusType } from './components/SupabaseSyncStatusBar';
 import {
     Target,
@@ -87,9 +90,13 @@ export default function EmployeeTargetUnifiedPage() {
                 });
             }
 
-            // Lọc các NHÓM thi đua: đang active HOẶC đã có target trong tháng này (bảo toàn cột mục tiêu của tháng cũ kể cả khi bị tạm ẩn)
-            const eligibleCamps = (campRes.data || []).filter(c => c.is_active || existingTargetKeys.has(c.raw_key));
-            const monthCamps = filterCampaignsByMonth(eligibleCamps, selectedMonth, existingTargetKeys);
+            // Lọc các NHÓM thi đua: đang active, đã có target tháng, mang tiền tố tháng HOẶC có trong báo cáo lũy kế của cụm/ST
+            const monthCamps = await resolveMonthCampaignsWithCumulativeReport({
+                dictionaryCampaigns: campRes.data || [],
+                month: selectedMonth,
+                year: selectedYear,
+                existingTargetKeys
+            });
             setCampaigns(monthCamps);
 
             // Map Target Doanh Thu

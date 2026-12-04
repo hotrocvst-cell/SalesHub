@@ -1,8 +1,96 @@
 import { supabase } from '../../../core/lib/supabase';
 import type { CampaignDictItem, EmployeeItem, StoreItem } from '../../../core/lib/storage';
-import { isStoreMatch } from '../../../core/lib/formatters';
+import { getCampaignLabel, isStoreMatch } from '../../../core/lib/formatters';
 import { normalizeCampaignToken } from '../../campaign-summary/utils/campaignSummaryStorage';
 import { getStoreCampaignScoreConfig } from '../../../core/lib/storeCampaignScoreService';
+import { filterCampaignsByMonth } from './campaignMonthHelper';
+
+/**
+ * Tự động gợi ý và bổ sung danh sách thi đua của tháng từ Báo cáo Lũy kế (`daily_business_records.emulation_summary`)
+ * khi chương trình không còn đặt tiền tố tháng (ví dụ không có "T12") hoặc chưa có trong từ điển.
+ */
+export async function resolveMonthCampaignsWithCumulativeReport(params: {
+    dictionaryCampaigns: CampaignDictItem[];
+    month: number;
+    year: number;
+    existingTargetKeys: Set<string>;
+}): Promise<CampaignDictItem[]> {
+    const { dictionaryCampaigns, month, year, existingTargetKeys } = params;
+    const cumulativeKeys = new Set<string>();
+    const cumulativeTokens = new Set<string>();
+
+    try {
+        const { data: recs } = await supabase
+            .from('daily_business_records')
+            .select('emulation_summary')
+            .eq('month', month)
+            .eq('year', year);
+
+        if (Array.isArray(recs)) {
+            recs.forEach(rec => {
+                const summary = rec?.emulation_summary;
+                if (!summary || typeof summary !== 'object') return;
+                Object.entries(summary).forEach(([k, val]: [string, any]) => {
+                    if (k.startsWith('__')) return;
+                    if (val && typeof val === 'object') {
+                        const cleanKey = k.trim();
+                        if (!cleanKey) return;
+                        cumulativeKeys.add(cleanKey);
+                        const tok = normalizeCampaignToken(cleanKey);
+                        if (tok) cumulativeTokens.add(tok);
+                    }
+                });
+            });
+        }
+    } catch (e) {
+        console.warn('Lỗi đọc gợi ý thi đua từ báo cáo lũy kế:', e);
+    }
+
+    const matchedDictKeys = new Set<string>(existingTargetKeys);
+    dictionaryCampaigns.forEach(c => {
+        if (!c.is_active && !existingTargetKeys.has(c.raw_key)) return;
+        const cTok = normalizeCampaignToken(c.raw_key) || normalizeCampaignToken(c.display_name);
+        if (
+            cumulativeKeys.has(c.raw_key) ||
+            cumulativeKeys.has(c.display_name) ||
+            (cTok && cumulativeTokens.has(cTok))
+        ) {
+            matchedDictKeys.add(c.raw_key);
+        }
+    });
+
+    const eligibleCamps = dictionaryCampaigns.filter(
+        c => c.is_active || matchedDictKeys.has(c.raw_key)
+    );
+    const baseMonthCamps = filterCampaignsByMonth(eligibleCamps, month, matchedDictKeys);
+
+    // Bổ sung các chương trình có trong báo cáo lũy kế nhưng chưa được khai báo trong từ điển
+    const existingTokensInResult = new Set<string>();
+    const existingRawKeysInResult = new Set<string>();
+    baseMonthCamps.forEach(c => {
+        existingRawKeysInResult.add(c.raw_key);
+        const tok = normalizeCampaignToken(c.raw_key) || normalizeCampaignToken(c.display_name);
+        if (tok) existingTokensInResult.add(tok);
+    });
+
+    const extraFromCumulative: CampaignDictItem[] = [];
+    const addedExtraTokens = new Set<string>();
+    cumulativeKeys.forEach(rawKey => {
+        if (existingRawKeysInResult.has(rawKey)) return;
+        const tok = normalizeCampaignToken(rawKey);
+        if (tok && (existingTokensInResult.has(tok) || addedExtraTokens.has(tok))) return;
+        if (tok) addedExtraTokens.add(tok);
+        extraFromCumulative.push({
+            id: `cum_${month}_${year}_${rawKey}`,
+            raw_key: rawKey,
+            display_name: getCampaignLabel(rawKey) || rawKey,
+            is_active: true,
+            order_index: 9000 + extraFromCumulative.length
+        });
+    });
+
+    return [...baseMonthCamps, ...extraFromCumulative];
+}
 
 /**
  * Tự động phát hiện danh sách các chương trình thi đua mà một ST cụ thể có chỉ tiêu trong tháng
@@ -59,19 +147,21 @@ export async function detectStoreTargetCampaignKeys(params: {
             .eq('year', year);
 
         if (Array.isArray(recs) && recs.length > 0) {
-            const matchedRec = recs.find(r => isStoreMatch(r.store_name, storeName, storesList));
-            if (matchedRec && matchedRec.emulation_summary && typeof matchedRec.emulation_summary === 'object') {
-                Object.entries(matchedRec.emulation_summary).forEach(([k, val]: [string, any]) => {
-                    if (k.startsWith('__')) return;
-                    if (val && typeof val === 'object') {
-                        const target = Number(val.target) || 0;
-                        const actual = Number(val.actual) || 0;
-                        if (target > 0 || actual > 0) {
-                            storeTargetKeys.add(k.trim());
+            const matchedRecs = recs.filter(r => isStoreMatch(r.store_name, storeName, storesList));
+            matchedRecs.forEach(matchedRec => {
+                if (matchedRec.emulation_summary && typeof matchedRec.emulation_summary === 'object') {
+                    Object.entries(matchedRec.emulation_summary).forEach(([k, val]: [string, any]) => {
+                        if (k.startsWith('__')) return;
+                        if (val && typeof val === 'object') {
+                            const target = Number(val.target) || 0;
+                            const actual = Number(val.actual) || 0;
+                            if (target > 0 || actual > 0) {
+                                storeTargetKeys.add(k.trim());
+                            }
                         }
-                    }
-                });
-            }
+                    });
+                }
+            });
         }
     } catch (e) {
         console.warn('Lỗi quét emulation_summary từ daily_business_records:', e);
