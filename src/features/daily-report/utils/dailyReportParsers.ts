@@ -22,6 +22,9 @@ export interface RevenueItem {
     pct: number;
     pctTraGop: number;
     dtTraGop: number;
+    manualActualRevenue?: number;
+    actualRevenue?: number;
+    qdEfficiencyPct?: number;
     isNewFormat: boolean;
 }
 

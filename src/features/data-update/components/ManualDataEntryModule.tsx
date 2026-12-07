@@ -24,6 +24,7 @@ import { Link } from 'react-router-dom';
 import type { StoreReportingData, EmulationOcrItem } from '../types/ocrTypes';
 import type { StoreItem, CampaignDictItem } from '../../../core/lib/storage';
 import { getShortStoreName, normalizeToMillion, formatDate } from '../../../core/lib/formatters';
+import { computeDerivedRevenueMetrics } from '../utils/ocrRevenueMetrics';
 
 interface Props {
     storesData: StoreReportingData[];
@@ -382,24 +383,63 @@ export default function ManualDataEntryModule({
                     <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
                     <p className="text-xs font-bold text-amber-900">
                         Chưa có ST nào trong bảng rà soát tạm thời.
-                        {existingRecordCount > 0 ? ` Ngày ${formatDate(reportDate)} đã có số liệu của ${existingRecordCount} ST trên Cloud.` : ' Vui lòng quét ảnh ở Tab 1 hoặc thêm ST bằng nút bên trên.'}
+                        {existingRecordCount > 0 ? ` Ngày ${formatDate(reportDate)} đã có số liệu của ${existingRecordCount} ST trên Cloud.` : ' Vui lòng quét ảnh ở Tab 1 hoặc chọn ST bên dưới để bắt đầu nhập tay.'}
                     </p>
-                    {onLoadFromCloud && existingRecordCount > 0 && (
-                        <button
-                            type="button"
-                            onClick={onLoadFromCloud}
-                            disabled={isLoadingExisting}
-                            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                        >
-                            <RefreshCw className={`w-4 h-4 ${isLoadingExisting ? 'animate-spin' : ''}`} />
-                            <span>Nạp {existingRecordCount} ST Từ Cloud Vào Bảng</span>
-                        </button>
-                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                        {availableStores.length > 0 && (
+                            <select
+                                onChange={e => {
+                                    if (e.target.value) {
+                                        const found = availableStores.find(s => s.name === e.target.value);
+                                        handleAddStore(e.target.value, found?.code);
+                                        e.target.value = '';
+                                    }
+                                }}
+                                defaultValue=""
+                                className="px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            >
+                                <option value="" disabled>+ Chọn ST để nhập số liệu...</option>
+                                {availableStores.map(s => (
+                                    <option key={s.id || s.code || s.name} value={s.name}>
+                                        {s.name} {s.code ? `(${s.code})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        {onLoadFromCloud && existingRecordCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={onLoadFromCloud}
+                                disabled={isLoadingExisting}
+                                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                            >
+                                <RefreshCw className={`w-4 h-4 ${isLoadingExisting ? 'animate-spin' : ''}`} />
+                                <span>Nạp {existingRecordCount} ST Từ Cloud Vào Bảng</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
 
             {activeStore && (
                 <div className="space-y-4 pt-1">
+                    {/* BANNER NHẬN DIỆN RÕ ST ĐANG NHẬP DỮ LIỆU */}
+                    <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <Building2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                            <span className="text-xs font-bold text-emerald-950 truncate">
+                                Đang nhập / sửa số liệu cho ST:{' '}
+                                <strong className="font-black text-emerald-800">
+                                    {activeStore.storeCode ? `[${activeStore.storeCode}] ` : ''}
+                                    {activeStore.storeShortName || activeStore.storeRawName}
+                                </strong>
+                            </span>
+                        </div>
+                        <span className="text-[10.5px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-lg border border-emerald-200">
+                            ST #{selectedStoreIndex + 1} / {storesData.length}
+                        </span>
+                    </div>
+
                     {/* TÊN ĐẦY ĐỦ ST */}
                     <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="space-y-0.5">
@@ -531,6 +571,159 @@ export default function ManualDataEntryModule({
                             </div>
                         </div>
                     </div>
+
+                    {/* KHỐI 1C: SSG CÙNG KỲ & TÍNH TOÁN DT THỰC / HIỆU QUẢ QĐ */}
+                    {(() => {
+                        const derived = computeDerivedRevenueMetrics(activeStore);
+                        return (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {/* SSG Cùng kỳ & Tăng/giảm */}
+                                <div className="bg-indigo-50/60 border border-indigo-200 rounded-2xl p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="text-xs font-black text-indigo-900 uppercase tracking-wide flex items-center gap-1.5">
+                                            <TrendingUp className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+                                            <span>Doanh Thu SSG Cùng Kỳ</span>
+                                        </span>
+                                        {derived.ssgDiff !== null && (
+                                            <span
+                                                className={`text-[10.5px] font-black px-2 py-0.5 rounded-md tabular-nums ${
+                                                    derived.ssgDiff >= 0
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : 'bg-rose-100 text-rose-800'
+                                                }`}
+                                            >
+                                                {derived.ssgDiff >= 0 ? '+' : ''}
+                                                {derived.ssgDiff.toLocaleString('vi-VN')} tr ({derived.ssgPct !== null && derived.ssgPct >= 0 ? '+' : ''}
+                                                {derived.ssgPct ?? 0}%)
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div className="space-y-1">
+                                            <label className="text-[10.5px] font-bold text-slate-700 block">
+                                                DT SSG cùng kỳ (tr):
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                min={0}
+                                                value={activeStore.ssgSamePeriodRevenue || ''}
+                                                onChange={e =>
+                                                    handleUpdateStoreField(
+                                                        'ssgSamePeriodRevenue',
+                                                        parseFloat(e.target.value) || 0
+                                                    )
+                                                }
+                                                className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-mono font-black tabular-nums text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                                                placeholder="0"
+                                            />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className="text-[10.5px] font-bold text-slate-700 block">
+                                                Tăng/Giảm SSG (tr):
+                                            </label>
+                                            <div
+                                                className={`w-full px-2.5 py-1.5 bg-white/80 border border-indigo-200 rounded-xl text-xs font-mono font-black tabular-nums ${
+                                                    derived.ssgDiff === null
+                                                        ? 'text-slate-400'
+                                                        : derived.ssgDiff >= 0
+                                                        ? 'text-emerald-700'
+                                                        : 'text-rose-700'
+                                                }`}
+                                            >
+                                                {derived.ssgDiff === null
+                                                    ? '—'
+                                                    : `${derived.ssgDiff >= 0 ? '+' : ''}${derived.ssgDiff.toLocaleString('vi-VN')}`}
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className="text-[10.5px] font-bold text-slate-700 block">
+                                                % SSG (+/- %):
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="0.1"
+                                                value={activeStore.ssg ?? ''}
+                                                onChange={e => {
+                                                    const val = e.target.value;
+                                                    handleUpdateStoreField('ssg', val === '' ? undefined : parseFloat(val));
+                                                }}
+                                                className={`w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-mono font-black tabular-nums focus:outline-hidden focus:ring-2 focus:ring-indigo-500 ${
+                                                    (derived.ssgPct ?? 0) < 0 ? 'text-rose-700' : 'text-emerald-700'
+                                                }`}
+                                                placeholder="0"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* DT Thực & % Hiệu quả QĐ (DT Trả chậm Thực = DT Thực × %TG) */}
+                                <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="text-xs font-black text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                                            <Calculator className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                                            <span>DT Thực &amp; Hiệu Quả Quy Đổi</span>
+                                        </span>
+                                        <span className="text-[10.5px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md tabular-nums">
+                                            DT Trả chậm Thực = DT Thực × %TG
+                                        </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div className="space-y-1">
+                                            <span className="text-[10.5px] font-bold text-slate-700 block">
+                                                DT Trả chậm Thực (tr):
+                                            </span>
+                                            <div className="w-full px-2.5 py-1.5 bg-white/80 border border-amber-200 rounded-xl text-xs font-mono font-black tabular-nums text-slate-800">
+                                                {derived.installmentReal > 0
+                                                    ? derived.installmentReal.toLocaleString('vi-VN')
+                                                    : '—'}
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className="text-[10.5px] font-bold text-slate-700 block">
+                                                DT Thực (tr):
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                min={0}
+                                                value={activeStore.manualActualRevenue || ''}
+                                                onChange={e => {
+                                                    const v = parseFloat(e.target.value);
+                                                    handleUpdateStoreField(
+                                                        'manualActualRevenue',
+                                                        !isNaN(v) && v > 0 ? v : undefined
+                                                    );
+                                                }}
+                                                placeholder="Nhập DT Thực (tr)"
+                                                className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-xl text-xs font-mono font-black tabular-nums text-blue-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                                            />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <span className="text-[10.5px] font-bold text-slate-700 block">
+                                                % Hiệu quả QĐ:
+                                            </span>
+                                            <div
+                                                className={`w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-xl text-xs font-mono font-black tabular-nums ${
+                                                    derived.actualRevenue <= 0
+                                                        ? 'text-slate-400'
+                                                        : derived.qdEfficiencyPct >= 0
+                                                        ? 'text-emerald-700'
+                                                        : 'text-rose-700'
+                                                }`}
+                                            >
+                                                {derived.actualRevenue > 0
+                                                    ? `${derived.qdEfficiencyPct >= 0 ? '+' : ''}${derived.qdEfficiencyPct}%`
+                                                    : '—'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* KHỐI 2: CÁC CHƯƠNG TRÌNH THI ĐUA CỦA ST NÀY */}
                     <div className="border border-slate-200 rounded-2xl p-3.5 space-y-3">

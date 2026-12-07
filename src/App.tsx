@@ -62,6 +62,7 @@ const StorePromoMediaPage = lazy(() => import('./features/store-media/StorePromo
 const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/InstallmentInsurancePage'));
 const WorkSchedulePage = lazy(() => import('./features/work-schedule/WorkSchedulePage'));
 const PromoProgramPage = lazy(() => import('./features/promo-program/PromoProgramPage'));
+const EmployeeUnitPricePage = lazy(() => import('./features/employee-health/EmployeeUnitPricePage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -196,6 +197,13 @@ export default function App() {
                                 <Route path="/thi-dua-trong-tam" element={
                                     <ProtectedRoute path="/thi-dua-trong-tam">
                                         <FocusCampaignPage />
+                                    </ProtectedRoute>
+                                } />
+
+                                {/* Đơn Giá Phone & Tablet Nhân Viên */}
+                                <Route path="/don-gia-san-pham" element={
+                                    <ProtectedRoute path="/don-gia-san-pham">
+                                        <EmployeeUnitPricePage />
                                     </ProtectedRoute>
                                 } />
 

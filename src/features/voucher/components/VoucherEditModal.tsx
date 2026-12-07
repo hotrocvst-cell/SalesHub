@@ -626,7 +626,7 @@ export default function VoucherEditModal({
                             )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1 mt-1">
-                            {['Đơn từ 300.000đ', 'Đơn từ 500.000đ', 'Đơn từ 1.000.000đ', 'Áp dụng ngành Phụ Kiện', 'Áp dụng ngành Gia Dụng', 'Không áp dụng kèm KM khác', 'HSD trong 7 ngày từ khi cấp'].map(preset => (
+                            {['Đơn từ 300K', 'Đơn từ 1tr', 'Áp dụng NH', 'Áp dụng Model', 'Không áp dụng kèm KM khác', 'HSD đến ngày'].map(preset => (
                                 <button
                                     key={preset}
                                     type="button"

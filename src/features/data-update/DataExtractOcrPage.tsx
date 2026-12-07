@@ -22,6 +22,7 @@ import OcrUploadZone from './components/OcrUploadZone';
 import ManualDataEntryModule from './components/ManualDataEntryModule';
 import GeminiApiKeyModal from './components/GeminiApiKeyModal';
 import { extractAndMergeAllImages } from './services/geminiVisionOcrService';
+import { computeDerivedRevenueMetrics } from './utils/ocrRevenueMetrics';
 import {
     resolveActiveGeminiKey,
     fetchAdminGeminiKeyCloud,
@@ -136,6 +137,10 @@ function convertBusinessRecordsToStoreReportingData(records: BusinessDayRecord[]
             pctDk: meta?.pctDk !== undefined ? Number(meta.pctDk) : extracted?.pctDk,
             pctTarget: meta?.pctTarget !== undefined ? Number(meta.pctTarget) : extracted?.pctTarget,
             ssg: meta?.ssg !== undefined ? Number(meta.ssg) : extracted?.ssg,
+            ssgSamePeriodRevenue: meta?.ssgSamePeriodRevenue !== undefined ? Number(meta.ssgSamePeriodRevenue) : undefined,
+            ssgDiff: meta?.ssgDiff !== undefined ? Number(meta.ssgDiff) : undefined,
+            actualRevenue: meta?.actualRevenue !== undefined ? Number(meta.actualRevenue) : undefined,
+            qdEfficiencyPct: meta?.qdEfficiencyPct !== undefined ? Number(meta.qdEfficiencyPct) : undefined,
             installmentRate,
             emulations: emus
         };
@@ -241,7 +246,8 @@ export default function DataExtractOcrPage() {
     const [quickModalSelectedStore, setQuickModalSelectedStore] = useState<string>('');
     const [isLoadingExisting, setIsLoadingExisting] = useState<boolean>(false);
 
-    // 8. Switch nạp thi đua: 'CLUSTER' (Cả cụm) | 'SINGLE_STORE' (Đích danh từng ST)
+    // 8. Switch nạp Doanh Thu QĐ & Thi đua: 'CLUSTER' (Cả cụm) | 'SINGLE_STORE' (Riêng từng ST)
+    const [qdMode, setQdMode] = useState<EmulationUploadMode>('SINGLE_STORE');
     const [emulationMode, setEmulationMode] = useState<EmulationUploadMode>('CLUSTER');
 
     // Danh sách ST người dùng có quyền nạp số liệu
@@ -257,6 +263,9 @@ export default function DataExtractOcrPage() {
 
     const defaultStoreName = selectableStores[0]?.name || availableStores[0]?.name || '';
 
+    const [singleStoreQdEntries, setSingleStoreQdEntries] = useState<SingleStoreEmulationEntry[]>([
+        { storeName: defaultStoreName, files: [] }
+    ]);
     const [singleStoreEmulations, setSingleStoreEmulations] = useState<SingleStoreEmulationEntry[]>([
         { storeName: defaultStoreName, files: [] }
     ]);
@@ -264,6 +273,12 @@ export default function DataExtractOcrPage() {
     // Cập nhật defaultStoreName khi selectableStores có dữ liệu
     useEffect(() => {
         if (selectableStores.length > 0) {
+            setSingleStoreQdEntries(prev => {
+                if (prev.length === 1 && !prev[0].storeName) {
+                    return [{ storeName: selectableStores[0].name, files: [] }];
+                }
+                return prev;
+            });
             setSingleStoreEmulations(prev => {
                 if (prev.length === 1 && !prev[0].storeName) {
                     return [{ storeName: selectableStores[0].name, files: [] }];
@@ -353,11 +368,15 @@ export default function DataExtractOcrPage() {
             return;
         }
 
+        const hasQd = qdMode === 'SINGLE_STORE'
+            ? singleStoreQdEntries.some(e => e.files.length > 0)
+            : qdFiles.length > 0;
+
         const hasEmulation = emulationMode === 'CLUSTER'
             ? emulationFiles.length > 0
             : singleStoreEmulations.some(e => e.files.length > 0);
 
-        if (qdFiles.length === 0 && installmentFiles.length === 0 && !hasEmulation) {
+        if (!hasQd && installmentFiles.length === 0 && !hasEmulation) {
             showToast('⚠️ Vui lòng chọn ít nhất 1 ảnh (Doanh thu QĐ, % Tỷ trọng trả góp hoặc Thi đua)!');
             return;
         }
@@ -372,6 +391,8 @@ export default function DataExtractOcrPage() {
                 activeKey,
                 {
                     qdFiles,
+                    qdMode,
+                    singleStoreQdEntries,
                     installmentFiles,
                     emulationFiles,
                     emulationMode,
@@ -454,11 +475,18 @@ export default function DataExtractOcrPage() {
                     };
                 });
 
-                // Lưu kèm metadata mới (đầy đủ 13 chỉ số thẻ mobile + % Tỷ trọng trả góp)
+                // Lưu kèm metadata mới (đầy đủ chỉ số thẻ mobile + % Tỷ trọng trả góp + SSG cùng kỳ + DT thực & % Hiệu quả QĐ)
                 const safeInstallmentQd = Number(st.installmentQd) || 0;
                 const safeInstallmentRate = Math.min(999.99, Math.max(0, Number(st.installmentRate) || 0));
                 const safeAvg3Months = Number(st.avg3Months) || 0;
                 const safePctGrowth = st.pctGrowth !== undefined && st.pctGrowth !== null ? Number(st.pctGrowth) : undefined;
+                const derived = computeDerivedRevenueMetrics({
+                    revenueQd: st.revenueQd,
+                    installmentQd: safeInstallmentQd,
+                    installmentRate: safeInstallmentRate,
+                    ssgSamePeriodRevenue: st.ssgSamePeriodRevenue,
+                    ssg: st.ssg
+                });
 
                 emulationSummary['__revenue_meta'] = {
                     storeName: st.storeRawName,
@@ -472,7 +500,11 @@ export default function DataExtractOcrPage() {
                     tlpvtc: st.tlpvtc,
                     pctDk: st.pctDk,
                     pctTarget: st.pctTarget,
-                    ssg: st.ssg,
+                    ssg: derived.ssgPct ?? st.ssg,
+                    ssgSamePeriodRevenue: derived.ssgSamePeriodRevenue > 0 ? derived.ssgSamePeriodRevenue : undefined,
+                    ssgDiff: derived.ssgDiff ?? undefined,
+                    actualRevenue: derived.actualRevenue > 0 ? derived.actualRevenue : undefined,
+                    qdEfficiencyPct: derived.actualRevenue > 0 ? derived.qdEfficiencyPct : undefined,
                     installmentRate: safeInstallmentRate
                 };
 
@@ -496,7 +528,11 @@ export default function DataExtractOcrPage() {
                     st.tlpvtc !== undefined ? `TLPVTC: ${st.tlpvtc}%` : null,
                     st.pctDk !== undefined ? `% HT Dự kiến: ${st.pctDk}%` : null,
                     st.pctTarget !== undefined ? `% HT Target: ${st.pctTarget}%` : null,
-                    st.ssg !== undefined ? `SSG: ${st.ssg}%` : null,
+                    derived.ssgPct !== null ? `SSG: ${derived.ssgPct}%` : null,
+                    derived.ssgSamePeriodRevenue > 0 ? `DT SSG Cùng kỳ: ${derived.ssgSamePeriodRevenue}` : null,
+                    derived.ssgDiff !== null ? `Chênh lệch SSG: ${derived.ssgDiff >= 0 ? '+' : ''}${derived.ssgDiff}` : null,
+                    derived.actualRevenue > 0 ? `DT Thực: ${derived.actualRevenue}` : null,
+                    derived.actualRevenue > 0 ? `% Hiệu quả QĐ: ${derived.qdEfficiencyPct}%` : null,
                     `% Tỷ trọng trả góp: ${safeInstallmentRate}%`
                 ].filter(Boolean);
 
@@ -949,6 +985,10 @@ export default function DataExtractOcrPage() {
                             mode="STORE"
                             qdFiles={qdFiles}
                             onQdFilesChange={setQdFiles}
+                            qdMode={qdMode}
+                            onQdModeChange={setQdMode}
+                            singleStoreQdEntries={singleStoreQdEntries}
+                            onSingleStoreQdEntriesChange={setSingleStoreQdEntries}
                             installmentFiles={installmentFiles}
                             onInstallmentFilesChange={setInstallmentFiles}
                             emulationFiles={emulationFiles}

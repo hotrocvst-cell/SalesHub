@@ -46,7 +46,12 @@ export interface StoreReportingData {
     tlpvtc?: number;            // TLPVTC (%)
     pctDk?: number;             // % HT Dự kiến (%)
     pctTarget?: number;         // % HT Target (%)
-    ssg?: number;               // SSG (%)
+    ssg?: number;               // % Doanh thu SSG tăng/giảm (%)
+    ssgSamePeriodRevenue?: number; // Doanh thu SSG cùng kỳ (triệu đồng)
+    ssgDiff?: number;           // So sánh Doanh thu SSG tăng/giảm (triệu đồng)
+    manualActualRevenue?: number; // DT Thực nhập thủ công (nếu user muốn ghi đè thay vì suy từ %TG)
+    actualRevenue?: number;     // Doanh thu thực (từ nhập thủ công hoặc suy diễn từ % Trả chậm & DT Trả chậm QĐ hệ số 130%)
+    qdEfficiencyPct?: number;   // % Hiệu quả QĐ = ((DTQĐ - DT Thực) / DT Thực) * 100
     quantityQd?: number;
     completionRateQd?: number;
     forecastRateQd?: number;

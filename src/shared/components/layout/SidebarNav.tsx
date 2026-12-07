@@ -50,7 +50,8 @@ import {
     Briefcase,
     Flower2,
     QrCode,
-    Calculator
+    Calculator,
+    Smartphone
 } from 'lucide-react';
 
 export interface NavItem {
@@ -193,6 +194,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/chi-tiet-nhan-vien',
                 icon: UserCheck,
                 badge: '✨ Mới'
+            },
+            {
+                name: 'Đơn giá Phone & Tablet',
+                path: '/don-gia-san-pham',
+                icon: Smartphone,
+                badge: '📱 Mới'
             }
         ]
     },

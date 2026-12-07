@@ -59,6 +59,14 @@ import {
 } from './services/realtimeSessionService';
 import RealtimeDataUpdateModal from './components/RealtimeDataUpdateModal';
 import RealtimeSessionManagerModal from './components/RealtimeSessionManagerModal';
+import DailyStoreTargetConfigModal from './components/DailyStoreTargetConfigModal';
+import {
+    fetchDailyStoreTargets,
+    findDailyTargetForStore,
+    type DailyStoreTargetRecord
+} from './services/dailyStoreTargetService';
+import { computeDerivedRevenueMetrics } from '../data-update/utils/ocrRevenueMetrics';
+import { getTodayDateString } from '../../core/lib/formatters';
 
 import DailyRealtimeTable from './components/DailyRealtimeTable';
 import DailyRemainingTable from './components/DailyRemainingTable';
@@ -86,6 +94,8 @@ export default function DailyReportPage() {
     const [isUpdateModalOpen, setIsUpdateModalOpen] = useState<boolean>(false);
     const [updateModalInitialTab, setUpdateModalInitialTab] = useState<'ocr' | 'manual'>('ocr');
     const [isManagerModalOpen, setIsManagerModalOpen] = useState<boolean>(false);
+    const [isTargetModalOpen, setIsTargetModalOpen] = useState<boolean>(false);
+    const [dailyStoreTargets, setDailyStoreTargets] = useState<DailyStoreTargetRecord[]>([]);
     const [availableStores, setAvailableStores] = useState<StoreItem[]>([]);
 
     // Dữ liệu bóc tách
@@ -241,6 +251,10 @@ export default function DailyReportPage() {
                 setAvailableStores(res.data);
             }
         });
+
+        fetchDailyStoreTargets(getTodayDateString()).then(res => {
+            setDailyStoreTargets(res.data || []);
+        });
     }, []);
 
     // Callback khi nạp và lưu thành công từ Modal OCR / Nhập tay
@@ -272,8 +286,47 @@ export default function DailyReportPage() {
     }, [revenueData, revenueStores, selectedStore, availableStores]);
 
     const hasInstallmentData = useMemo(() => {
-        return Object.values(revenueData).some(r => (r.dtTraGop || 0) > 0 || (r.pctTraGop || 0) > 0);
+        return Object.values(revenueData).some(r => (r.dtTraGop || 0) > 0 || (r.pctTraGop || 0) > 0 || (r.manualActualRevenue || 0) > 0);
     }, [revenueData]);
+
+    const activeDailyTarget = useMemo(() => {
+        const isCluster = selectedStore === 'Tổng' || selectedStore === 'all';
+        if (isCluster) {
+            if (dailyStoreTargets.length === 0) return undefined;
+            const sumDtqd = dailyStoreTargets.reduce((s, r) => s + (Number(r.target_dtqd) || 0), 0);
+            const sumStretchDtqd = dailyStoreTargets.reduce(
+                (s, r) => s + (Number(r.target_dtqd) || 0) * (1 + (Number(r.stretch_pct) || 0) / 100),
+                0
+            );
+            const effectiveClusterStretchPct = sumDtqd > 0 ? Number((((sumStretchDtqd - sumDtqd) / sumDtqd) * 100).toFixed(1)) : 0;
+            const tgList = dailyStoreTargets.filter(r => (Number(r.target_tg_pct) || 0) > 0);
+            const qdList = dailyStoreTargets.filter(r => (Number(r.target_qd_pct) || 0) !== 0);
+            return {
+                id: 'cluster',
+                target_date: getTodayDateString(),
+                store_name: 'Tổng',
+                target_dtqd: Number(sumDtqd.toFixed(1)),
+                stretch_pct: effectiveClusterStretchPct,
+                target_tg_pct: tgList.length > 0 ? Number((tgList.reduce((s, r) => s + Number(r.target_tg_pct), 0) / tgList.length).toFixed(1)) : 0,
+                target_qd_pct: qdList.length > 0 ? Number((qdList.reduce((s, r) => s + Number(r.target_qd_pct), 0) / qdList.length).toFixed(1)) : 0
+            } as DailyStoreTargetRecord;
+        }
+        return findDailyTargetForStore(dailyStoreTargets, selectedStore, availableStores);
+    }, [dailyStoreTargets, selectedStore, availableStores]);
+
+    const activeDerivedMetrics = useMemo(() => {
+        if (!currentRevenue) {
+            return computeDerivedRevenueMetrics({ revenueQd: 0, installmentQd: 0, installmentRate: 0 });
+        }
+        return computeDerivedRevenueMetrics({
+            revenueQd: currentRevenue.rev || currentRevenue.rawRev || 0,
+            installmentQd: currentRevenue.dtTraGop || 0,
+            installmentRate: currentRevenue.pctTraGop || 0,
+            manualActualRevenue: currentRevenue.manualActualRevenue
+        });
+    }, [currentRevenue]);
+
+    const hasQdEfficiency = activeDerivedMetrics.actualRevenue > 0;
 
     // Danh sách ST khả dụng (khử trùng lặp và phân quyền theo vai trò)
     const storeOptions = useMemo(() => {
@@ -358,18 +411,50 @@ export default function DailyReportPage() {
             let txt = `📢 [${dispStore}]`;
             if (currentRevenue) {
                 const revVal = currentRevenue.rev || currentRevenue.rawRev || 0;
-                const pctVal = typeof currentRevenue.pct === 'number'
-                    ? currentRevenue.pct
-                    : (currentRevenue.target > 0 ? (revVal / currentRevenue.target) * 100 : 0);
-                txt += `\n\n💰 DOANH THU QĐ: ${formatValue(revVal)} triệu`;
-                if (currentRevenue.target > 0) {
-                    txt += ` (Đạt ${pctVal.toFixed(1)}% target)`;
-                    if (revVal < currentRevenue.target) {
-                        txt += `\n- Còn thiếu: ${formatValue(currentRevenue.target - revVal)} triệu`;
+                const effectiveTargetDtqd = (activeDailyTarget?.target_dtqd || 0) > 0
+                    ? activeDailyTarget!.target_dtqd
+                    : (currentRevenue.target || 0);
+                const stretchPct = activeDailyTarget
+                    ? (activeDailyTarget.stretch_pct ?? 40)
+                    : 40;
+
+                txt += `\n\n💰 DTQĐ: ${formatValue(revVal)} tr`;
+                if (effectiveTargetDtqd > 0) {
+                    const baseRatio = (revVal / effectiveTargetDtqd) * 100;
+                    const stretchTarget = stretchPct > 0
+                        ? effectiveTargetDtqd * (1 + stretchPct / 100)
+                        : effectiveTargetDtqd;
+                    const stretchRatio = (revVal / stretchTarget) * 100;
+                    const isPassStretch = revVal >= stretchTarget;
+
+                    if (stretchPct > 0) {
+                        txt += `\n• Mục tiêu vượt trội (+${stretchPct}%): ${formatValue(stretchTarget)} tr`;
+                        txt += `\n  ↳ Đạt ${stretchRatio.toFixed(1)}% · ${isPassStretch ? `🔥 ĐẠT VƯỢT TRỘI (+${formatValue(revVal - stretchTarget)} tr)` : `Còn thiếu ${formatValue(stretchTarget - revVal)} tr`}`;
+                        txt += `\n• Mục tiêu gốc: ${formatValue(effectiveTargetDtqd)} tr (${baseRatio.toFixed(1)}%${revVal >= effectiveTargetDtqd ? ' · ✅ Đạt' : ''})`;
+                    } else {
+                        txt += `\n• Mục tiêu ngày: ${formatValue(effectiveTargetDtqd)} tr`;
+                        txt += `\n  ↳ Đạt ${baseRatio.toFixed(1)}% · ${revVal >= effectiveTargetDtqd ? '✅ ĐẠT' : `Thiếu ${formatValue(effectiveTargetDtqd - revVal)} tr`}`;
                     }
                 }
                 if (hasInstallmentData && (currentRevenue.dtTraGop > 0 || currentRevenue.pctTraGop > 0)) {
-                    txt += `\n- DT trả góp: ${formatValue(currentRevenue.dtTraGop)} triệu (${(currentRevenue.pctTraGop || 0).toFixed(1)}%)`;
+                    const tgPct = currentRevenue.pctTraGop || 0;
+                    const tgTarget = activeDailyTarget?.target_tg_pct || 0;
+                    txt += `\n\n💳 TRẢ CHẬM (%TG): ${tgPct.toFixed(1)}%`;
+                    txt += `\n• DT trả góp QĐ: ${formatValue(currentRevenue.dtTraGop)} tr`;
+                    if (tgTarget > 0) {
+                        const isPassTg = tgPct >= tgTarget;
+                        txt += `\n• Mục tiêu %TG: ${tgTarget.toFixed(1)}% · ${isPassTg ? '✅ ĐẠT' : `❌ CHƯA ĐẠT (thiếu ${(tgTarget - tgPct).toFixed(1)}%)`}`;
+                    }
+                }
+                if (hasQdEfficiency) {
+                    const qdPct = activeDerivedMetrics.qdEfficiencyPct;
+                    const qdTarget = activeDailyTarget?.target_qd_pct || 0;
+                    txt += `\n\n📈 HIỆU QUẢ QĐ: ${qdPct >= 0 ? '+' : ''}${qdPct.toFixed(1)}%`;
+                    txt += `\n• DT Thực: ${formatValue(activeDerivedMetrics.actualRevenue)} tr`;
+                    if (qdTarget !== 0) {
+                        const isPassQd = qdPct >= qdTarget;
+                        txt += `\n• Mục tiêu %QĐ: ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}% · ${isPassQd ? '✅ ĐẠT' : '❌ CHƯA ĐẠT'}`;
+                    }
                 }
             }
 
@@ -718,6 +803,15 @@ export default function DailyReportPage() {
                                 )}
                                 <button
                                     type="button"
+                                    onClick={() => setIsTargetModalOpen(true)}
+                                    className="text-[11px] font-bold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1.5 min-h-[32px] rounded-lg flex items-center gap-1.5 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                                    title="Đặt mục tiêu DTQĐ, %TG và %QĐ theo từng ngày & từng ST"
+                                >
+                                    <Target className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                                    <span>Mục Tiêu Ngày</span>
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => {
                                         setUpdateModalInitialTab('ocr');
                                         setIsUpdateModalOpen(true);
@@ -831,63 +925,117 @@ export default function DailyReportPage() {
                 </div>
 
                 {/* THẺ CHỈ SỐ KPI TỔNG HỢP */}
-                <div
-                    data-kpi-grid="true"
-                    className={`grid ${hasInstallmentData ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'} gap-2.5 text-center`}
-                >
-                    <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2.5 shadow-sm">
-                        <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider block">DOANH THU QĐ</span>
-                        <span className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums">
-                            {formatValue(currentRevenue ? currentRevenue.rev : 0)}
-                        </span>
-                    </div>
+                {(() => {
+                    const revVal = currentRevenue ? (currentRevenue.rev || currentRevenue.rawRev || 0) : 0;
+                    const effectiveDtqdTarget = (activeDailyTarget?.target_dtqd || 0) > 0
+                        ? activeDailyTarget!.target_dtqd
+                        : (currentRevenue?.target || 0);
+                    const dtqdPct = effectiveDtqdTarget > 0 ? (revVal / effectiveDtqdTarget) * 100 : 0;
+                    const stretchPct = activeDailyTarget
+                        ? (activeDailyTarget.stretch_pct ?? 40)
+                        : 40;
+                    const stretchDtqdTarget = effectiveDtqdTarget > 0 && stretchPct > 0
+                        ? effectiveDtqdTarget * (1 + stretchPct / 100)
+                        : 0;
+                    const stretchDtqdPct = stretchDtqdTarget > 0 ? (revVal / stretchDtqdTarget) * 100 : 0;
+                    const tgPct = currentRevenue ? (currentRevenue.pctTraGop || 0) : 0;
+                    const tgTarget = activeDailyTarget?.target_tg_pct || 0;
+                    const qdTarget = activeDailyTarget?.target_qd_pct || 0;
+                    const totalCards = 2 + (hasInstallmentData ? 2 : 0) + (hasQdEfficiency ? 1 : 0);
+                    const gridColsClass =
+                        totalCards >= 5
+                            ? 'grid-cols-2 sm:grid-cols-5'
+                            : totalCards === 4
+                            ? 'grid-cols-2 sm:grid-cols-4'
+                            : totalCards === 3
+                            ? 'grid-cols-1 sm:grid-cols-3'
+                            : 'grid-cols-2';
 
-                    {hasInstallmentData && (
-                        <>
-                            <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-2.5 shadow-sm">
-                                <span className="text-[10px] font-bold text-blue-900 uppercase tracking-wider block">DT TRẢ GÓP</span>
+                    return (
+                        <div data-kpi-grid="true" className={`grid ${gridColsClass} gap-2.5 text-center`}>
+                            <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2.5 shadow-sm">
+                                <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider block">DOANH THU QĐ</span>
                                 <span className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums">
-                                    {formatValue(currentRevenue ? currentRevenue.dtTraGop : 0)}
+                                    {formatValue(revVal)}
                                 </span>
+                                {effectiveDtqdTarget > 0 && (
+                                    <span className={`text-[10px] font-bold block mt-0.5 tabular-nums ${revVal >= effectiveDtqdTarget ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                        MT: {formatValue(effectiveDtqdTarget)} ({dtqdPct.toFixed(0)}%)
+                                    </span>
+                                )}
+                                {stretchDtqdTarget > 0 && (
+                                    <span className={`text-[9.5px] font-bold block mt-0.5 tabular-nums ${revVal >= stretchDtqdTarget ? 'text-emerald-800' : 'text-amber-800'}`}>
+                                        +{stretchPct}%: {formatValue(stretchDtqdTarget)} ({stretchDtqdPct.toFixed(0)}%)
+                                    </span>
+                                )}
                             </div>
 
-                            <div className="bg-slate-50 border border-slate-300 rounded-xl p-2.5 shadow-sm">
-                                <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">% TRẢ GÓP</span>
-                                <span className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums">
-                                    {currentRevenue ? (currentRevenue.pctTraGop || 0).toFixed(1) : 0}%
-                                </span>
-                            </div>
-                        </>
-                    )}
+                            {hasInstallmentData && (
+                                <>
+                                    <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-2.5 shadow-sm">
+                                        <span className="text-[10px] font-bold text-blue-900 uppercase tracking-wider block">DT TRẢ GÓP</span>
+                                        <span className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums">
+                                            {formatValue(currentRevenue ? currentRevenue.dtTraGop : 0)}
+                                        </span>
+                                    </div>
 
-                    {activeTab === 'realtime' ? (
-                        <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 shadow-sm">
-                            <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">MỤC ĐẠT THI ĐUA</span>
-                            <span className="text-base sm:text-lg font-black text-emerald-800 font-mono tabular-nums">
-                                {realtimeStats.passed} / {realtimeStats.total}
-                            </span>
-                            <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
-                                %HT: {realtimeStats.passRate}%
-                            </span>
+                                    <div className="bg-slate-50 border border-slate-300 rounded-xl p-2.5 shadow-sm">
+                                        <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">% TRẢ GÓP</span>
+                                        <span className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums">
+                                            {tgPct.toFixed(1)}%
+                                        </span>
+                                        {tgTarget > 0 && (
+                                            <span className={`text-[10px] font-bold block mt-0.5 tabular-nums ${tgPct >= tgTarget ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                MT: {tgTarget.toFixed(1)}%
+                                            </span>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+
+                            {hasQdEfficiency && (
+                                <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2.5 shadow-sm">
+                                    <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider block">% HIỆU QUẢ QĐ</span>
+                                    <span className={`text-base sm:text-lg font-black font-mono tabular-nums ${activeDerivedMetrics.qdEfficiencyPct >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
+                                        {activeDerivedMetrics.qdEfficiencyPct >= 0 ? '+' : ''}{activeDerivedMetrics.qdEfficiencyPct.toFixed(1)}%
+                                    </span>
+                                    <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
+                                        DT Thực: {formatValue(activeDerivedMetrics.actualRevenue)}
+                                        {qdTarget !== 0 ? ` • MT: ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}%` : ''}
+                                    </span>
+                                </div>
+                            )}
+
+                            {activeTab === 'realtime' ? (
+                                <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 shadow-sm">
+                                    <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">MỤC ĐẠT THI ĐUA</span>
+                                    <span className="text-base sm:text-lg font-black text-emerald-800 font-mono tabular-nums">
+                                        {realtimeStats.passed} / {realtimeStats.total}
+                                    </span>
+                                    <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
+                                        %HT: {realtimeStats.passRate}%
+                                    </span>
+                                </div>
+                            ) : (
+                                <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 shadow-sm">
+                                    <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">
+                                        {!remainingData.hasRealtimeData
+                                            ? 'TIẾN ĐỘ LŨY KẾ THÁNG'
+                                            : remainingData.targetViewMode === 'OVERALL_COMBINED'
+                                                ? 'ĐẠT MỤC TIÊU THÁNG (LK+RT)'
+                                                : 'ĐẠT TARGET NGÀY'}
+                                    </span>
+                                    <span className="text-base sm:text-lg font-black text-emerald-800 font-mono tabular-nums">
+                                        {remainingData.stats.pass.length} / {remainingData.stats.total} NH
+                                    </span>
+                                    <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
+                                        Tỷ lệ đạt: {remainingData.stats.passRate.toFixed(0)}%
+                                    </span>
+                                </div>
+                            )}
                         </div>
-                    ) : (
-                        <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 shadow-sm">
-                            <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider block">
-                                {!remainingData.hasRealtimeData
-                                    ? 'TIẾN ĐỘ LŨY KẾ THÁNG'
-                                    : remainingData.targetViewMode === 'OVERALL_COMBINED'
-                                        ? 'ĐẠT MỤC TIÊU THÁNG (LK+RT)'
-                                        : 'ĐẠT TARGET NGÀY'}
-                            </span>
-                            <span className="text-base sm:text-lg font-black text-emerald-800 font-mono tabular-nums">
-                                {remainingData.stats.pass.length} / {remainingData.stats.total} NH
-                            </span>
-                            <span className="text-[10px] text-slate-600 font-bold block mt-0.5 tabular-nums">
-                                Tỷ lệ đạt: {remainingData.stats.passRate.toFixed(0)}%
-                            </span>
-                        </div>
-                    )}
-                </div>
+                    );
+                })()}
 
                 {/* BẢNG SỐ LIỆU TƯƠNG ỨNG THEO TAB */}
                 {activeTab === 'realtime' ? (
@@ -993,6 +1141,22 @@ export default function DailyReportPage() {
                 initialTab={updateModalInitialTab}
             />
 
+
+            {/* MODAL CẤU HÌNH MỤC TIÊU NGÀY (DTQĐ, %TG, %QĐ) */}
+            <DailyStoreTargetConfigModal
+                isOpen={isTargetModalOpen}
+                onClose={() => setIsTargetModalOpen(false)}
+                storeOptions={storeOptions}
+                availableStores={availableStores}
+                isAdmin={isAdmin}
+                currentUserName={currentUser?.full_name || currentUser?.employee_id || 'ADMIN'}
+                onSaved={(dateStr, records) => {
+                    if (dateStr === getTodayDateString()) {
+                        setDailyStoreTargets(records);
+                    }
+                    showToast(`🎯 Đã lưu mục tiêu ngày ${dateStr.split('-').reverse().join('/')}!`);
+                }}
+            />
 
             {/* MODAL QUẢN LÝ CÁC PHIÊN REALTIME CLOUD (DÀNH RIÊNG CHO ADMIN) */}
             {isAdmin && (

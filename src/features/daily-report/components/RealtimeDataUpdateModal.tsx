@@ -95,11 +95,20 @@ export default function RealtimeDataUpdateModal({
     const [singleStoreEmulations, setSingleStoreEmulations] = useState<SingleStoreEmulationEntry[]>([
         { storeName: defaultStoreName, files: [] }
     ]);
+    const [singleStoreActualRevenues, setSingleStoreActualRevenues] = useState<SingleStoreEmulationEntry[]>([
+        { storeName: defaultStoreName, files: [] }
+    ]);
 
     // Cập nhật defaultStoreName khi selectableStores có dữ liệu
     useEffect(() => {
         if (selectableStores.length > 0) {
             setSingleStoreEmulations(prev => {
+                if (prev.length === 1 && !prev[0].storeName) {
+                    return [{ storeName: selectableStores[0].name, files: [] }];
+                }
+                return prev;
+            });
+            setSingleStoreActualRevenues(prev => {
                 if (prev.length === 1 && !prev[0].storeName) {
                     return [{ storeName: selectableStores[0].name, files: [] }];
                 }
@@ -200,9 +209,10 @@ export default function RealtimeDataUpdateModal({
         const hasEmulation = emulationMode === 'CLUSTER'
             ? emulationFiles.length > 0
             : singleStoreEmulations.some(e => e.files.length > 0);
+        const hasActualRevenue = singleStoreActualRevenues.some(e => e.files.length > 0);
 
-        if (qdFiles.length === 0 && installmentFiles.length === 0 && !hasEmulation) {
-            showToast('⚠️ Vui lòng chọn ít nhất 1 ảnh (Doanh thu QĐ, % Tỷ trọng trả góp hoặc Thi đua)!');
+        if (qdFiles.length === 0 && installmentFiles.length === 0 && !hasEmulation && !hasActualRevenue) {
+            showToast('⚠️ Vui lòng chọn ít nhất 1 ảnh (Doanh thu QĐ, % Tỷ trọng trả góp, Thi đua hoặc DT Thực)!');
             return;
         }
 
@@ -220,6 +230,7 @@ export default function RealtimeDataUpdateModal({
                     emulationFiles,
                     emulationMode,
                     singleStoreEmulations,
+                    singleStoreActualRevenues,
                     knownStores: availableStores
                 },
                 (msg, pct) => {
@@ -493,6 +504,8 @@ export default function RealtimeDataUpdateModal({
                                 selectableStores={selectableStores}
                                 singleStoreEmulations={singleStoreEmulations}
                                 onSingleStoreEmulationsChange={setSingleStoreEmulations}
+                                singleStoreActualRevenues={singleStoreActualRevenues}
+                                onSingleStoreActualRevenuesChange={setSingleStoreActualRevenues}
                             />
                         </div>
                     ) : (

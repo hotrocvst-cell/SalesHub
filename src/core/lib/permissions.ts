@@ -290,6 +290,22 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_color: 'emerald',
         allow_excel_export: false
     },
+    {
+        page_key: 'don_gia_san_pham',
+        page_name: 'Đơn giá Phone & Tablet',
+        path: '/don-gia-san-pham',
+        group_title: 'SỨC KHỎE NHÂN VIÊN',
+        description: 'Theo dõi đơn giá Smartphone (Phone) và Máy tính bảng (Tablet) theo từng nhân viên (DTQĐ / Số lượng)',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 9.8,
+        badge_enabled: true,
+        badge_icon: '📱',
+        badge_text: 'Mới',
+        badge_color: 'blue',
+        allow_excel_export: false
+    },
     // DỮ LIỆU & PHIÊN LÀM VIỆC
     {
         page_key: 'trang_thai_du_lieu',

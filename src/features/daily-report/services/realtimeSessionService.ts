@@ -2,6 +2,7 @@ import { supabase } from '../../../core/lib/supabase';
 import type { CampaignDictItem } from '../../../core/lib/storage';
 import { getCampaignLabel, getShortStoreName, formatDate, cleanBiNumber, isStoreMatch } from '../../../core/lib/formatters';
 import type { StoreReportingData, EmulationOcrItem, StoreMobileEmulationCardItem } from '../../data-update/types/ocrTypes';
+import { computeDerivedRevenueMetrics } from '../../data-update/utils/ocrRevenueMetrics';
 import type { CampaignItem, RevenueItem } from '../utils/dailyReportParsers';
 
 export const REALTIME_STORE_SESSIONS_SQL = `-- Bảng lưu trữ phiên dữ liệu Realtime độc lập (mỗi cụm / ST chỉ lưu 1 phiên duy nhất)
@@ -335,6 +336,13 @@ export function convertStoreReportingDataToSessions(
         const hasNewRevenue = (Number(s.revenueQd || 0) !== 0 || Number(s.targetQd || 0) > 0 || Number(s.installmentQd || 0) !== 0);
         let revItem: RevenueItem;
 
+        const derived = computeDerivedRevenueMetrics({
+            revenueQd: s.revenueQd,
+            installmentQd: s.installmentQd,
+            installmentRate: s.installmentRate,
+            manualActualRevenue: s.manualActualRevenue
+        });
+
         if (!hasNewRevenue && existingRecord?.revenue_data && (Number(existingRecord.revenue_data.rev || 0) !== 0 || Number(existingRecord.revenue_data.target || 0) > 0)) {
             // Bảo lưu nguyên vẹn doanh thu đã có
             revItem = { ...(existingRecord.revenue_data as RevenueItem) };
@@ -351,6 +359,9 @@ export function convertStoreReportingDataToSessions(
                     : (s.targetQd > 0 ? (s.revenueQd / s.targetQd) * 100 : 0),
                 pctTraGop: Number(s.installmentRate || 0),
                 dtTraGop: Number(s.installmentQd || 0),
+                manualActualRevenue: Number(s.manualActualRevenue || 0) > 0 ? Number(s.manualActualRevenue) : undefined,
+                actualRevenue: derived.actualRevenue > 0 ? derived.actualRevenue : undefined,
+                qdEfficiencyPct: derived.actualRevenue > 0 ? derived.qdEfficiencyPct : undefined,
                 isNewFormat: true
             };
         }
@@ -386,7 +397,8 @@ export function convertStoreReportingDataToSessions(
                 installmentQd: s.installmentQd || 0,
                 avg3Months: s.avg3Months || 0,
                 pctGrowth: s.pctGrowth || 0,
-                installmentRate: s.installmentRate || 0
+                installmentRate: s.installmentRate || 0,
+                manualActualRevenue: Number(s.manualActualRevenue || 0) > 0 ? Number(s.manualActualRevenue) : undefined
             },
             updated_at: nowIso,
             updated_by: userName
@@ -428,6 +440,7 @@ export function convertSessionsToStoreReportingData(
         const tgQd = Number(rev.target ?? 0);
         const instQd = Number(ocrInfo.installmentQd ?? rev.dtTraGop ?? 0);
         const instRate = Number(ocrInfo.installmentRate ?? rev.pctTraGop ?? 0);
+        const manualActual = Number(ocrInfo.manualActualRevenue ?? rev.manualActualRevenue ?? 0);
         const avg3M = Number(ocrInfo.avg3Months ?? 0);
         const pctGr = Number(ocrInfo.pctGrowth ?? 0);
 
@@ -441,6 +454,7 @@ export function convertSessionsToStoreReportingData(
             avg3Months: avg3M,
             pctGrowth: pctGr,
             installmentRate: instRate,
+            manualActualRevenue: manualActual > 0 ? manualActual : undefined,
             completionRateQd: rev.pct !== undefined ? Number(rev.pct) : (tgQd > 0 ? (revQd / tgQd) * 100 : 0),
             emulations: emus
         };

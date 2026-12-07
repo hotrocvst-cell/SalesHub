@@ -7,6 +7,7 @@ import type {
     SingleStoreEmulationEntry
 } from '../types/ocrTypes';
 import { getShortStoreName, cleanBiNumber, isStoreMatch, canonicalizeRenamedStoreName } from '../../../core/lib/formatters';
+import { computeDerivedRevenueMetrics } from '../utils/ocrRevenueMetrics';
 import {
     GeminiQuotaExceededError,
     type GeminiKeySource,
@@ -239,58 +240,78 @@ export async function extractRevenueQdImage(
     apiKey: string,
     file: File,
     keySource: GeminiKeySource = 'ADMIN'
-): Promise<{ reportDate?: string; reportTime?: string; stores: Partial<StoreReportingData>[] }> {
+): Promise<{
+    reportDate?: string;
+    reportTime?: string;
+    stores: Partial<StoreReportingData>[];
+    dashboardSummary?: Partial<StoreReportingData>;
+}> {
     const prepared = await prepareImageForOcr(file);
     const prompt = `Bạn là chuyên gia phân tích dữ liệu kinh doanh bán lẻ.
-Nhiệm vụ: Trích xuất chính xác các số liệu DOANH THU QUY ĐỔI từ ảnh chụp màn hình ứng dụng BI ("Doanh thu hợp nhất" dạng Thẻ hoặc Bảng).
+Nhiệm vụ: Trích xuất chính xác các số liệu DOANH THU QUY ĐỔI từ ảnh chụp màn hình ứng dụng BI. Ảnh có thể thuộc 1 trong 2 dạng sau:
 
-CẤU TRÚC THẺ MOBILE MẪU (mỗi ST là 1 thẻ chữ nhật có dải tiêu đề màu xanh dương hoặc xanh lá ở trên cùng):
+DẠNG A - THẺ MOBILE TỪNG ST ("Doanh thu hợp nhất" dạng Thẻ hoặc Bảng):
 - Tiêu đề thẻ: Mã ST và Tên ST (ví dụ: "10335 - AAR_HCM_TTN - 290 Trương Công Định", "111 - TGD_HCM_TTN - 290 Trương Công Định").
 - Bên trong thẻ có 2 cột:
-  + Cột trái chứa các dòng: "DT TRẢ GÓP QĐ", "DT TRẢ THẲNG QĐ", "DT NHẬP TRẢ QĐ", "DT QĐ KHOẢN VAY", ô nổi bật "DOANH THU QĐ", "TB 3 THÁNG", "DT DỰ KIẾN", "TARGET".
-  + Cột phải chứa các ô badge: "TLPVTC", "% TT DOANH THU", "% HT DỰ KIẾN", "% HT TARGET", "SSG".
+  + Cột trái: "DT TRẢ GÓP QĐ", "DT TRẢ THẲNG QĐ", "DT NHẬP TRẢ QĐ", "DT QĐ KHOẢN VAY", ô nổi bật "DOANH THU QĐ", "TB 3 THÁNG", "DT DỰ KIẾN", "TARGET".
+  + Cột phải: "TLPVTC", "% TT DOANH THU", "% HT DỰ KIẾN", "% HT TARGET", "SSG".
+
+DẠNG B - BẢNG TỔNG QUAN DẠNG Ô KPI (2 cột × 5 hàng ô vuông):
+- Không có thanh tiêu đề tên ST, gồm các ô KPI:
+  + "DT quy đổi" (ví dụ: "1,478")
+  + "DT dự kiến" (ví dụ: "11,360")
+  + "% HT target DT" (ví dụ: "118.3%", dòng phụ "Dự kiến · target 9,599" -> targetQd = 9599)
+  + "TT vs TB 3 tháng" (ví dụ: "-6.6%", dòng phụ "TB3T cùng cửa sổ: 1,584" -> avg3Months = 1584)
+  + "SSG lũy kế" (ví dụ: "+61.4%" -> ssg = 61.4, dòng phụ "Cùng kỳ 2025: 916" -> ssgSamePeriodRevenue = 916)
+  + "TLPVTC lũy kế" (ví dụ: "16.3%")
+  + "Tỷ trọng trả chậm" (nếu có số % khác "—" thì lấy vào installmentRate, nếu là "—" thì null)
 
 LƯU Ý NGHIỆP VỤ BẮT BUỘC:
 1. BỎ QUA HOÀN TOÀN các watermark chữ mờ in chéo trên ảnh.
-2. BỎ QUA HOÀN TOÀN thẻ "Tổng" hoặc "Tổng (n dòng)".
-3. BỎ QUA HOÀN TOÀN các thẻ bị cắt mất phần tiêu đề tên ST ở mép trên cùng ảnh (không ghép nhầm số liệu của thẻ bị cắt vào thẻ phía dưới).
-4. Đọc ngày giờ cập nhật ở góc trên bên phải ảnh ("Cập nhật lúc: HH:mm:ss DD/MM/YYYY") để điền reportDate (YYYY-MM-DD) và reportTime (HH:mm:ss).
-5. Với mỗi thẻ ST đầy đủ tiêu đề, trích xuất đầy đủ các chỉ số sau (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn). Nếu chỉ số là dấu gạch ngang "—" hoặc không hiển thị trên thẻ thì trả về null (riêng các dòng doanh thu 0 thì trả về 0), TUYỆT ĐỐI KHÔNG lấy số của dòng khác thay thế:
-   - storeRawName: Tên đầy đủ của ST trên dải tiêu đề thẻ
-   - revenueQd: Giá trị dòng "DOANH THU QĐ" (ví dụ: "6,554" -> 6554, "470" -> 470, "- 16" -> -16). LƯU Ý: Giữ nguyên dấu âm nếu là số âm.
-   - installmentQd: Giá trị dòng "DT TRẢ GÓP QĐ" (ví dụ: "257" -> 257, "0" -> 0).
-   - directQd: Giá trị dòng "DT TRẢ THẲNG QĐ" (ví dụ: "212" -> 212, "0" -> 0).
-   - returnQd: Giá trị dòng "DT NHẬP TRẢ QĐ" (ví dụ: "37" -> 37, "0" -> 0).
-   - loanQd: Giá trị dòng "DT QĐ KHOẢN VAY" (ví dụ: "0" -> 0).
-   - forecastRevenue: Giá trị dòng "DT DỰ KIẾN" (ví dụ: "14,307" -> 14307).
-   - targetQd: Giá trị dòng "TARGET" (ví dụ: "12,818" -> 12818; nếu không hiển thị trả về 0).
-   - avg3Months: Giá trị dòng "TB 3 THÁNG" (nếu không hiển thị trả về 0).
-   - tlpvtc: Giá trị ô "TLPVTC" ở cột phải (ví dụ: "15.5%" -> 15.5; nếu là "—" hoặc không hiển thị trả về null).
-   - pctGrowth: Giá trị ô "% TT DOANH THU" ở cột phải (ví dụ: "+39.2%" -> 39.2, "- 10.5%" -> -10.5; nếu là "—" hoặc không hiển thị trả về null).
-   - pctDk: Giá trị ô "% HT DỰ KIẾN" ở cột phải (ví dụ: "111.6%" -> 111.6; nếu là "—" trả về null).
-   - pctTarget: Giá trị ô "% HT TARGET" ở cột phải (ví dụ: "3.7%" -> 3.7; nếu là "—" trả về null).
-   - ssg: Giá trị ô "SSG" ở cột phải (ví dụ: "- 32.3%" -> -32.3, "+38.1%" -> 38.1; nếu là "—" trả về null). Giữ nguyên dấu âm nếu có.
+2. BỎ QUA HOÀN TOÀN thẻ "Tổng" hoặc "Tổng (n dòng)" (ở Dạng A).
+3. BỎ QUA HOÀN TOÀN các thẻ bị cắt mất phần tiêu đề tên ST ở mép trên cùng ảnh (ở Dạng A).
+4. Đọc ngày giờ cập nhật ở góc trên bên phải ảnh ("Cập nhật lúc: HH:mm:ss DD/MM/YYYY" hoặc ngày ở ô "tới DD/MM") để điền reportDate (YYYY-MM-DD) và reportTime (HH:mm:ss) nếu thấy.
+5. Với mỗi thẻ ST (Dạng A) đưa vào mảng "stores"; nếu ảnh là Dạng B (bảng ô KPI tổng quan không có tên ST), đưa vào object "dashboardSummary" (và để "stores": []).
+   Các trường số (đơn vị triệu đồng, bỏ dấu phẩy hàng nghìn; nếu là "—" trả về null):
+   - storeRawName: Tên đầy đủ của ST trên dải tiêu đề thẻ (chỉ dùng cho Dạng A)
+   - revenueQd: "DOANH THU QĐ" / "DT quy đổi"
+   - installmentQd: "DT TRẢ GÓP QĐ"
+   - directQd: "DT TRẢ THẲNG QĐ"
+   - returnQd: "DT NHẬP TRẢ QĐ"
+   - loanQd: "DT QĐ KHOẢN VAY"
+   - forecastRevenue: "DT DỰ KIẾN" / "DT dự kiến"
+   - targetQd: "TARGET" / số sau chữ "target"
+   - avg3Months: "TB 3 THÁNG" / số sau "TB3T cùng cửa sổ:"
+   - tlpvtc: "TLPVTC" / "TLPVTC lũy kế"
+   - pctGrowth: "% TT DOANH THU" / "TT vs TB 3 tháng"
+   - pctDk: "% HT DỰ KIẾN" / "% HT target DT"
+   - pctTarget: "% HT TARGET"
+   - ssg: "SSG" / "SSG lũy kế" (giữ nguyên dấu âm nếu có)
+   - ssgSamePeriodRevenue: số sau "Cùng kỳ 2025:" (hoặc "Cùng kỳ YYYY:") ở ô SSG lũy kế (ví dụ: "Cùng kỳ 2025: 916" -> 916)
+   - installmentRate: số % ở ô "Tỷ trọng trả chậm" (nếu là "—" trả về null)
 
 Định dạng JSON trả về duy nhất:
 {
   "reportDate": "YYYY-MM-DD",
   "reportTime": "HH:mm:ss",
+  "dashboardSummary": null,
   "stores": [
     {
-      "storeRawName": "10335 - AAR_HCM_TTN - 290 Trương Công Định",
-      "revenueQd": 470,
-      "installmentQd": 257,
-      "directQd": 212,
-      "returnQd": 0,
+      "storeRawName": "111 - TGD_HCM_TTN - 290 Trương Công Định",
+      "revenueQd": 1478,
+      "installmentQd": 411,
+      "directQd": 1113,
+      "returnQd": 46,
       "loanQd": 0,
-      "forecastRevenue": 14307,
-      "targetQd": 12818,
-      "avg3Months": 0,
-      "tlpvtc": null,
-      "pctGrowth": null,
-      "pctDk": 111.6,
-      "pctTarget": 3.7,
-      "ssg": -32.3
+      "forecastRevenue": 11360,
+      "targetQd": 9599,
+      "avg3Months": 1584,
+      "tlpvtc": 16.3,
+      "pctGrowth": -6.6,
+      "pctDk": 118.3,
+      "pctTarget": 15.4,
+      "ssg": 61.4,
+      "ssgSamePeriodRevenue": null
     }
   ]
 }`;
@@ -299,7 +320,8 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
     return {
         reportDate: parsed.reportDate,
         reportTime: parsed.reportTime,
-        stores: parsed.stores || []
+        stores: parsed.stores || [],
+        dashboardSummary: parsed.dashboardSummary || undefined
     };
 }
 
@@ -736,6 +758,110 @@ LƯU Ý NGHIỆP VỤ BẮT BUỘC:
 }
 
 /**
+ * 2B. TRÍCH XUẤT ẢNH DOANH THU THỰC REALTIME TỪ BÁO CÁO BI NGÀNH HÀNG (LẤY DÒNG TỔNG)
+ */
+export async function extractActualRevenueImage(
+    apiKey: string,
+    file: File,
+    keySource: GeminiKeySource = 'ADMIN'
+): Promise<{ actualRevenue: number; quantity?: number; storeHint?: string }> {
+    const prepared = await prepareImageForOcr(file);
+    const prompt = `Bạn là chuyên gia phân tích dữ liệu bán lẻ.
+Nhiệm vụ: Đọc chính xác DOANH THU THỰC từ ảnh chụp màn hình "Báo cáo BI" (bảng gồm 3 cột: "Ngành hàng", "Số lượng", "Doanh thu (triệu)").
+
+QUY TẮC BẮT BUỘC:
+1. BỎ QUA HOÀN TOÀN các watermark chữ mờ in chéo trên ảnh (ví dụ: "26479 - Linh Đào Bá").
+2. Tìm hàng cuối cùng có nhãn "TỔNG" ở cột "Ngành hàng".
+3. Lấy chính xác con số ở cột "Doanh thu (triệu)" tại dòng "TỔNG" (ví dụ: "273.9" -> 273.9, "1,245.5" -> 1245.5).
+4. Lấy số ở cột "Số lượng" tại dòng "TỔNG" (nếu có, ví dụ: "18" -> 18).
+5. Đọc ô chọn "Siêu thị" ở phía trên bảng (nếu thấy mã ST như "10335 - ..." thì ghi vào storeHint).
+
+Định dạng JSON trả về duy nhất:
+{
+  "actualRevenue": 273.9,
+  "quantity": 18,
+  "storeHint": "10335"
+}`;
+
+    const parsed = await callGeminiVision(apiKey, prepared.data, prepared.mimeType, prompt, keySource);
+    return {
+        actualRevenue: cleanBiNumber(parsed?.actualRevenue ?? 0),
+        quantity: parsed?.quantity !== undefined && parsed?.quantity !== null ? cleanBiNumber(parsed.quantity) : undefined,
+        storeHint: parsed?.storeHint ? String(parsed.storeHint) : undefined
+    };
+}
+
+export interface ExtractedEmployeeUnitPriceRow {
+    employeeId: string;
+    employeeName: string;
+    phoneQty: number;
+    phoneDtqd: number;
+    tabletQty: number;
+    tabletDtqd: number;
+}
+
+/**
+ * 2C. TRÍCH XUẤT ĐƠN GIÁ SMARTPHONE & TABLET THEO NHÂN VIÊN (DOANH THU HỢP NHẤT - DT QUY ĐỔI)
+ */
+export async function extractEmployeeUnitPriceImage(
+    apiKey: string,
+    file: File,
+    keySource: GeminiKeySource = 'ADMIN'
+): Promise<{
+    storeHint?: string;
+    reportDateText?: string;
+    rows: ExtractedEmployeeUnitPriceRow[];
+}> {
+    const prepared = await prepareImageForOcr(file);
+    const prompt = `Bạn là chuyên gia trích xuất dữ liệu bảng phân cấp BI bán lẻ.
+Nhiệm vụ: Trích xuất SỐ LƯỢNG và DOANH THU QĐ của nhóm hàng "1 - Smartphone" và "3 - Máy tính bảng" cho từng NHÂN VIÊN từ ảnh "Doanh thu hợp nhất · Nhân viên · Lũy kế · DT quy đổi".
+
+CẤU TRÚC BẢNG:
+- Mỗi nhân viên có dòng tiêu đề dạng "<Mã NV> - <Họ và tên>" (ví dụ: "32505 - Nguyễn Thị Diệu Trâm", "275449 - Vương Trà Mi"). Bỏ qua dòng "+ N/A" hoặc dòng tổng không có Mã NV.
+- Bên dưới mỗi nhân viên có nhóm "1 - Viễn thông di động", và bên trong có:
+  + "1 - Smartphone": lấy cột "SỐ LƯỢNG" -> phoneQty, cột "DOANH THU QĐ" -> phoneDtqd.
+  + "3 - Máy tính bảng": lấy cột "SỐ LƯỢNG" -> tabletQty, cột "DOANH THU QĐ" -> tabletDtqd.
+- Nếu nhân viên không có dòng "1 - Smartphone" hoặc "3 - Máy tính bảng", để giá trị bằng 0.
+- BỎ QUA HOÀN TOÀN watermark chữ mờ in chéo trên ảnh (ví dụ: "26479 - Linh Đào Bá").
+- Đọc dòng tiêu đề phụ phía trên bảng để lấy tên/mã ST (storeHint) và ngày chốt (ví dụ: "05/12" -> reportDateText).
+
+Định dạng JSON trả về duy nhất:
+{
+  "storeHint": "111 - TGD_HCM_TTN - 290 Trương Công Định",
+  "reportDateText": "05/12",
+  "rows": [
+    {
+      "employeeId": "32505",
+      "employeeName": "Nguyễn Thị Diệu Trâm",
+      "phoneQty": 7,
+      "phoneDtqd": 144,
+      "tabletQty": 1,
+      "tabletDtqd": 11
+    }
+  ]
+}`;
+
+    const parsed = await callGeminiVision(apiKey, prepared.data, prepared.mimeType, prompt, keySource);
+    const rawRows: any[] = Array.isArray(parsed?.rows) ? parsed.rows : [];
+    const rows: ExtractedEmployeeUnitPriceRow[] = rawRows
+        .filter(r => r && r.employeeId && !String(r.employeeId).toUpperCase().includes('N/A'))
+        .map(r => ({
+            employeeId: String(r.employeeId).trim(),
+            employeeName: String(r.employeeName || '').trim(),
+            phoneQty: Math.max(0, cleanBiNumber(r.phoneQty ?? 0)),
+            phoneDtqd: cleanBiNumber(r.phoneDtqd ?? 0),
+            tabletQty: Math.max(0, cleanBiNumber(r.tabletQty ?? 0)),
+            tabletDtqd: cleanBiNumber(r.tabletDtqd ?? 0)
+        }));
+
+    return {
+        storeHint: parsed?.storeHint ? String(parsed.storeHint) : undefined,
+        reportDateText: parsed?.reportDateText ? String(parsed.reportDateText) : undefined,
+        rows
+    };
+}
+
+/**
  * 4. TỔNG HỢP VÀ GHÉP NỐI TOÀN DIỆN TỪ 3 NHÓM ẢNH (DT QĐ, % TỶ TRỌNG TRẢ GÓP, THI ĐUA)
  */
 export async function extractAndMergeAllImages(
@@ -743,6 +869,9 @@ export async function extractAndMergeAllImages(
     files: {
         qdFile?: File | null;
         qdFiles?: File[];
+        qdMode?: EmulationUploadMode;
+        singleStoreQdEntries?: SingleStoreEmulationEntry[];
+        singleStoreActualRevenues?: SingleStoreEmulationEntry[];
         installmentFile?: File | null;
         installmentFiles?: File[];
         emulationFiles?: File[];
@@ -845,10 +974,19 @@ export async function extractAndMergeAllImages(
         return newStore;
     }
 
-    const qdFileList = [
-        ...(files.qdFiles || []),
-        ...(files.qdFile ? [files.qdFile] : [])
-    ];
+    const isSingleStoreQdMode =
+        files.qdMode === 'SINGLE_STORE' &&
+        Boolean(files.singleStoreQdEntries && files.singleStoreQdEntries.some(e => e.files && e.files.length > 0));
+
+    const qdTaggedFiles: Array<{ file: File; targetStoreName?: string }> = isSingleStoreQdMode
+        ? (files.singleStoreQdEntries || []).flatMap(entry =>
+              (entry.files || []).map(file => ({ file, targetStoreName: entry.storeName }))
+          )
+        : [
+              ...(files.qdFiles || []),
+              ...(files.qdFile ? [files.qdFile] : [])
+          ].map(file => ({ file }));
+
     const installmentFileList = [
         ...(files.installmentFiles || []),
         ...(files.installmentFile ? [files.installmentFile] : [])
@@ -859,12 +997,14 @@ export async function extractAndMergeAllImages(
 
     const [qdResults, instResults] = await Promise.all([
         Promise.all(
-            qdFileList.map(file =>
-                extractRevenueQdImage(apiKey, file, keySource).catch(err => {
-                    if (err?.isQuotaExceeded || err instanceof GeminiQuotaExceededError) throw err;
-                    errors.push(`Lỗi đọc ảnh Doanh thu QĐ (${file.name}): ${err?.message}`);
-                    return null;
-                })
+            qdTaggedFiles.map(({ file, targetStoreName }) =>
+                extractRevenueQdImage(apiKey, file, keySource)
+                    .then(res => ({ ...res, targetStoreName }))
+                    .catch(err => {
+                        if (err?.isQuotaExceeded || err instanceof GeminiQuotaExceededError) throw err;
+                        errors.push(`Lỗi đọc ảnh Doanh thu QĐ (${file.name}): ${err?.message}`);
+                        return null;
+                    })
             )
         ),
         Promise.all(
@@ -878,60 +1018,107 @@ export async function extractAndMergeAllImages(
         )
     ]);
 
+    const applyQdFieldsToStore = (store: StoreReportingData, st: any) => {
+        if (!st) return;
+        if (st.revenueQd !== undefined && st.revenueQd !== null) {
+            const val = cleanBiNumber(st.revenueQd);
+            if (val !== 0 || store.revenueQd === 0) store.revenueQd = val;
+        }
+        const rawInstQd = st.installmentQd ?? st.dtTraGopQd;
+        if (rawInstQd !== undefined && rawInstQd !== null) {
+            const val = cleanBiNumber(rawInstQd);
+            if (val !== 0 || store.installmentQd === 0) store.installmentQd = val;
+        }
+        if (st.targetQd !== undefined && st.targetQd !== null) {
+            const val = cleanBiNumber(st.targetQd);
+            if (val > 0 || store.targetQd === 0) store.targetQd = val;
+        }
+        if (st.avg3Months !== undefined && st.avg3Months !== null) {
+            const val = cleanBiNumber(st.avg3Months);
+            if (val > 0 || store.avg3Months === 0) store.avg3Months = val;
+        }
+        if (st.directQd !== undefined && st.directQd !== null) {
+            store.directQd = cleanBiNumber(st.directQd);
+        }
+        if (st.returnQd !== undefined && st.returnQd !== null) {
+            store.returnQd = cleanBiNumber(st.returnQd);
+        }
+        if (st.loanQd !== undefined && st.loanQd !== null) {
+            store.loanQd = cleanBiNumber(st.loanQd);
+        }
+        if (st.forecastRevenue !== undefined && st.forecastRevenue !== null) {
+            store.forecastRevenue = cleanBiNumber(st.forecastRevenue);
+        }
+        if (st.tlpvtc !== undefined && st.tlpvtc !== null && String(st.tlpvtc).trim() !== '—') {
+            store.tlpvtc = cleanBiPercent(st.tlpvtc);
+        }
+        if (st.pctGrowth !== undefined && st.pctGrowth !== null && String(st.pctGrowth).trim() !== '—') {
+            store.pctGrowth = cleanBiPercent(st.pctGrowth);
+        }
+        if (st.pctDk !== undefined && st.pctDk !== null && String(st.pctDk).trim() !== '—') {
+            store.pctDk = cleanBiPercent(st.pctDk);
+        }
+        if (st.pctTarget !== undefined && st.pctTarget !== null && String(st.pctTarget).trim() !== '—') {
+            store.pctTarget = cleanBiPercent(st.pctTarget);
+        }
+        if (st.ssg !== undefined && st.ssg !== null && String(st.ssg).trim() !== '—') {
+            store.ssg = cleanBiPercent(st.ssg);
+        }
+        if (st.ssgSamePeriodRevenue !== undefined && st.ssgSamePeriodRevenue !== null && String(st.ssgSamePeriodRevenue).trim() !== '—') {
+            const val = cleanBiNumber(st.ssgSamePeriodRevenue);
+            if (val > 0) store.ssgSamePeriodRevenue = val;
+        }
+        if (st.installmentRate !== undefined && st.installmentRate !== null && String(st.installmentRate).trim() !== '—') {
+            const rateVal = cleanBiPercent(st.installmentRate);
+            if (rateVal > 0 && store.installmentRate === 0) {
+                store.installmentRate = rateVal;
+            }
+        }
+    };
+
+    const pendingDashboards: Array<{ dash: Partial<StoreReportingData>; targetStoreName?: string }> = [];
+
     qdResults.forEach(qdRes => {
         if (!qdRes) return;
         if (qdRes.reportDate) detectedReportDate = normalizeOcrReportDate(qdRes.reportDate);
         if (qdRes.reportTime) detectedReportTime = qdRes.reportTime;
 
         (qdRes.stores || []).forEach((st: any) => {
-            if (!st?.storeRawName) return;
-            const store = getOrCreateStore(st.storeRawName);
-            if (st.revenueQd !== undefined && st.revenueQd !== null) {
-                const val = cleanBiNumber(st.revenueQd);
-                if (val !== 0 || store.revenueQd === 0) store.revenueQd = val;
+            const resolvedStoreName = qdRes.targetStoreName || st?.storeRawName;
+            if (!resolvedStoreName) return;
+            const store = getOrCreateStore(resolvedStoreName);
+            applyQdFieldsToStore(store, st);
+        });
+
+        if (qdRes.dashboardSummary) {
+            if (qdRes.targetStoreName) {
+                const store = getOrCreateStore(qdRes.targetStoreName);
+                applyQdFieldsToStore(store, qdRes.dashboardSummary);
+            } else {
+                pendingDashboards.push({ dash: qdRes.dashboardSummary });
             }
-            const rawInstQd = st.installmentQd ?? st.dtTraGopQd;
-            if (rawInstQd !== undefined && rawInstQd !== null) {
-                const val = cleanBiNumber(rawInstQd);
-                if (val !== 0 || store.installmentQd === 0) store.installmentQd = val;
-            }
-            if (st.targetQd !== undefined && st.targetQd !== null) {
-                const val = cleanBiNumber(st.targetQd);
-                if (val > 0 || store.targetQd === 0) store.targetQd = val;
-            }
-            if (st.avg3Months !== undefined && st.avg3Months !== null) {
-                const val = cleanBiNumber(st.avg3Months);
-                if (val > 0 || store.avg3Months === 0) store.avg3Months = val;
-            }
-            if (st.directQd !== undefined && st.directQd !== null) {
-                store.directQd = cleanBiNumber(st.directQd);
-            }
-            if (st.returnQd !== undefined && st.returnQd !== null) {
-                store.returnQd = cleanBiNumber(st.returnQd);
-            }
-            if (st.loanQd !== undefined && st.loanQd !== null) {
-                store.loanQd = cleanBiNumber(st.loanQd);
-            }
-            if (st.forecastRevenue !== undefined && st.forecastRevenue !== null) {
-                store.forecastRevenue = cleanBiNumber(st.forecastRevenue);
-            }
-            if (st.tlpvtc !== undefined && st.tlpvtc !== null && String(st.tlpvtc).trim() !== '—') {
-                store.tlpvtc = cleanBiPercent(st.tlpvtc);
-            }
-            if (st.pctGrowth !== undefined && st.pctGrowth !== null && String(st.pctGrowth).trim() !== '—') {
-                store.pctGrowth = cleanBiPercent(st.pctGrowth);
-            }
-            if (st.pctDk !== undefined && st.pctDk !== null && String(st.pctDk).trim() !== '—') {
-                store.pctDk = cleanBiPercent(st.pctDk);
-            }
-            if (st.pctTarget !== undefined && st.pctTarget !== null && String(st.pctTarget).trim() !== '—') {
-                store.pctTarget = cleanBiPercent(st.pctTarget);
-            }
-            if (st.ssg !== undefined && st.ssg !== null && String(st.ssg).trim() !== '—') {
-                store.ssg = cleanBiPercent(st.ssg);
+        }
+    });
+
+    // Áp dụng thông số từ ảnh Bảng tổng quan KPI (khi nạp chế độ cụm) vào ST tương ứng
+    if (pendingDashboards.length > 0) {
+        const allStores = Object.values(storeMap);
+        pendingDashboards.forEach(({ dash }) => {
+            const dashRev = dash.revenueQd !== undefined && dash.revenueQd !== null ? cleanBiNumber(dash.revenueQd) : null;
+            const dashSsg = dash.ssg !== undefined && dash.ssg !== null ? cleanBiPercent(dash.ssg) : null;
+            const targetStore =
+                allStores.length === 1
+                    ? allStores[0]
+                    : allStores.find(
+                          s =>
+                              (dashRev !== null && s.revenueQd === dashRev) ||
+                              (dashSsg !== null && s.ssg === dashSsg)
+                      );
+            if (targetStore) {
+                applyQdFieldsToStore(targetStore, dash);
             }
         });
-    });
+    }
 
     instResults.forEach(instRes => {
         if (!instRes) return;
@@ -946,6 +1133,33 @@ export async function extractAndMergeAllImages(
             }
         });
     });
+
+    // Bước 2B: Trích xuất DT Thực theo từng ST (từ ảnh Báo cáo BI dòng TỔNG)
+    const actualRevEntries = (files.singleStoreActualRevenues || []).filter(
+        e => e.storeName && e.files && e.files.length > 0
+    );
+    if (actualRevEntries.length > 0) {
+        onProgress?.(`Đang đọc DT Thực cho ${actualRevEntries.length} ST...`, 50);
+        for (const entry of actualRevEntries) {
+            const store = getOrCreateStore(entry.storeName);
+            const results = await Promise.all(
+                entry.files.map(file =>
+                    extractActualRevenueImage(apiKey, file, keySource).catch(err => {
+                        if (err?.isQuotaExceeded || err instanceof GeminiQuotaExceededError) throw err;
+                        errors.push(`Lỗi đọc ảnh DT Thực (${file.name}, ST ${entry.storeName}): ${err?.message}`);
+                        return null;
+                    })
+                )
+            );
+            const validVals = results.filter((r): r is { actualRevenue: number } => Boolean(r && r.actualRevenue > 0));
+            if (validVals.length > 0) {
+                const totalOrLatest = validVals.length === 1
+                    ? validVals[0].actualRevenue
+                    : Number(validVals.reduce((s, r) => s + r.actualRevenue, 0).toFixed(2));
+                store.manualActualRevenue = totalOrLatest;
+            }
+        }
+    }
 
     // Bước 3: Trích xuất ảnh Thi đua lũy kế (Hỗ trợ switch: CẢ CỤM hoặc ĐÍCH DANH TỪNG ST)
     const isSingleStoreMode = files.emulationMode === 'SINGLE_STORE';
@@ -1047,13 +1261,24 @@ export async function extractAndMergeAllImages(
 
     onProgress?.('Tổng hợp số liệu hoàn tất!', 100);
 
+    const finalStores = Object.values(storeMap).map(store => {
+        const derived = computeDerivedRevenueMetrics(store);
+        return {
+            ...store,
+            ssg: derived.ssgPct ?? store.ssg,
+            ssgDiff: derived.ssgDiff ?? undefined,
+            actualRevenue: derived.actualRevenue > 0 ? derived.actualRevenue : undefined,
+            qdEfficiencyPct: derived.actualRevenue > 0 ? derived.qdEfficiencyPct : undefined
+        };
+    });
+
     return {
-        success: Object.keys(storeMap).length > 0,
+        success: finalStores.length > 0,
         reportDate: detectedReportDate,
         reportTime: detectedReportTime,
         isRealtime: isDetectedRealtime,
         emulationTargetType: detectedTargetType,
-        stores: Object.values(storeMap),
+        stores: finalStores,
         errors: errors.length > 0 ? errors : undefined
     };
 }

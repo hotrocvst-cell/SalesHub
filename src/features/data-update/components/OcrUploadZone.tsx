@@ -6,12 +6,12 @@ import {
     Key,
     Plus,
     X,
-    Store
+    Calculator
 } from 'lucide-react';
 import type { OcrEngineType, EmulationUploadMode, SingleStoreEmulationEntry } from '../types/ocrTypes';
 import type { StoreItem } from '../../../core/lib/storage';
-import { formatStoreDisplayName } from '../../../core/lib/formatters';
 import ImageSlotCard from './ImageSlotCard';
+import SingleStoreFileListEditor from './SingleStoreFileListEditor';
 
 interface Props {
     mode?: 'STORE' | 'EMPLOYEE';
@@ -44,6 +44,16 @@ interface Props {
     progressText: string;
     progressPercent: number;
 
+    // Switch chế độ nạp Doanh Thu QĐ: 'CLUSTER' (Cả cụm) | 'SINGLE_STORE' (Riêng từng ST)
+    qdMode?: EmulationUploadMode;
+    onQdModeChange?: (mode: EmulationUploadMode) => void;
+    singleStoreQdEntries?: SingleStoreEmulationEntry[];
+    onSingleStoreQdEntriesChange?: (entries: SingleStoreEmulationEntry[]) => void;
+
+    // Nạp ảnh DT Thực (Realtime từng ST từ ảnh Báo cáo BI dòng TỔNG)
+    singleStoreActualRevenues?: SingleStoreEmulationEntry[];
+    onSingleStoreActualRevenuesChange?: (entries: SingleStoreEmulationEntry[]) => void;
+
     // Switch chế độ nạp thi đua: 'CLUSTER' (Cả cụm) | 'SINGLE_STORE' (Đích danh từng ST)
     emulationMode?: EmulationUploadMode;
     onEmulationModeChange?: (mode: EmulationUploadMode) => void;
@@ -74,6 +84,12 @@ export default function OcrUploadZone({
     isExtracting,
     progressText,
     progressPercent,
+    qdMode = 'CLUSTER',
+    onQdModeChange,
+    singleStoreQdEntries = [],
+    onSingleStoreQdEntriesChange,
+    singleStoreActualRevenues = [],
+    onSingleStoreActualRevenuesChange,
     emulationMode = 'CLUSTER',
     onEmulationModeChange,
     selectableStores = [],
@@ -99,59 +115,25 @@ export default function OcrUploadZone({
         onEmulationFilesChange(emulationFiles.filter((_, idx) => idx !== index));
     };
 
-    // Handlers cho chế độ nạp thi đua đích danh từng ST
-    const handleAddSingleStoreFiles = (entryIdx: number, newFiles: FileList | null) => {
-        if (!newFiles || !onSingleStoreEmulationsChange) return;
-        const added = Array.from(newFiles);
-        onSingleStoreEmulationsChange(
-            singleStoreEmulations.map((entry, idx) =>
-                idx === entryIdx ? { ...entry, files: [...entry.files, ...added] } : entry
-            )
-        );
-    };
-
-    const handleRemoveSingleStoreFile = (entryIdx: number, fileIdx: number) => {
-        if (!onSingleStoreEmulationsChange) return;
-        onSingleStoreEmulationsChange(
-            singleStoreEmulations.map((entry, idx) =>
-                idx === entryIdx ? { ...entry, files: entry.files.filter((_, fI) => fI !== fileIdx) } : entry
-            )
-        );
-    };
-
-    const handleUpdateEntryStoreName = (entryIdx: number, storeName: string) => {
-        if (!onSingleStoreEmulationsChange) return;
-        onSingleStoreEmulationsChange(
-            singleStoreEmulations.map((entry, idx) =>
-                idx === entryIdx ? { ...entry, storeName } : entry
-            )
-        );
-    };
-
-    const handleAddStoreEntry = () => {
-        if (!onSingleStoreEmulationsChange) return;
-        const currentStores = new Set(singleStoreEmulations.map(e => e.storeName));
-        const nextStore = selectableStores.find(s => !currentStores.has(s.name));
-        const nextName = nextStore ? nextStore.name : (selectableStores[0]?.name || '');
-        onSingleStoreEmulationsChange([...singleStoreEmulations, { storeName: nextName, files: [] }]);
-    };
-
-    const handleRemoveStoreEntry = (entryIdx: number) => {
-        if (!onSingleStoreEmulationsChange) return;
-        onSingleStoreEmulationsChange(singleStoreEmulations.filter((_, idx) => idx !== entryIdx));
-    };
-
     const hasEmulation = emulationMode === 'CLUSTER'
         ? emulationFiles.length > 0
         : singleStoreEmulations.some(e => e.files.length > 0);
 
     const showWorkHoursSlot = mode === 'EMPLOYEE' && (workHoursFiles !== undefined || onWorkHoursFilesChange !== undefined);
+    const showActualRevenueSlot = mode === 'STORE' && onSingleStoreActualRevenuesChange !== undefined;
     const currentWorkHoursFiles: File[] = workHoursFiles ?? [];
 
-    const hasQd = currentQdFiles.length > 0;
+    const hasQd = qdMode === 'SINGLE_STORE'
+        ? singleStoreQdEntries.some(e => e.files.length > 0)
+        : currentQdFiles.length > 0;
+    const totalQdFiles = qdMode === 'SINGLE_STORE'
+        ? singleStoreQdEntries.reduce((sum, e) => sum + e.files.length, 0)
+        : currentQdFiles.length;
     const hasSecondBlock = currentInstallmentFiles.length > 0;
+    const hasActualRevenue = showActualRevenueSlot && singleStoreActualRevenues.some(e => e.files.length > 0);
+    const totalActualRevenueFiles = singleStoreActualRevenues.reduce((sum, e) => sum + e.files.length, 0);
     const hasWorkHours = currentWorkHoursFiles.length > 0;
-    const canExtract = Boolean(hasQd || hasSecondBlock || hasEmulation || hasWorkHours);
+    const canExtract = Boolean(hasQd || hasSecondBlock || hasEmulation || hasWorkHours || hasActualRevenue);
 
     const totalEmulationFiles = emulationMode === 'CLUSTER'
         ? emulationFiles.length
@@ -209,35 +191,125 @@ export default function OcrUploadZone({
             </div>
 
             {/* CÁC KHỐI TIẾP NHẬN ẢNH */}
-            <div className={`grid gap-3 ${showWorkHoursSlot ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3'}`}>
+            <div className={`grid gap-3 ${showWorkHoursSlot || showActualRevenueSlot ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3'}`}>
                 {/* 1. KHỐI DOANH THU QUY ĐỔI (DT-QĐ) */}
-                <ImageSlotCard
-                    title="1. Doanh Thu QĐ"
-                    description={
-                        mode === 'STORE'
-                            ? 'Ảnh Thẻ Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ,...'
-                            : 'Ảnh Lưới Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ (chọn nhiều ảnh nếu cuộn ngang/dọc).'
-                    }
-                    theme="blue"
-                    files={currentQdFiles}
-                    isMulti={isMultiQd}
-                    emptyTitle="Chọn ảnh Doanh thu QĐ"
-                    emptySubtitle="Chụp hoặc tải ảnh màn hình"
-                    addMoreLabel="+ Thêm ảnh Doanh thu QĐ khác..."
-                    addInitialLabel="Nạp ảnh Doanh thu QĐ (chọn 1 hoặc nhiều)"
-                    onAddFiles={(added) => {
-                        if (onQdFilesChange) onQdFilesChange([...currentQdFiles, ...added]);
-                        else if (onQdFileChange) onQdFileChange(added[0] || null);
-                    }}
-                    onRemoveFile={(index) => {
-                        if (onQdFilesChange) onQdFilesChange(currentQdFiles.filter((_, idx) => idx !== index));
-                        else if (onQdFileChange) onQdFileChange(null);
-                    }}
-                    onClearAll={() => {
-                        if (onQdFilesChange) onQdFilesChange([]);
-                        if (onQdFileChange) onQdFileChange(null);
-                    }}
-                />
+                {onQdModeChange && onSingleStoreQdEntriesChange ? (
+                    <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3.5 flex flex-col justify-between space-y-3">
+                        <div>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-blue-900 uppercase tracking-wide flex items-center gap-1.5">
+                                    <Calculator className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                                    <span>1. Doanh Thu QĐ</span>
+                                </span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-mono tabular-nums">
+                                    {totalQdFiles} ảnh
+                                </span>
+                            </div>
+
+                            {/* Switch Chuyển Đổi Rõ Ràng: Từng ST | Cả Cụm */}
+                            <div className="mt-2 flex items-center justify-between gap-2 bg-blue-100/80 p-1 rounded-xl border border-blue-200">
+                                <button
+                                    type="button"
+                                    onClick={() => onQdModeChange('SINGLE_STORE')}
+                                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${qdMode === 'SINGLE_STORE'
+                                        ? 'bg-blue-700 text-white shadow-xs font-black'
+                                        : 'text-blue-900 hover:bg-blue-200/60'
+                                        }`}
+                                    title="Nạp riêng theo từng ST (dùng cho ảnh tổng quan KPI + ảnh thẻ ST)"
+                                >
+                                    <span>Từng ST</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => onQdModeChange('CLUSTER')}
+                                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${qdMode === 'CLUSTER'
+                                        ? 'bg-blue-700 text-white shadow-xs font-black'
+                                        : 'text-blue-900 hover:bg-blue-200/60'
+                                        }`}
+                                    title="Nạp cả cụm (ảnh có nhiều thẻ ST cùng lúc)"
+                                >
+                                    <span>Cả Cụm</span>
+                                </button>
+                            </div>
+
+                            <p className="text-[10.5px] text-blue-900 bg-blue-50/80 border border-blue-200 px-2 py-1 rounded-lg mt-1.5 font-medium leading-relaxed">
+                                {qdMode === 'SINGLE_STORE' ? (
+                                    <>
+                                        <strong>Nạp riêng từng ST:</strong> Chọn đúng ST và tải ảnh Bảng tổng quan KPI (SSG cùng kỳ) + Thẻ Doanh thu QĐ.
+                                    </>
+                                ) : (
+                                    <>
+                                        <strong>Ảnh thẻ Doanh thu hợp nhất:</strong> Lấy DTQĐ, DT Trả góp QĐ, Target, TB 3 Tháng, SSG...
+                                    </>
+                                )}
+                            </p>
+                        </div>
+
+                        {qdMode === 'SINGLE_STORE' ? (
+                            <SingleStoreFileListEditor
+                                idPrefix="single-store-qd-input"
+                                theme="blue"
+                                entries={singleStoreQdEntries}
+                                selectableStores={selectableStores}
+                                onChange={onSingleStoreQdEntriesChange}
+                                addFileLabel="Tải ảnh Doanh thu QĐ cho ST này"
+                                addStoreLabel="+ Thêm ST khác để nạp DT QĐ"
+                            />
+                        ) : (
+                            <ImageSlotCard
+                                title="Ảnh Doanh Thu QĐ (Cụm)"
+                                description="Chọn 1 hoặc nhiều ảnh thẻ Doanh thu hợp nhất."
+                                theme="blue"
+                                files={currentQdFiles}
+                                isMulti={isMultiQd}
+                                emptyTitle="Chọn ảnh Doanh thu QĐ"
+                                emptySubtitle="Chụp hoặc tải ảnh màn hình"
+                                addMoreLabel="+ Thêm ảnh Doanh thu QĐ khác..."
+                                addInitialLabel="Nạp ảnh Doanh thu QĐ (chọn 1 hoặc nhiều)"
+                                onAddFiles={(added) => {
+                                    if (onQdFilesChange) onQdFilesChange([...currentQdFiles, ...added]);
+                                    else if (onQdFileChange) onQdFileChange(added[0] || null);
+                                }}
+                                onRemoveFile={(index) => {
+                                    if (onQdFilesChange) onQdFilesChange(currentQdFiles.filter((_, idx) => idx !== index));
+                                    else if (onQdFileChange) onQdFileChange(null);
+                                }}
+                                onClearAll={() => {
+                                    if (onQdFilesChange) onQdFilesChange([]);
+                                    if (onQdFileChange) onQdFileChange(null);
+                                }}
+                            />
+                        )}
+                    </div>
+                ) : (
+                    <ImageSlotCard
+                        title="1. Doanh Thu QĐ"
+                        description={
+                            mode === 'STORE'
+                                ? 'Ảnh Thẻ Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ,...'
+                                : 'Ảnh Lưới Doanh thu hợp nhất • Lấy: Doanh thu QĐ, DT Trả góp QĐ (chọn nhiều ảnh nếu cuộn ngang/dọc).'
+                        }
+                        theme="blue"
+                        files={currentQdFiles}
+                        isMulti={isMultiQd}
+                        emptyTitle="Chọn ảnh Doanh thu QĐ"
+                        emptySubtitle="Chụp hoặc tải ảnh màn hình"
+                        addMoreLabel="+ Thêm ảnh Doanh thu QĐ khác..."
+                        addInitialLabel="Nạp ảnh Doanh thu QĐ (chọn 1 hoặc nhiều)"
+                        onAddFiles={(added) => {
+                            if (onQdFilesChange) onQdFilesChange([...currentQdFiles, ...added]);
+                            else if (onQdFileChange) onQdFileChange(added[0] || null);
+                        }}
+                        onRemoveFile={(index) => {
+                            if (onQdFilesChange) onQdFilesChange(currentQdFiles.filter((_, idx) => idx !== index));
+                            else if (onQdFileChange) onQdFileChange(null);
+                        }}
+                        onClearAll={() => {
+                            if (onQdFilesChange) onQdFilesChange([]);
+                            if (onQdFileChange) onQdFileChange(null);
+                        }}
+                    />
+                )}
 
                 {/* 2. KHỐI % TỶ TRỌNG TRẢ GÓP (THAY THẾ HOÀN TOÀN DT THỰC) */}
                 <ImageSlotCard
@@ -387,112 +459,48 @@ export default function OcrUploadZone({
                                 </button>
                             </div>
                         </>
-                    ) : (
-                        /* CHẾ ĐỘ: ĐÍCH DANH THEO TỪNG ST CÓ THỂ NẠP */
-                        <div className="space-y-2.5">
-                            {(singleStoreEmulations || []).map((entry, entryIdx) => {
-                                const inputId = `single-store-file-input-${entryIdx}`;
-                                return (
-                                    <div key={entryIdx} className="bg-white border border-purple-200/90 rounded-xl p-2.5 space-y-2 shadow-2xs">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                                <Store className="w-3.5 h-3.5 text-purple-600 shrink-0" aria-hidden="true" />
-                                                <span className="text-[11px] font-bold text-slate-700 shrink-0">ST:</span>
-                                                <select
-                                                    value={entry.storeName}
-                                                    onChange={e => handleUpdateEntryStoreName(entryIdx, e.target.value)}
-                                                    className="text-xs font-bold text-purple-950 bg-purple-50/60 border border-purple-300 rounded-lg px-2 py-1 w-full focus:outline-none focus:ring-1 focus:ring-purple-500 cursor-pointer truncate"
-                                                >
-                                                    {selectableStores.length > 0 ? (
-                                                        selectableStores.map(st => (
-                                                            <option key={st.id || st.code || st.name} value={st.name}>
-                                                                {formatStoreDisplayName(st.name)}
-                                                            </option>
-                                                        ))
-                                                    ) : (
-                                                        <option value={entry.storeName || ''}>
-                                                            {entry.storeName ? formatStoreDisplayName(entry.storeName) : 'Chọn ST...'}
-                                                        </option>
-                                                    )}
-                                                </select>
-                                            </div>
-
-                                            {singleStoreEmulations.length > 1 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleRemoveStoreEntry(entryIdx)}
-                                                    aria-label="Xóa ST khỏi danh sách nạp thi đua"
-                                                    className="p-1 text-slate-500 hover:text-rose-700 rounded-lg hover:bg-rose-50 transition cursor-pointer"
-                                                    title="Xóa ST này"
-                                                >
-                                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                                </button>
-                                            )}
-                                        </div>
-
-                                        <input
-                                            id={inputId}
-                                            type="file"
-                                            accept="image/*"
-                                            multiple
-                                            className="hidden"
-                                            onChange={e => {
-                                                handleAddSingleStoreFiles(entryIdx, e.target.files);
-                                                e.target.value = '';
-                                            }}
-                                        />
-
-                                        {entry.files && entry.files.length > 0 && (
-                                            <div className="max-h-20 overflow-y-auto space-y-1 pr-1">
-                                                {entry.files.map((file, fIdx) => (
-                                                    <div
-                                                        key={`${file.name}-${fIdx}`}
-                                                        className="bg-purple-50/50 border border-purple-200 rounded-md px-2 py-0.5 flex items-center justify-between gap-1 text-[10.5px]"
-                                                    >
-                                                        <span className="truncate text-slate-800 font-medium" title={file.name}>
-                                                            #{fIdx + 1}. {file.name}
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveSingleStoreFile(entryIdx, fIdx)}
-                                                            aria-label={`Xóa ảnh ${file.name}`}
-                                                            className="text-slate-500 hover:text-rose-700 transition cursor-pointer p-0.5"
-                                                        >
-                                                            <X className="w-3 h-3" aria-hidden="true" />
-                                                        </button>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-
-                                        <label
-                                            htmlFor={inputId}
-                                            className="w-full py-1.5 px-2 border border-dashed border-purple-300 hover:border-purple-500 hover:bg-purple-50 text-purple-800 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                                        >
-                                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                            <span>
-                                                {entry.files && entry.files.length > 0
-                                                    ? `Thêm ảnh thi đua (${entry.files.length} ảnh)...`
-                                                    : 'Tải ảnh thi đua cho ST này'}
-                                            </span>
-                                        </label>
-                                    </div>
-                                );
-                            })}
-
-                            {selectableStores.length > singleStoreEmulations.length && (
-                                <button
-                                    type="button"
-                                    onClick={handleAddStoreEntry}
-                                    className="w-full py-1.5 px-3 bg-purple-50 hover:bg-purple-100 border border-purple-300 text-purple-900 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                                >
-                                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>+ Thêm ST khác để nạp thi đua</span>
-                                </button>
-                            )}
-                        </div>
-                    )}
+                    ) : onSingleStoreEmulationsChange ? (
+                        <SingleStoreFileListEditor
+                            idPrefix="single-store-file-input"
+                            theme="purple"
+                            entries={singleStoreEmulations}
+                            selectableStores={selectableStores}
+                            onChange={onSingleStoreEmulationsChange}
+                            addFileLabel="Tải ảnh thi đua cho ST này"
+                            addStoreLabel="+ Thêm ST khác để nạp thi đua"
+                        />
+                    ) : null}
                 </div>
+
+                {/* 4B. KHỐI DT THỰC REALTIME THEO TỪNG ST (CHẾ ĐỘ STORE REALTIME) */}
+                {showActualRevenueSlot && onSingleStoreActualRevenuesChange && (
+                    <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3.5 flex flex-col justify-between space-y-3">
+                        <div>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-amber-900 uppercase tracking-wide flex items-center gap-1.5">
+                                    <Calculator className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                                    <span>4. DT Thực (Từng ST)</span>
+                                </span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-mono tabular-nums">
+                                    {totalActualRevenueFiles} ảnh
+                                </span>
+                            </div>
+                            <p className="text-[10.5px] text-amber-900 bg-amber-50/80 border border-amber-200 px-2 py-1 rounded-lg mt-1.5 font-medium leading-relaxed">
+                                <strong>Ảnh Báo cáo BI theo Ngành hàng:</strong> Chọn đúng ST và tải ảnh lên — hệ thống lấy giá trị dòng <strong>TỔNG</strong> cột <strong>Doanh thu (triệu)</strong> làm DT Thực chính xác.
+                            </p>
+                        </div>
+
+                        <SingleStoreFileListEditor
+                            idPrefix="single-store-actual-rev-input"
+                            theme="amber"
+                            entries={singleStoreActualRevenues}
+                            selectableStores={selectableStores}
+                            onChange={onSingleStoreActualRevenuesChange}
+                            addFileLabel="Tải ảnh DT Thực cho ST này"
+                            addStoreLabel="+ Thêm ST khác để nạp DT Thực"
+                        />
+                    </div>
+                )}
 
                 {/* 4. KHỐI GIỜ CÔNG NHÂN VIÊN (CHỈ HIỂN THỊ KHI CHẾ ĐỘ EMPLOYEE & CÓ CALLBACK) */}
                 {showWorkHoursSlot && onWorkHoursFilesChange && (
