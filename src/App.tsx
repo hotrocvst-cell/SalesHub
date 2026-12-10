@@ -63,6 +63,7 @@ const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/I
 const WorkSchedulePage = lazy(() => import('./features/work-schedule/WorkSchedulePage'));
 const PromoProgramPage = lazy(() => import('./features/promo-program/PromoProgramPage'));
 const EmployeeUnitPricePage = lazy(() => import('./features/employee-health/EmployeeUnitPricePage'));
+const TransferExportPage = lazy(() => import('./features/transfer-export/TransferExportPage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -411,6 +412,12 @@ export default function App() {
                                 <Route path="/gio-vang-gia-soc" element={
                                     <ProtectedRoute path="/gio-vang-gia-soc">
                                         <FlashSalePage />
+                                    </ProtectedRoute>
+                                } />
+
+                                <Route path="/cv-xuat-chuyen-kho" element={
+                                    <ProtectedRoute path="/cv-xuat-chuyen-kho">
+                                        <TransferExportPage />
                                     </ProtectedRoute>
                                 } />
 

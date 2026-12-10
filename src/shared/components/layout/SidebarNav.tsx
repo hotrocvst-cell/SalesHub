@@ -1,11 +1,13 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { usePermissions } from '../../contexts/PermissionContext';
 import { getBadgeStyles, getBadgeDotColor } from '../../../core/lib/badgeConfig';
+import { removeVietnameseTones } from '../../../shared/utils/exportImage';
 import {
     Home,
     Zap,
     CalendarDays,
+    Truck,
     TrendingUp,
     Database,
     BookOpenCheck,
@@ -51,7 +53,9 @@ import {
     Flower2,
     QrCode,
     Calculator,
-    Smartphone
+    Smartphone,
+    Search,
+    X
 } from 'lucide-react';
 
 export interface NavItem {
@@ -406,6 +410,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/lich-lam-viec',
                 icon: CalendarDays,
                 badge: '📅 Mới'
+            },
+            {
+                name: 'CV Xuất chuyển kho',
+                path: '/cv-xuat-chuyen-kho',
+                icon: Truck,
+                badge: '🚚 Mới'
             }
         ]
     },
@@ -474,6 +484,16 @@ interface Props {
 export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick }: Props) {
     const location = useLocation();
     const { canAccessPage, permissions } = usePermissions();
+    const [searchQuery, setSearchQuery] = useState('');
+    const searchInputRef = useRef<HTMLInputElement>(null);
+    const pendingFocusSearchRef = useRef(false);
+
+    useEffect(() => {
+        if (!isCollapsed && pendingFocusSearchRef.current) {
+            pendingFocusSearchRef.current = false;
+            searchInputRef.current?.focus();
+        }
+    }, [isCollapsed]);
 
     // Kiểm tra xem nhóm có chứa route đang active hay không
     const isGroupActive = (items: NavItem[] = []) => {
@@ -676,6 +696,39 @@ export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick 
         return permittedGroups.filter(g => Boolean(g.groupTitle) && !g.directSingleLink).length;
     }, [permittedGroups]);
 
+    // Lọc các nhóm và trang chức năng khả dụng theo từ khóa tìm kiếm (hỗ trợ tiếng Việt không dấu)
+    const normalizedSearchQuery = useMemo(
+        () => removeVietnameseTones(searchQuery).toLowerCase(),
+        [searchQuery]
+    );
+    const isSearching = !isCollapsed && normalizedSearchQuery.length > 0;
+
+    const displayedGroups = useMemo(() => {
+        if (!isSearching) return permittedGroups;
+
+        return permittedGroups
+            .map(group => {
+                const groupTitleNorm = removeVietnameseTones(group.groupTitle || '').toLowerCase();
+                const isGroupMatch = Boolean(groupTitleNorm) && groupTitleNorm.includes(normalizedSearchQuery);
+
+                const matchedItems = isGroupMatch
+                    ? group.visibleItems
+                    : group.visibleItems.filter(item => {
+                          const nameNorm = removeVietnameseTones(item.name).toLowerCase();
+                          const pathNorm = item.path.toLowerCase();
+                          return nameNorm.includes(normalizedSearchQuery) || pathNorm.includes(normalizedSearchQuery);
+                      });
+
+                if (matchedItems.length === 0) return null;
+
+                return {
+                    ...group,
+                    visibleItems: matchedItems
+                };
+            })
+            .filter((g): g is NonNullable<typeof g> => g !== null);
+    }, [isSearching, normalizedSearchQuery, permittedGroups]);
+
     // Trạng thái nhóm mở rộng khi có từ 3 grouptitle trở lên (mặc định thu gọn, chỉ mở nhóm chứa trang active)
     const [expandedGroupInMultiMode, setExpandedGroupInMultiMode] = useState<string | null>(() => {
         for (const g of NAVIGATION_GROUPS) {
@@ -735,12 +788,84 @@ export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick 
 
     return (
         <div className="flex flex-col h-full justify-between">
+            {/* Ô tìm kiếm nhanh trang chức năng khả dụng */}
+            {!isCollapsed ? (
+                <div className="px-3 pt-3 pb-2 border-b border-slate-100 shrink-0">
+                    <div className="relative">
+                        <Search
+                            className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                        />
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Escape' && searchQuery) {
+                                    e.stopPropagation();
+                                    setSearchQuery('');
+                                }
+                            }}
+                            placeholder="Tìm trang chức năng..."
+                            aria-label="Tìm kiếm trang chức năng"
+                            className="w-full pl-8 pr-7 py-1.5 text-xs font-medium text-slate-700 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 transition-all"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    searchInputRef.current?.focus();
+                                }}
+                                aria-label="Xóa từ khóa tìm kiếm"
+                                title="Xóa tìm kiếm"
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                            >
+                                <X className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            ) : (
+                <div className="px-2 pt-3 pb-2 border-b border-slate-100 shrink-0 flex justify-center">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            pendingFocusSearchRef.current = true;
+                            onToggleCollapse();
+                        }}
+                        title="Tìm trang chức năng"
+                        aria-label="Mở rộng thanh điều hướng để tìm trang chức năng"
+                        className="p-2 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                    >
+                        <Search className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </div>
+            )}
+
             {/* Danh sách module */}
             <div className={`p-3 space-y-3 overflow-y-auto overflow-x-hidden flex-1 ${isCollapsed ? 'px-2' : 'px-3'}`}>
-                {permittedGroups.map((group, gIdx) => {
+                {isSearching && displayedGroups.length === 0 ? (
+                    <div className="py-8 px-3 text-center">
+                        <Search className="w-6 h-6 text-slate-300 mx-auto mb-2" aria-hidden="true" />
+                        <p className="text-xs font-bold text-slate-600">Không tìm thấy trang phù hợp</p>
+                        <p className="text-[11px] text-slate-400 mt-1">Thử từ khóa khác hoặc kiểm tra quyền truy cập.</p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSearchQuery('');
+                                searchInputRef.current?.focus();
+                            }}
+                            className="mt-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
+                        >
+                            Xóa tìm kiếm
+                        </button>
+                    </div>
+                ) : displayedGroups.map((group, gIdx) => {
                     const visibleItems = group.visibleItems;
                     const GroupIcon = group.icon;
-                    const isGroupCollapsed = checkIsGroupCollapsed(group.groupTitle);
+                    const isGroupCollapsed = isSearching ? false : checkIsGroupCollapsed(group.groupTitle);
                     const hasActiveChild = isGroupActive(visibleItems);
                     const isDirectSingle = Boolean(group.directSingleLink && visibleItems.length === 1);
 

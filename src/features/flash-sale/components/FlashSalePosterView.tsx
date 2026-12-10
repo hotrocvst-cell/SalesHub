@@ -436,7 +436,7 @@ export default function FlashSalePosterView({
                                                         </span>
                                                         {it.daily_quota && (
                                                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-black whitespace-nowrap">
-                                                                {it.daily_quota}/ngày
+                                                                {/không giới hạn/i.test(it.daily_quota) ? it.daily_quota : `${it.daily_quota}/ngày`}
                                                             </span>
                                                         )}
                                                     </div>

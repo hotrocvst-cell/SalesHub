@@ -135,6 +135,11 @@ export function normalizeFlashSaleGroup(
     return resolved;
 }
 
+export function isUnlimitedQuotaFlashSaleGroup(groupName: string): boolean {
+    const norm = normalizeHeader(groupName);
+    return norm === 'quat may' || norm === 'quat tran' || norm === 'xe dap';
+}
+
 export function getFlashSaleGroupRank(groupName: string, customOrder?: string[]): number {
     const orderList = customOrder && customOrder.length > 0 ? customOrder : [...FLASH_SALE_GROUP_ORDER];
     const idx = orderList.findIndex(g => g.toLowerCase() === groupName.trim().toLowerCase());
@@ -183,9 +188,24 @@ function findColumnIndices(headers: string[]) {
 
         if (groupIdx === -1 && (h === 'nhom' || h.includes('nhom hang') || h.includes('nganh hang') || h.includes('loai sp'))) {
             groupIdx = idx;
-        } else if (codeIdx === -1 && (h.includes('ma san pham') || h.includes('code san pham') || h === 'code' || h === 'ma sp')) {
+        } else if (
+            codeIdx === -1 &&
+            (h.includes('ma san pham') ||
+                h.includes('code san pham') ||
+                h.includes('code imei') ||
+                h === 'code' ||
+                h === 'ma sp' ||
+                h === 'imei')
+        ) {
             codeIdx = idx;
-        } else if (nameIdx === -1 && (h.includes('model') || h.includes('ten san pham') || h === 'ten sp' || h === 'san pham')) {
+        } else if (
+            nameIdx === -1 &&
+            (h.includes('model') ||
+                h.includes('ten san pham') ||
+                h.includes('ten imei') ||
+                h === 'ten sp' ||
+                h === 'san pham')
+        ) {
             nameIdx = idx;
         } else if (
             salePriceIdx === -1 &&
@@ -196,6 +216,8 @@ function findColumnIndices(headers: string[]) {
                 h.includes('gia ban gio vang') ||
                 h.includes('gia cuoi') ||
                 (h.includes('gia') && h.includes('gvgs')) ||
+                (h.includes('gia') && h.includes('gsgv')) ||
+                h === 'gsgv' ||
                 h.includes('gia sau giam') ||
                 h.includes('gia sgv') ||
                 h === 'sgv' ||
@@ -292,7 +314,9 @@ function buildFlashSaleItem(
             : 0;
 
     const categoryGroup = normalizeFlashSaleGroup(rawGroup || inferGroupFromFileName(fileName), name);
-    const dailyQuota = extractDailyQuota(rawQuota, note, fileName);
+    const dailyQuota = isUnlimitedQuotaFlashSaleGroup(categoryGroup)
+        ? 'Không giới hạn'
+        : extractDailyQuota(rawQuota, note, fileName);
 
     return {
         id: `${code || normName}_${finalSale}`,
@@ -345,6 +369,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
             sheetNorm.includes('danh sach sieu thi') ||
             sheetNorm.includes('chi tiet st') ||
             sheetNorm.includes('chi tiet sieu thi') ||
+            sheetNorm.includes('chi tiet shop') ||
             sheetNorm.includes('danh sach gvgs') ||
             sheetNorm.includes('ds shop')
         ) {
@@ -352,6 +377,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
         }
 
         let headerRowIdx = -1;
+        let headerNoteText = '';
         let cols = { groupIdx: -1, codeIdx: -1, nameIdx: -1, origPriceIdx: -1, salePriceIdx: -1, noteIdx: -1, quotaIdx: -1 };
 
         const maxScan = Math.min(15, ws.rowCount);
@@ -361,6 +387,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
             if (isHeaderCandidate(candidate)) {
                 headerRowIdx = r;
                 cols = candidate;
+                headerNoteText = cols.noteIdx !== -1 ? rowVals[cols.noteIdx] || '' : '';
                 break;
             }
         }
@@ -377,6 +404,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
             const reHeader = findColumnIndices(rowStrs);
             if (isHeaderCandidate(reHeader)) {
                 cols = reHeader;
+                headerNoteText = cols.noteIdx !== -1 ? rowStrs[cols.noteIdx] || '' : '';
                 continue;
             }
 
@@ -385,7 +413,7 @@ async function parseXlsxFile(file: File): Promise<FlashSaleItem[]> {
             const rawName = cols.nameIdx !== -1 ? extractCellString(vals[cols.nameIdx]) : '';
             const origPrice = cols.origPriceIdx !== -1 ? parsePriceNumber(vals[cols.origPriceIdx]) : 0;
             const salePrice = cols.salePriceIdx !== -1 ? parsePriceNumber(vals[cols.salePriceIdx]) : 0;
-            const note = cols.noteIdx !== -1 ? extractCellString(vals[cols.noteIdx]) : '';
+            const note = (cols.noteIdx !== -1 ? extractCellString(vals[cols.noteIdx]) : '') || headerNoteText;
             const rawQuota = cols.quotaIdx !== -1 ? extractCellString(vals[cols.quotaIdx]) : '';
 
             const item = buildFlashSaleItem(rawGroup, rawCode, rawName, origPrice, salePrice, note, file.name, rawQuota);

@@ -698,6 +698,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
+    {
+        page_key: 'cv_xuat_chuyen_kho',
+        page_name: 'CV Xuất chuyển kho',
+        path: '/cv-xuat-chuyen-kho',
+        group_title: 'HỖ TRỢ CVST',
+        description: 'Trích xuất danh sách ST xuất chuyển và mã yêu cầu từ file Excel/tin nhắn, lọc theo cụm từ tên ST, xuất ảnh và tin nhắn gửi nhóm',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 18,
+        badge_enabled: true,
+        badge_icon: '🚚',
+        badge_text: 'Mới',
+        badge_color: 'emerald',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
     // HỆ THỐNG & CẤU HÌNH
     {
         page_key: 'cau_hinh_st_nv',

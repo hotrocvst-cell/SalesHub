@@ -36,7 +36,8 @@ import {
     cleanFlashSaleProductName,
     normalizeFlashSaleGroup,
     getFlashSaleGroupRank,
-    shortenDailyQuotaText
+    shortenDailyQuotaText,
+    isUnlimitedQuotaFlashSaleGroup
 } from './utils/gvgsParser';
 import FlashSalePosterView from './components/FlashSalePosterView';
 import FlashSaleGroupManagerModal from './components/FlashSaleGroupManagerModal';
@@ -56,6 +57,106 @@ import {
 function formatVnd(val: number): string {
     if (!isFinite(val) || val <= 0) return '0';
     return Math.round(val).toLocaleString('vi-VN');
+}
+
+interface GroupColorStyle {
+    badgeClass: string;
+    dotClass: string;
+    borderLeftClass: string;
+    chipActiveClass: string;
+    groupHeaderClass: string;
+}
+
+function getGroupColorStyle(groupName: string): GroupColorStyle {
+    const key = groupName.trim().toLowerCase();
+    if (key.includes('tivi')) {
+        return {
+            badgeClass: 'bg-sky-50 text-sky-800 border-sky-300',
+            dotClass: 'bg-sky-500',
+            borderLeftClass: 'border-l-sky-500',
+            chipActiveClass: 'bg-sky-600 text-white border-sky-600 shadow-xs',
+            groupHeaderClass: 'bg-sky-50 text-sky-900 border-y-2 border-sky-300 border-l-4 border-l-sky-500'
+        };
+    }
+    if (key.includes('loa')) {
+        return {
+            badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-300',
+            dotClass: 'bg-fuchsia-500',
+            borderLeftClass: 'border-l-fuchsia-500',
+            chipActiveClass: 'bg-fuchsia-600 text-white border-fuchsia-600 shadow-xs',
+            groupHeaderClass: 'bg-fuchsia-50 text-fuchsia-900 border-y-2 border-fuchsia-300 border-l-4 border-l-fuchsia-500'
+        };
+    }
+    if (key.includes('tủ lạnh') || key.includes('tu lanh')) {
+        return {
+            badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-300',
+            dotClass: 'bg-cyan-500',
+            borderLeftClass: 'border-l-cyan-500',
+            chipActiveClass: 'bg-cyan-600 text-white border-cyan-600 shadow-xs',
+            groupHeaderClass: 'bg-cyan-50 text-cyan-900 border-y-2 border-cyan-300 border-l-4 border-l-cyan-500'
+        };
+    }
+    if (key.includes('máy giặt') || key.includes('may giat')) {
+        return {
+            badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+            dotClass: 'bg-emerald-500',
+            borderLeftClass: 'border-l-emerald-500',
+            chipActiveClass: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+            groupHeaderClass: 'bg-emerald-50 text-emerald-900 border-y-2 border-emerald-300 border-l-4 border-l-emerald-500'
+        };
+    }
+    if (key.includes('lọc nước') || key.includes('loc nuoc')) {
+        return {
+            badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-300',
+            dotClass: 'bg-indigo-500',
+            borderLeftClass: 'border-l-indigo-500',
+            chipActiveClass: 'bg-indigo-600 text-white border-indigo-600 shadow-xs',
+            groupHeaderClass: 'bg-indigo-50 text-indigo-900 border-y-2 border-indigo-300 border-l-4 border-l-indigo-500'
+        };
+    }
+    if (key.includes('xe đạp') || key.includes('xe dap')) {
+        return {
+            badgeClass: 'bg-lime-50 text-lime-800 border-lime-300',
+            dotClass: 'bg-lime-600',
+            borderLeftClass: 'border-l-lime-500',
+            chipActiveClass: 'bg-lime-600 text-white border-lime-600 shadow-xs',
+            groupHeaderClass: 'bg-lime-50 text-lime-900 border-y-2 border-lime-300 border-l-4 border-l-lime-500'
+        };
+    }
+    if (key.includes('quạt trần') || key.includes('quat tran')) {
+        return {
+            badgeClass: 'bg-teal-50 text-teal-800 border-teal-300',
+            dotClass: 'bg-teal-500',
+            borderLeftClass: 'border-l-teal-500',
+            chipActiveClass: 'bg-teal-600 text-white border-teal-600 shadow-xs',
+            groupHeaderClass: 'bg-teal-50 text-teal-900 border-y-2 border-teal-300 border-l-4 border-l-teal-500'
+        };
+    }
+    if (key.includes('quạt') || key.includes('quat')) {
+        return {
+            badgeClass: 'bg-violet-50 text-violet-800 border-violet-300',
+            dotClass: 'bg-violet-500',
+            borderLeftClass: 'border-l-violet-500',
+            chipActiveClass: 'bg-violet-600 text-white border-violet-600 shadow-xs',
+            groupHeaderClass: 'bg-violet-50 text-violet-900 border-y-2 border-violet-300 border-l-4 border-l-violet-500'
+        };
+    }
+    if (key.includes('gia dụng') || key.includes('gia dung')) {
+        return {
+            badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
+            dotClass: 'bg-amber-500',
+            borderLeftClass: 'border-l-amber-500',
+            chipActiveClass: 'bg-amber-600 text-white border-amber-600 shadow-xs',
+            groupHeaderClass: 'bg-amber-50 text-amber-900 border-y-2 border-amber-300 border-l-4 border-l-amber-500'
+        };
+    }
+    return {
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+        dotClass: 'bg-slate-500',
+        borderLeftClass: 'border-l-slate-400',
+        chipActiveClass: 'bg-slate-700 text-white border-slate-700 shadow-xs',
+        groupHeaderClass: 'bg-slate-100 text-slate-800 border-y-2 border-slate-300 border-l-4 border-l-slate-400'
+    };
 }
 
 export default function FlashSalePage() {
@@ -83,7 +184,7 @@ export default function FlashSalePage() {
 
     // Bộ lọc hiển thị
     const [viewMode, setViewMode] = useState<'TABLE' | 'POSTER'>('TABLE');
-    const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
+    const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [sortBy, setSortBy] = useState<'GROUP_ORIG_PRICE' | 'DISCOUNT_DESC' | 'ORIG_PRICE_ASC'>('GROUP_ORIG_PRICE');
     const [isExportingImg, setIsExportingImg] = useState<boolean>(false);
@@ -165,7 +266,7 @@ export default function FlashSalePage() {
             setDraftSourceFiles(res.fileNames);
             setDraftTitle(`Giờ Vàng Giá Sốc (${new Date().toLocaleDateString('vi-VN')})`);
             setDraftDateRange('');
-            setSelectedGroup('ALL');
+            setSelectedGroups([]);
             setStatusMsg({
                 type: 'success',
                 text: `✅ Đã lọc ${res.items.length} sản phẩm duy nhất từ ${res.fileNames.length} file (đã loại bỏ ${Math.max(0, res.rawCount - res.items.length)} dòng trùng lặp theo vùng). Bấm "Lưu lên Cloud" để chia sẻ cho toàn bộ ST.`
@@ -328,7 +429,7 @@ export default function FlashSalePage() {
         if (!isDraftMode && selectedCampaignId) {
             await renameFlashSaleGroupInCloud(selectedCampaignId, oldName, newName);
         }
-        if (selectedGroup === oldName) setSelectedGroup(newName);
+        setSelectedGroups(prev => prev.map(g => (g === oldName ? newName : g)));
         setStatusMsg({ type: 'success', text: `✅ Đã đổi tên nhóm "${oldName}" thành "${newName}".` });
     };
 
@@ -336,8 +437,15 @@ export default function FlashSalePage() {
     const normalizedItems = useMemo(() => {
         return items.map(it => {
             const cleanName = cleanFlashSaleProductName(it.product_name);
+            const baseGroup = normalizeFlashSaleGroup(it.category_group, cleanName);
             const cleanGroup = normalizeFlashSaleGroup(it.category_group, cleanName, groupConfig.group_renames);
-            const cleanQuota = it.daily_quota ? shortenDailyQuotaText(it.daily_quota) || it.daily_quota : undefined;
+            const isUnlimitedGroup =
+                isUnlimitedQuotaFlashSaleGroup(baseGroup) || isUnlimitedQuotaFlashSaleGroup(cleanGroup);
+            const cleanQuota = isUnlimitedGroup
+                ? 'Không giới hạn'
+                : it.daily_quota
+                  ? shortenDailyQuotaText(it.daily_quota) || it.daily_quota
+                  : undefined;
             return {
                 ...it,
                 product_name: cleanName,
@@ -359,10 +467,29 @@ export default function FlashSalePage() {
         );
     }, [normalizedItems, groupConfig.group_order]);
 
+    const groupCounts = useMemo(() => {
+        const counts = new Map<string, number>();
+        normalizedItems.forEach(it => {
+            if (!it.category_group) return;
+            counts.set(it.category_group, (counts.get(it.category_group) || 0) + 1);
+        });
+        return counts;
+    }, [normalizedItems]);
+
+    const toggleGroupFilter = (group: string) => {
+        setSelectedGroups(prev => {
+            const exists = prev.includes(group);
+            const next = exists ? prev.filter(g => g !== group) : [...prev, group];
+            return next.length === categoryGroups.length ? [] : next;
+        });
+    };
+
+    const selectedGroupLabel = selectedGroups.length === 0 ? 'ALL' : selectedGroups.join(', ');
+
     const filteredItems = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         const filtered = normalizedItems.filter(it => {
-            if (selectedGroup !== 'ALL' && it.category_group !== selectedGroup) return false;
+            if (selectedGroups.length > 0 && !selectedGroups.includes(it.category_group)) return false;
             if (q) {
                 return (
                     it.product_code.toLowerCase().includes(q) ||
@@ -388,7 +515,7 @@ export default function FlashSalePage() {
                 a.original_price - b.original_price
             );
         });
-    }, [normalizedItems, selectedGroup, searchQuery, sortBy, groupConfig.group_order]);
+    }, [normalizedItems, selectedGroups, searchQuery, sortBy, groupConfig.group_order]);
 
     const maxDiscountPct = useMemo(() => {
         if (filteredItems.length === 0) return 0;
@@ -424,6 +551,13 @@ export default function FlashSalePage() {
                             hNode.style.overflow = 'visible';
                             hNode.style.maxHeight = 'none';
                         });
+                        // Tối ưu khoảng trống giữa các dòng sản phẩm khi xuất ảnh dọc smartphone
+                        clonedTarget.querySelectorAll('th, td').forEach(cell => {
+                            const elCell = cell as HTMLElement;
+                            elCell.style.paddingTop = '4px';
+                            elCell.style.paddingBottom = '4px';
+                            elCell.style.lineHeight = '1.25';
+                        });
                     }
                 }
             });
@@ -431,7 +565,7 @@ export default function FlashSalePage() {
             const link = document.createElement('a');
             link.download = buildReportImageFileName({
                 reportName: 'Gio_Vang_Gia_Soc',
-                storeOrCluster: selectedGroup === 'ALL' ? 'Toan_Nganh' : selectedGroup
+                storeOrCluster: selectedGroups.length === 0 ? 'Toan_Nganh' : selectedGroups.join('_')
             });
             link.href = canvas.toDataURL('image/png', 1.0);
             link.click();
@@ -681,20 +815,8 @@ export default function FlashSalePage() {
                     )}
                 </div>
 
-                {/* Dòng 2: Lọc Nhóm hàng + Tìm kiếm + Sắp xếp + Xuất */}
+                {/* Dòng 2: Tìm kiếm + Sắp xếp + Chế độ xem + Xuất */}
                 <div className="flex items-center gap-2 flex-wrap">
-                    <select
-                        aria-label="Lọc theo nhóm hàng"
-                        value={selectedGroup}
-                        onChange={e => setSelectedGroup(e.target.value)}
-                        className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                    >
-                        <option value="ALL">Tất cả nhóm ({items.length})</option>
-                        {categoryGroups.map(g => (
-                            <option key={g} value={g}>{g}</option>
-                        ))}
-                    </select>
-
                     <div className="relative flex-1 min-w-[160px]">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                         <input
@@ -777,13 +899,60 @@ export default function FlashSalePage() {
                         </button>
                     )}
                 </div>
+
+                {/* Dòng 3: Bộ lọc chọn nhiều nhóm hàng để xem & xuất hình ảnh */}
+                {categoryGroups.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100">
+                        <span className="text-[11px] font-bold text-slate-500 mr-0.5">Nhóm hàng:</span>
+                        <button
+                            type="button"
+                            onClick={() => setSelectedGroups([])}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                selectedGroups.length === 0
+                                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                            <span>Tất cả ({normalizedItems.length})</span>
+                        </button>
+                        {categoryGroups.map(g => {
+                            const isSelected = selectedGroups.includes(g);
+                            const color = getGroupColorStyle(g);
+                            const count = groupCounts.get(g) || 0;
+                            return (
+                                <button
+                                    key={g}
+                                    type="button"
+                                    onClick={() => toggleGroupFilter(g)}
+                                    aria-pressed={isSelected}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                        isSelected
+                                            ? color.chipActiveClass
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    <span
+                                        className={`w-2 h-2 rounded-full shrink-0 ${
+                                            isSelected ? 'bg-white' : color.dotClass
+                                        }`}
+                                        aria-hidden="true"
+                                    />
+                                    <span>{g}</span>
+                                    <span className={`tabular-nums ${isSelected ? 'text-white/85' : 'text-slate-400'}`}>
+                                        ({count})
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
 
             {/* Tầng 4: Hiển thị Bảng 6 cột hoặc Poster Quảng Cáo */}
             {viewMode === 'POSTER' ? (
                 <FlashSalePosterView
                     items={filteredItems}
-                    selectedGroup={selectedGroup}
+                    selectedGroup={selectedGroupLabel}
                     defaultTitle={isDraftMode ? draftTitle : activeCampaign?.title || 'GIỜ VÀNG GIÁ SỐC'}
                     defaultTimeRange={isDraftMode ? draftDateRange : activeCampaign?.date_range || ''}
                     groupOrder={groupConfig.group_order}
@@ -795,9 +964,23 @@ export default function FlashSalePage() {
                 data-report-table="true"
                 className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
             >
-                <div className="px-3 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
                     <span className="text-xs sm:text-sm font-black truncate">
-                        ⚡ DANH SÁCH GIỜ VÀNG GIÁ SỐC {selectedGroup !== 'ALL' ? `— ${selectedGroup.toUpperCase()}` : ''}
+                        {(() => {
+                            const rawDateRange = (isDraftMode ? draftDateRange : activeCampaign?.date_range || '').trim();
+                            const fallbackTitleDate =
+                                !rawDateRange && activeCampaign?.title
+                                    ? (activeCampaign.title.match(/\(([^)]*\d{1,2}[^)]*)\)/)?.[1] || '').trim()
+                                    : '';
+                            const displayDateRange = rawDateRange || fallbackTitleDate;
+                            return (
+                                <>
+                                    ⚡ DANH SÁCH GIỜ VÀNG GIÁ SỐC
+                                    {displayDateRange ? ` (${displayDateRange.toUpperCase()})` : ''}
+                                    {selectedGroups.length > 0 ? ` — ${selectedGroups.join(', ').toUpperCase()}` : ''}
+                                </>
+                            );
+                        })()}
                     </span>
                     <span className="text-[11px] font-bold text-amber-300 shrink-0 tabular-nums">
                         {filteredItems.length} sản phẩm
@@ -805,37 +988,43 @@ export default function FlashSalePage() {
                 </div>
 
                 <div className="overflow-x-auto">
+                    {(() => {
+                        const isGroupedView = sortBy === 'GROUP_ORIG_PRICE';
+                        const totalTableCols = (isGroupedView ? 6 : 7) + (canManage ? 1 : 0);
+                        return (
                     <table className="w-full text-xs border-collapse">
-                        <thead className="bg-slate-100 text-slate-700 font-black border-b border-slate-200">
+                        <thead className="bg-slate-100 text-slate-700 font-black border-b-2 border-slate-300">
                             <tr>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-left">Nhóm hàng</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-left">Mã SP</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-left">Tên sản phẩm</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-right">Giá NY</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-right">Giá giảm</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-right">%KM</th>
-                                <th className="py-2 px-1.5 sm:px-2.5 text-center">Suất/ngày</th>
+                                {!isGroupedView && (
+                                    <th className="py-1.5 px-1.5 sm:px-2 text-left">Nhóm hàng</th>
+                                )}
+                                <th className="py-1.5 px-1.5 sm:px-2 text-left">Mã SP</th>
+                                <th className="py-1.5 px-1.5 sm:px-2 text-left">Tên sản phẩm</th>
+                                <th className="py-1.5 px-1.5 sm:px-2 text-right">Giá NY</th>
+                                <th className="py-1.5 px-1.5 sm:px-2 text-right">Giá giảm</th>
+                                <th className="py-1.5 px-1.5 sm:px-2 text-right">%KM</th>
+                                <th className="py-1.5 px-1.5 sm:px-2 text-center">Suất/ngày</th>
                                 {canManage && (
                                     <th
                                         data-html2canvas-ignore="true"
                                         data-export-ignore="true"
-                                        className="py-2 px-1.5 sm:px-2.5 text-center"
+                                        className="py-1.5 px-1.5 sm:px-2 text-center"
                                     >
                                         Thao tác
                                     </th>
                                 )}
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-slate-300">
                             {loading ? (
                                 <tr>
-                                    <td colSpan={canManage ? 8 : 7} className="py-8 text-center text-slate-400 font-bold">
+                                    <td colSpan={totalTableCols} className="py-8 text-center text-slate-400 font-bold">
                                         Đang tải danh sách sản phẩm...
                                     </td>
                                 </tr>
                             ) : filteredItems.length === 0 ? (
                                 <tr>
-                                    <td colSpan={canManage ? 8 : 7} className="py-10 text-center text-slate-400 font-bold">
+                                    <td colSpan={totalTableCols} className="py-10 text-center text-slate-400 font-bold">
                                         {canManage
                                             ? 'Chưa có dữ liệu sản phẩm. Hãy bấm "Nạp file .xlsx / .docx" ở góc trên để lọc tự động!'
                                             : 'Chưa có dữ liệu sản phẩm Giờ Vàng Giá Sốc.'}
@@ -844,23 +1033,54 @@ export default function FlashSalePage() {
                             ) : (
                                 filteredItems.map((it, idx) => {
                                     const isEditing = canManage && editingItemId === it.id && editForm;
+                                    const groupColor = getGroupColorStyle(it.category_group);
+                                    const showGroupHeader =
+                                        isGroupedView &&
+                                        (idx === 0 || filteredItems[idx - 1].category_group !== it.category_group);
+                                    const groupItemCount = showGroupHeader
+                                        ? filteredItems.filter(x => x.category_group === it.category_group).length
+                                        : 0;
                                     return (
-                                    <tr key={`${it.id}_${idx}`} className={isEditing ? 'bg-amber-50/70' : 'hover:bg-rose-50/40'}>
-                                        <td className="py-2 px-1.5 sm:px-2.5">
-                                            {isEditing ? (
-                                                <input
-                                                    type="text"
-                                                    value={editForm.category_group}
-                                                    onChange={e => setEditForm({ ...editForm, category_group: e.target.value })}
-                                                    className="w-24 px-1.5 py-1 rounded border border-amber-400 bg-white text-[11px] font-bold"
-                                                />
-                                            ) : (
-                                                <span className="inline-block px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold whitespace-nowrap">
-                                                    {it.category_group}
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 font-mono text-[11px] font-bold text-slate-700 whitespace-nowrap tabular-nums">
+                                    <React.Fragment key={`${it.id}_${idx}`}>
+                                    {showGroupHeader && (
+                                        <tr>
+                                            <td
+                                                colSpan={totalTableCols}
+                                                className={`py-1 px-2 text-[11px] font-black uppercase tracking-wide ${groupColor.groupHeaderClass}`}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <span className={`w-2 h-2 rounded-full shrink-0 ${groupColor.dotClass}`} aria-hidden="true" />
+                                                        <span>{it.category_group}</span>
+                                                    </span>
+                                                    <span className="text-[10px] font-bold opacity-80 tabular-nums">
+                                                        {groupItemCount} mẫu
+                                                    </span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                    <tr className={isEditing ? 'bg-amber-50/70' : 'bg-white hover:bg-slate-50/80'}>
+                                        {!isGroupedView && (
+                                            <td className={`py-1.5 px-1.5 sm:px-2 border-l-4 ${groupColor.borderLeftClass}`}>
+                                                {isEditing ? (
+                                                    <input
+                                                        type="text"
+                                                        value={editForm.category_group}
+                                                        onChange={e => setEditForm({ ...editForm, category_group: e.target.value })}
+                                                        className="w-24 px-1.5 py-1 rounded border border-amber-400 bg-white text-[11px] font-bold"
+                                                    />
+                                                ) : (
+                                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${groupColor.badgeClass}`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${groupColor.dotClass}`} aria-hidden="true" />
+                                                        <span>{it.category_group}</span>
+                                                    </span>
+                                                )}
+                                            </td>
+                                        )}
+                                        <td className={`py-1.5 px-1.5 sm:px-2 font-mono text-[11px] font-bold text-slate-700 whitespace-nowrap tabular-nums ${
+                                            isGroupedView ? `border-l-4 ${groupColor.borderLeftClass}` : ''
+                                        }`}>
                                             {isEditing ? (
                                                 <input
                                                     type="text"
@@ -872,19 +1092,30 @@ export default function FlashSalePage() {
                                                 it.product_code
                                             )}
                                         </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 font-bold text-slate-900 min-w-[160px]">
+                                        <td className="py-1.5 px-1.5 sm:px-2 font-bold text-slate-900 min-w-[160px] leading-snug">
                                             {isEditing ? (
-                                                <input
-                                                    type="text"
-                                                    value={editForm.product_name}
-                                                    onChange={e => setEditForm({ ...editForm, product_name: e.target.value })}
-                                                    className="w-full min-w-[160px] px-1.5 py-1 rounded border border-amber-400 bg-white text-xs font-bold"
-                                                />
+                                                <div className="space-y-1">
+                                                    {isGroupedView && (
+                                                        <input
+                                                            type="text"
+                                                            value={editForm.category_group}
+                                                            onChange={e => setEditForm({ ...editForm, category_group: e.target.value })}
+                                                            placeholder="Nhóm hàng"
+                                                            className="w-full min-w-[160px] px-1.5 py-0.5 rounded border border-amber-300 bg-white text-[11px] font-bold text-slate-600"
+                                                        />
+                                                    )}
+                                                    <input
+                                                        type="text"
+                                                        value={editForm.product_name}
+                                                        onChange={e => setEditForm({ ...editForm, product_name: e.target.value })}
+                                                        className="w-full min-w-[160px] px-1.5 py-1 rounded border border-amber-400 bg-white text-xs font-bold"
+                                                    />
+                                                </div>
                                             ) : (
                                                 it.product_name
                                             )}
                                         </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 text-right text-slate-400 line-through tabular-nums whitespace-nowrap">
+                                        <td className="py-1.5 px-1.5 sm:px-2 text-right text-slate-400 line-through tabular-nums whitespace-nowrap">
                                             {isEditing ? (
                                                 <input
                                                     type="number"
@@ -896,7 +1127,7 @@ export default function FlashSalePage() {
                                                 formatVnd(it.original_price)
                                             )}
                                         </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
+                                        <td className="py-1.5 px-1.5 sm:px-2 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
                                             {isEditing ? (
                                                 <input
                                                     type="number"
@@ -908,12 +1139,12 @@ export default function FlashSalePage() {
                                                 formatVnd(it.sale_price)
                                             )}
                                         </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 text-right whitespace-nowrap">
+                                        <td className="py-1.5 px-1.5 sm:px-2 text-right whitespace-nowrap">
                                             <span className="inline-block px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black tabular-nums">
                                                 -{it.discount_percent}%
                                             </span>
                                         </td>
-                                        <td className="py-2 px-1.5 sm:px-2.5 text-center whitespace-nowrap">
+                                        <td className="py-1.5 px-1.5 sm:px-2 text-center whitespace-nowrap">
                                             {isEditing ? (
                                                 <input
                                                     type="text"
@@ -934,7 +1165,7 @@ export default function FlashSalePage() {
                                             <td
                                                 data-html2canvas-ignore="true"
                                                 data-export-ignore="true"
-                                                className="py-2 px-1.5 sm:px-2.5 text-center whitespace-nowrap"
+                                                className="py-1.5 px-1.5 sm:px-2 text-center whitespace-nowrap"
                                             >
                                                 {isEditing ? (
                                                     <div className="inline-flex items-center gap-1">
@@ -986,11 +1217,14 @@ export default function FlashSalePage() {
                                             </td>
                                         )}
                                     </tr>
+                                    </React.Fragment>
                                     );
                                 })
                             )}
                         </tbody>
                     </table>
+                        );
+                    })()}
                 </div>
             </div>
             )}
