@@ -18,6 +18,7 @@ import {
     Check
 } from 'lucide-react';
 import { useAuth } from '../../shared/contexts/AuthContext';
+import { formatDate } from '../../core/lib/formatters';
 import type { VoucherItem, VoucherCampaignSummary, VoucherCampaignStatusConfig } from './types';
 import {
     fetchStoreVouchers,
@@ -39,6 +40,8 @@ interface VariantOptionItem {
     available: number;
     isEnded: boolean;
     description?: string;
+    earliestExpiry?: string | null;
+    latestExpiry?: string | null;
 }
 
 export default function VoucherClaimPage() {
@@ -132,11 +135,40 @@ export default function VoucherClaimPage() {
             .filter(c => c.denominations.length > 0);
     }, [vouchers, userStoreName, accessibleStores, currentUser, campaignStatuses]);
 
+    // Bản đồ hạn dùng (sớm nhất / muộn nhất) theo từng biến thể từ danh sách mã khả dụng
+    const variantExpiryMap = useMemo(() => {
+        const map = new Map<string, { earliest: string | null; latest: string | null }>();
+        const addExpiry = (key: string, exp: string) => {
+            const cur = map.get(key) || { earliest: null, latest: null };
+            if (!cur.earliest || exp < cur.earliest) cur.earliest = exp;
+            if (!cur.latest || exp > cur.latest) cur.latest = exp;
+            map.set(key, cur);
+        };
+
+        vouchers.forEach(v => {
+            if (v.status !== 'AVAILABLE' || !v.expires_at) return;
+            const key = `${v.campaign_name}___${v.program_code || ''}___${v.denomination}`;
+            addExpiry(key, v.expires_at);
+        });
+
+        vouchers.forEach(v => {
+            if (!v.expires_at) return;
+            const key = `${v.campaign_name}___${v.program_code || ''}___${v.denomination}`;
+            if (!map.has(key)) {
+                addExpiry(key, v.expires_at);
+            }
+        });
+
+        return map;
+    }, [vouchers]);
+
     // Danh sách phẳng tất cả biến thể PMH để tìm nhanh & hiển thị dạng thẻ ngang 1 cột
     const allVariants = useMemo<VariantOptionItem[]>(() => {
         const items: VariantOptionItem[] = [];
         campaignSummaries.forEach(c => {
             c.denominations.forEach(d => {
+                const expKey = `${c.campaign_name}___${d.program_code || ''}___${d.denomination}`;
+                const expInfo = variantExpiryMap.get(expKey);
                 items.push({
                     campaignName: c.campaign_name,
                     isCampaignEnded: Boolean(c.is_ended),
@@ -144,12 +176,14 @@ export default function VoucherClaimPage() {
                     denomination: d.denomination,
                     available: d.available,
                     isEnded: Boolean(d.is_ended || c.is_ended),
-                    description: d.description
+                    description: d.description,
+                    earliestExpiry: expInfo?.earliest || null,
+                    latestExpiry: expInfo?.latest || null
                 });
             });
         });
         return items;
-    }, [campaignSummaries]);
+    }, [campaignSummaries, variantExpiryMap]);
 
     // Danh sách biến thể sau khi lọc theo chip chương trình và ô tìm kiếm nhanh
     const filteredVariants = useMemo<VariantOptionItem[]>(() => {
@@ -655,6 +689,14 @@ export default function VoucherClaimPage() {
                                                         : isAvailable
                                                         ? '🟢 Còn mã'
                                                         : '🔴 Tạm hết • Liên hệ QL/TC nạp thêm'}
+                                                    {item.earliestExpiry && (
+                                                        <span className={isSelected ? 'text-white/95' : 'text-slate-700'}>
+                                                            {' • '}HSD:{' '}
+                                                            {item.latestExpiry && item.latestExpiry !== item.earliestExpiry
+                                                                ? `${formatDate(item.earliestExpiry)} – ${formatDate(item.latestExpiry)}`
+                                                                : formatDate(item.earliestExpiry)}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
 

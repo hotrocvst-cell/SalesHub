@@ -63,6 +63,7 @@ import DailyStoreTargetConfigModal from './components/DailyStoreTargetConfigModa
 import {
     fetchDailyStoreTargets,
     findDailyTargetForStore,
+    resolveStretchTargetInfo,
     type DailyStoreTargetRecord
 } from './services/dailyStoreTargetService';
 import { computeDerivedRevenueMetrics } from '../data-update/utils/ocrRevenueMetrics';
@@ -294,10 +295,15 @@ export default function DailyReportPage() {
         if (isCluster) {
             if (dailyStoreTargets.length === 0) return undefined;
             const sumDtqd = dailyStoreTargets.reduce((s, r) => s + (Number(r.target_dtqd) || 0), 0);
-            const sumStretchDtqd = dailyStoreTargets.reduce(
-                (s, r) => s + (Number(r.target_dtqd) || 0) * (1 + (Number(r.stretch_pct) || 0) / 100),
-                0
-            );
+            const sumStretchDtqd = dailyStoreTargets.reduce((s, r) => {
+                const base = Number(r.target_dtqd) || 0;
+                if (r.stretch_mode === 'fixed') {
+                    const fixed = Number(r.stretch_target_dtqd) || 0;
+                    return s + (fixed > 0 ? fixed : base);
+                }
+                return s + base * (1 + (Number(r.stretch_pct) || 0) / 100);
+            }, 0);
+            const hasFixedMode = dailyStoreTargets.some(r => r.stretch_mode === 'fixed' && (Number(r.stretch_target_dtqd) || 0) > 0);
             const effectiveClusterStretchPct = sumDtqd > 0 ? Number((((sumStretchDtqd - sumDtqd) / sumDtqd) * 100).toFixed(1)) : 0;
             const tgList = dailyStoreTargets.filter(r => (Number(r.target_tg_pct) || 0) > 0);
             const qdList = dailyStoreTargets.filter(r => (Number(r.target_qd_pct) || 0) !== 0);
@@ -307,6 +313,8 @@ export default function DailyReportPage() {
                 store_name: 'Tổng',
                 target_dtqd: Number(sumDtqd.toFixed(1)),
                 stretch_pct: effectiveClusterStretchPct,
+                stretch_mode: hasFixedMode ? 'fixed' : 'pct',
+                stretch_target_dtqd: hasFixedMode ? Number(sumStretchDtqd.toFixed(1)) : 0,
                 target_tg_pct: tgList.length > 0 ? Number((tgList.reduce((s, r) => s + Number(r.target_tg_pct), 0) / tgList.length).toFixed(1)) : 0,
                 target_qd_pct: qdList.length > 0 ? Number((qdList.reduce((s, r) => s + Number(r.target_qd_pct), 0) / qdList.length).toFixed(1)) : 0
             } as DailyStoreTargetRecord;
@@ -408,53 +416,99 @@ export default function DailyReportPage() {
         const dispStore = isAll ? 'TỔNG CỤM' : getShortStoreName(selectedStore);
 
         const generateText = (mode: number) => {
+            const now = new Date();
+            const prevYearDateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear() - 1}`;
             let txt = `📢 [${dispStore}]`;
             if (currentRevenue) {
                 const revVal = currentRevenue.rev || currentRevenue.rawRev || 0;
                 const effectiveTargetDtqd = (activeDailyTarget?.target_dtqd || 0) > 0
                     ? activeDailyTarget!.target_dtqd
                     : (currentRevenue.target || 0);
-                const stretchPct = activeDailyTarget
-                    ? (activeDailyTarget.stretch_pct ?? 40)
-                    : 40;
+                const stretchInfo = resolveStretchTargetInfo(activeDailyTarget, effectiveTargetDtqd);
 
-                txt += `\n\n💰 DTQĐ: ${formatValue(revVal)} tr`;
                 if (effectiveTargetDtqd > 0) {
+                    txt += `\n📅 DT cùng kỳ (${prevYearDateStr}): ${formatValue(effectiveTargetDtqd)} tr`;
+                }
+
+                const tgPct = currentRevenue.pctTraGop || 0;
+                const dtTraGop = currentRevenue.dtTraGop || 0;
+                const tgTarget = activeDailyTarget?.target_tg_pct || 0;
+                const hasTgValue = dtTraGop > 0 || tgPct > 0;
+
+                const qdPct = activeDerivedMetrics.qdEfficiencyPct;
+                const qdTarget = activeDailyTarget?.target_qd_pct || 0;
+
+                // Tổng hợp đánh giá 4 tiêu chí hiệu quả
+                let dtqdEval = '⏳ Chưa cài MT';
+                if (stretchInfo.hasStretchTarget) {
+                    const isPass = revVal >= stretchInfo.stretchTargetDtqd;
+                    const stretchRatio = (revVal / stretchInfo.stretchTargetDtqd) * 100;
+                    dtqdEval = `${isPass ? '✅' : '❌'} (${stretchRatio.toFixed(0)}%)`;
+                } else if (effectiveTargetDtqd > 0) {
+                    const isPass = revVal >= effectiveTargetDtqd;
                     const baseRatio = (revVal / effectiveTargetDtqd) * 100;
-                    const stretchTarget = stretchPct > 0
-                        ? effectiveTargetDtqd * (1 + stretchPct / 100)
-                        : effectiveTargetDtqd;
+                    dtqdEval = `${isPass ? '✅' : '❌'} (${baseRatio.toFixed(0)}%)`;
+                }
+
+                let tgEval: string;
+                if (!hasTgValue) {
+                    tgEval = tgTarget > 0
+                        ? `❌ (0.0% / MT ${tgTarget.toFixed(1)}%)`
+                        : '❌ (0.0%)';
+                } else if (tgTarget > 0) {
+                    tgEval = tgPct >= tgTarget
+                        ? `✅ (${tgPct.toFixed(1)}% / MT ${tgTarget.toFixed(1)}%)`
+                        : `❌ (${tgPct.toFixed(1)}% / MT ${tgTarget.toFixed(1)}%)`;
+                } else {
+                    tgEval = `${tgPct.toFixed(1)}%`;
+                }
+
+                let qdEval = '⏳ Chưa có DT Thực';
+                if (hasQdEfficiency) {
+                    const qdLabel = `${qdPct >= 0 ? '+' : ''}${qdPct.toFixed(1)}%`;
+                    if (qdTarget !== 0) {
+                        qdEval = qdPct >= qdTarget
+                            ? `✅ (${qdLabel} / MT ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}%)`
+                            : `❌ (${qdLabel} / MT ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}%)`;
+                    } else {
+                        qdEval = qdLabel;
+                    }
+                }
+
+                let emulationEval = '⏳ Chưa có dữ liệu';
+                if (filteredRealtimeCampaigns.length > 0) {
+                    const isPassEmulation = realtimeStats.passed === realtimeStats.total;
+                    emulationEval = `${isPassEmulation ? '✅' : '❌'} (${realtimeStats.passRate}% · ${realtimeStats.passed}/${realtimeStats.total} NH)`;
+                }
+
+                txt += `\n\n📊 ĐÁNH GIÁ HIỆU QUẢ:`;
+                txt += `\n• DTQĐ vượt trội: ${dtqdEval}`;
+                txt += `\n• %Trả Góp: ${tgEval}`;
+                txt += `\n• %QĐ: ${qdEval}`;
+                txt += `\n• %Thi đua: ${emulationEval}`;
+
+                // Chi tiết chỉ số rút gọn
+                if (stretchInfo.hasStretchTarget) {
+                    const stretchTarget = stretchInfo.stretchTargetDtqd;
                     const stretchRatio = (revVal / stretchTarget) * 100;
                     const isPassStretch = revVal >= stretchTarget;
+                    txt += `\n\n💰 DTQĐ: ${formatValue(revVal)}/${formatValue(stretchTarget)} tr (${stretchRatio.toFixed(0)}%) · ${isPassStretch ? `🔥 Vượt +${formatValue(revVal - stretchTarget)} tr` : `Thiếu ${formatValue(stretchTarget - revVal)} tr`}`;
+                } else if (effectiveTargetDtqd > 0) {
+                    const baseRatio = (revVal / effectiveTargetDtqd) * 100;
+                    txt += `\n\n💰 DTQĐ: ${formatValue(revVal)}/${formatValue(effectiveTargetDtqd)} tr (${baseRatio.toFixed(0)}%) · ${revVal >= effectiveTargetDtqd ? '✅ Đạt' : `Thiếu ${formatValue(effectiveTargetDtqd - revVal)} tr`}`;
+                } else {
+                    txt += `\n\n💰 DTQĐ: ${formatValue(revVal)} tr`;
+                }
 
-                    if (stretchPct > 0) {
-                        txt += `\n• Mục tiêu vượt trội (+${stretchPct}%): ${formatValue(stretchTarget)} tr`;
-                        txt += `\n  ↳ Đạt ${stretchRatio.toFixed(1)}% · ${isPassStretch ? `🔥 ĐẠT VƯỢT TRỘI (+${formatValue(revVal - stretchTarget)} tr)` : `Còn thiếu ${formatValue(stretchTarget - revVal)} tr`}`;
-                        txt += `\n• Mục tiêu gốc: ${formatValue(effectiveTargetDtqd)} tr (${baseRatio.toFixed(1)}%${revVal >= effectiveTargetDtqd ? ' · ✅ Đạt' : ''})`;
-                    } else {
-                        txt += `\n• Mục tiêu ngày: ${formatValue(effectiveTargetDtqd)} tr`;
-                        txt += `\n  ↳ Đạt ${baseRatio.toFixed(1)}% · ${revVal >= effectiveTargetDtqd ? '✅ ĐẠT' : `Thiếu ${formatValue(effectiveTargetDtqd - revVal)} tr`}`;
-                    }
-                }
-                if (hasInstallmentData && (currentRevenue.dtTraGop > 0 || currentRevenue.pctTraGop > 0)) {
-                    const tgPct = currentRevenue.pctTraGop || 0;
-                    const tgTarget = activeDailyTarget?.target_tg_pct || 0;
-                    txt += `\n\n💳 TRẢ CHẬM (%TG): ${tgPct.toFixed(1)}%`;
-                    txt += `\n• DT trả góp QĐ: ${formatValue(currentRevenue.dtTraGop)} tr`;
-                    if (tgTarget > 0) {
-                        const isPassTg = tgPct >= tgTarget;
-                        txt += `\n• Mục tiêu %TG: ${tgTarget.toFixed(1)}% · ${isPassTg ? '✅ ĐẠT' : `❌ CHƯA ĐẠT (thiếu ${(tgTarget - tgPct).toFixed(1)}%)`}`;
-                    }
-                }
+                const tgStatusText = !hasTgValue
+                    ? '❌❌❌'
+                    : tgTarget > 0
+                        ? (tgPct >= tgTarget ? '✅' : `❌ Thiếu ${(tgTarget - tgPct).toFixed(1)}%`)
+                        : '';
+                txt += `\n💳 Trả góp: ${tgPct.toFixed(1)}% (${formatValue(dtTraGop)} tr)${tgTarget > 0 ? ` / MT ${tgTarget.toFixed(1)}%` : ''}${tgStatusText ? ` · ${tgStatusText}` : ''}`;
+
                 if (hasQdEfficiency) {
-                    const qdPct = activeDerivedMetrics.qdEfficiencyPct;
-                    const qdTarget = activeDailyTarget?.target_qd_pct || 0;
-                    txt += `\n\n📈 HIỆU QUẢ QĐ: ${qdPct >= 0 ? '+' : ''}${qdPct.toFixed(1)}%`;
-                    txt += `\n• DT Thực: ${formatValue(activeDerivedMetrics.actualRevenue)} tr`;
-                    if (qdTarget !== 0) {
-                        const isPassQd = qdPct >= qdTarget;
-                        txt += `\n• Mục tiêu %QĐ: ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}% · ${isPassQd ? '✅ ĐẠT' : '❌ CHƯA ĐẠT'}`;
-                    }
+                    txt += `\n📈 Hiệu quả QĐ: ${qdPct >= 0 ? '+' : ''}${qdPct.toFixed(1)}% (Thực ${formatValue(activeDerivedMetrics.actualRevenue)} tr)${qdTarget !== 0 ? ` / MT ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}% · ${qdPct >= qdTarget ? '✅' : '❌'}` : ''}`;
                 }
             }
 
@@ -533,7 +587,7 @@ export default function DailyReportPage() {
                 description: 'Danh sách chi tiết toàn bộ các ngành hàng chưa đạt chỉ tiêu ngày'
             }
         ];
-    }, [selectedStore, currentRevenue, hasInstallmentData, filteredRealtimeCampaigns, realtimeStats]);
+    }, [selectedStore, currentRevenue, activeDailyTarget, hasQdEfficiency, activeDerivedMetrics, filteredRealtimeCampaigns, realtimeStats]);
 
     // =========================================================================
     // DỮ LIỆU TAB 2: MỤC TIÊU CÒN LẠI (NÂNG CAO)
@@ -931,12 +985,8 @@ export default function DailyReportPage() {
                         ? activeDailyTarget!.target_dtqd
                         : (currentRevenue?.target || 0);
                     const dtqdPct = effectiveDtqdTarget > 0 ? (revVal / effectiveDtqdTarget) * 100 : 0;
-                    const stretchPct = activeDailyTarget
-                        ? (activeDailyTarget.stretch_pct ?? 40)
-                        : 40;
-                    const stretchDtqdTarget = effectiveDtqdTarget > 0 && stretchPct > 0
-                        ? effectiveDtqdTarget * (1 + stretchPct / 100)
-                        : 0;
+                    const stretchInfo = resolveStretchTargetInfo(activeDailyTarget, effectiveDtqdTarget);
+                    const stretchDtqdTarget = stretchInfo.stretchTargetDtqd;
                     const stretchDtqdPct = stretchDtqdTarget > 0 ? (revVal / stretchDtqdTarget) * 100 : 0;
                     const tgPct = currentRevenue ? (currentRevenue.pctTraGop || 0) : 0;
                     const tgTarget = activeDailyTarget?.target_tg_pct || 0;
@@ -965,7 +1015,9 @@ export default function DailyReportPage() {
                                 )}
                                 {stretchDtqdTarget > 0 && (
                                     <span className={`text-[9.5px] font-bold block mt-0.5 tabular-nums ${revVal >= stretchDtqdTarget ? 'text-emerald-800' : 'text-amber-800'}`}>
-                                        +{stretchPct}%: {formatValue(stretchDtqdTarget)} ({stretchDtqdPct.toFixed(0)}%)
+                                        {stretchInfo.mode === 'fixed'
+                                            ? `Cần chạy: ${formatValue(stretchDtqdTarget)} (${stretchDtqdPct.toFixed(0)}%)`
+                                            : `+${stretchInfo.stretchPct}%: ${formatValue(stretchDtqdTarget)} (${stretchDtqdPct.toFixed(0)}%)`}
                                     </span>
                                 )}
                             </div>

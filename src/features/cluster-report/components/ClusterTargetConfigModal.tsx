@@ -25,6 +25,8 @@ interface Props {
     year: number;
     currentConfigs: ClusterTargetConfigItem[];
     initialGlobalPace?: number;
+    initialGlobalSsgRate?: number;
+    initialTab?: 'OVER' | 'SSG';
     onSaved: () => void;
 }
 
@@ -33,6 +35,9 @@ interface StoreItemState {
     targetRate: number;
     targetOver: number;
     avg3Months: number;
+    ssgBaseTarget: number;
+    ssgTargetRate: number;
+    ssgTarget: number;
 }
 
 const cleanTargetPrecision = (val: number, isMillionScale: boolean): number => {
@@ -48,6 +53,8 @@ export default function ClusterTargetConfigModal({
     year,
     currentConfigs,
     initialGlobalPace = 100,
+    initialGlobalSsgRate = 130,
+    initialTab = 'OVER',
     onSaved
 }: Props) {
     const { currentUser, isAdmin, canAccessStore } = useAuth();
@@ -58,9 +65,12 @@ export default function ClusterTargetConfigModal({
         return canAccessStore(storeName) || canAccessStore(getCompactStoreName(storeName));
     };
 
+    const [activeTab, setActiveTab] = useState<'OVER' | 'SSG'>(initialTab);
     const [configMap, setConfigMap] = useState<Record<string, StoreItemState>>({});
     const [selectedPace, setSelectedPace] = useState<number>(initialGlobalPace || 100);
     const [customPaceInput, setCustomPaceInput] = useState<string>('');
+    const [selectedSsgRate, setSelectedSsgRate] = useState<number>(initialGlobalSsgRate || 130);
+    const [customSsgRateInput, setCustomSsgRateInput] = useState<string>('');
     const [isSaving, setIsSaving] = useState<boolean>(false);
     const [isLoadingCloud, setIsLoadingCloud] = useState<boolean>(false);
     const [cloudSyncedTime, setCloudSyncedTime] = useState<string | null>(null);
@@ -85,6 +95,7 @@ export default function ClusterTargetConfigModal({
     // Nạp dữ liệu cấu hình khi modal mở
     useEffect(() => {
         if (!isOpen) return;
+        setActiveTab(initialTab);
         setErrorMsg('');
 
         const loadData = async () => {
@@ -94,7 +105,9 @@ export default function ClusterTargetConfigModal({
                 const pkg = await fetchClusterTargetConfigPackage(month, year);
                 const loadedConfigs = pkg.items.length > 0 ? pkg.items : currentConfigs;
                 const cloudPace = pkg.globalPaceRate || 100;
+                const cloudSsgRate = pkg.globalSsgRate || 130;
                 setSelectedPace(cloudPace);
+                setSelectedSsgRate(cloudSsgRate);
                 if (pkg.updatedAt) {
                     setCloudSyncedTime(new Date(pkg.updatedAt).toLocaleTimeString('vi-VN'));
                 }
@@ -136,11 +149,25 @@ export default function ClusterTargetConfigModal({
                         ? cfg.avg3Months
                         : (r.avg3Months > 0 ? r.avg3Months : cleanTargetPrecision((r.revenueQd || r.baseTarget || 2.0) * 1.05, rowIsMillion));
 
+                    // Target SSG
+                    const ssgBaseTarget = cfg?.ssgBaseTarget && cfg.ssgBaseTarget > 0
+                        ? cleanTargetPrecision(cfg.ssgBaseTarget, cfg.ssgBaseTarget > 100 || rowIsMillion)
+                        : 0;
+                    const ssgTargetRate = cfg?.ssgTargetRate && cfg.ssgTargetRate > 0
+                        ? cfg.ssgTargetRate
+                        : cloudSsgRate;
+                    const ssgTarget = ssgBaseTarget > 0
+                        ? cleanTargetPrecision((ssgBaseTarget * ssgTargetRate) / 100, ssgBaseTarget > 100 || rowIsMillion)
+                        : 0;
+
                     initial[r.storeName] = {
                         baseTarget: cleanTargetPrecision(baseTarget, rowIsMillion),
                         targetRate,
                         targetOver,
-                        avg3Months
+                        avg3Months,
+                        ssgBaseTarget,
+                        ssgTargetRate,
+                        ssgTarget
                     };
                 });
 
@@ -154,31 +181,39 @@ export default function ClusterTargetConfigModal({
         };
 
         loadData();
-    }, [isOpen, rows, currentConfigs, month, year]);
+    }, [isOpen, rows, currentConfigs, month, year, initialTab]);
 
     // Thống kê tổng hợp footer bảng (Luôn gọi Hook trước mọi điều kiện return để tuân thủ Rules of Hooks)
     const totals = useMemo(() => {
         let sumBase = 0;
         let sumOver = 0;
         let sumAvg3M = 0;
+        let sumSsgBase = 0;
+        let sumSsgTarget = 0;
         const count = rows.length;
 
         Object.values(configMap).forEach(v => {
             sumBase += v.baseTarget || 0;
             sumOver += v.targetOver || 0;
             sumAvg3M += v.avg3Months || 0;
+            sumSsgBase += v.ssgBaseTarget || 0;
+            sumSsgTarget += v.ssgTarget || 0;
         });
 
         const avgRate = sumBase > 0 ? (sumOver / sumBase) * 100 : selectedPace;
+        const avgSsgRate = sumSsgBase > 0 ? (sumSsgTarget / sumSsgBase) * 100 : selectedSsgRate;
 
         return {
             sumBase,
             sumOver,
             sumAvg3M,
             avgRate,
+            sumSsgBase,
+            sumSsgTarget,
+            avgSsgRate,
             count
         };
-    }, [configMap, rows, selectedPace]);
+    }, [configMap, rows, selectedPace, selectedSsgRate]);
 
     // Áp dụng nhịp Target chung (chỉ áp dụng cho các ST trong phạm vi phụ trách của user)
     const handleApplyPaceRateToAll = (pace: number) => {
@@ -218,6 +253,45 @@ export default function ClusterTargetConfigModal({
         setCustomPaceInput('');
     };
 
+    // Áp dụng % Target SSG chung cho tất cả ST thuộc quyền phụ trách
+    const handleApplySsgRateToAll = (rate: number) => {
+        setErrorMsg('');
+        setSelectedSsgRate(rate);
+        let updatedCount = 0;
+        setConfigMap(prev => {
+            const next: Record<string, StoreItemState> = {};
+            Object.entries(prev).forEach(([storeName, item]) => {
+                if (isAdmin || isStoreEditable(storeName)) {
+                    const rowIsMillion = item.ssgBaseTarget > 100 || item.baseTarget > 100;
+                    const calculatedSsgTarget = item.ssgBaseTarget > 0
+                        ? cleanTargetPrecision((item.ssgBaseTarget * rate) / 100, rowIsMillion)
+                        : 0;
+                    next[storeName] = {
+                        ...item,
+                        ssgTargetRate: rate,
+                        ssgTarget: calculatedSsgTarget
+                    };
+                    updatedCount++;
+                } else {
+                    next[storeName] = item;
+                }
+            });
+            return next;
+        });
+        setToastMsg(`Đã áp dụng % Target SSG ${rate}% cho ${updatedCount} ST${isAdmin ? '' : ' bạn phụ trách'}.`);
+        setTimeout(() => setToastMsg(''), 2500);
+    };
+
+    const handleApplyCustomSsgRate = () => {
+        const val = parseFloat(customSsgRateInput);
+        if (isNaN(val) || val <= 0 || val > 500) {
+            setErrorMsg('Vui lòng nhập mức % Target SSG hợp lệ (từ 1 đến 500, mặc định 130).');
+            return;
+        }
+        handleApplySsgRateToAll(val);
+        setCustomSsgRateInput('');
+    };
+
     // Tùy chỉnh riêng lẻ từng ST (chỉ cho phép nếu user có quyền phụ trách ST này)
     const handleItemChange = (storeName: string, field: keyof StoreItemState, value: number) => {
         if (!isAdmin && !isStoreEditable(storeName)) return;
@@ -228,10 +302,14 @@ export default function ClusterTargetConfigModal({
                 baseTarget: 0,
                 targetRate: selectedPace,
                 targetOver: 0,
-                avg3Months: 0
+                avg3Months: 0,
+                ssgBaseTarget: 0,
+                ssgTargetRate: selectedSsgRate,
+                ssgTarget: 0
             };
 
             const rowIsMillion = current.baseTarget > 100;
+            const ssgIsMillion = current.ssgBaseTarget > 100 || rowIsMillion;
             const updated = { ...current, [field]: value };
 
             // Tự động tính toán phụ thuộc
@@ -245,6 +323,18 @@ export default function ClusterTargetConfigModal({
                 // Đổi trực tiếp Target Vượt Trội -> tự tính ngược % nhịp tương ứng
                 if (updated.baseTarget > 0) {
                     updated.targetRate = Number(((value / updated.baseTarget) * 100).toFixed(1));
+                }
+            } else if (field === 'ssgBaseTarget') {
+                updated.ssgTarget = value > 0
+                    ? cleanTargetPrecision((value * updated.ssgTargetRate) / 100, value > 100 || rowIsMillion)
+                    : 0;
+            } else if (field === 'ssgTargetRate') {
+                updated.ssgTarget = updated.ssgBaseTarget > 0
+                    ? cleanTargetPrecision((updated.ssgBaseTarget * value) / 100, ssgIsMillion)
+                    : 0;
+            } else if (field === 'ssgTarget') {
+                if (updated.ssgBaseTarget > 0) {
+                    updated.ssgTargetRate = Number(((value / updated.ssgBaseTarget) * 100).toFixed(1));
                 }
             }
 
@@ -268,10 +358,14 @@ export default function ClusterTargetConfigModal({
                 baseTarget: val.baseTarget,
                 targetRate: val.targetRate,
                 targetOver: cleanTargetPrecision(val.targetOver, val.baseTarget > 100),
-                avg3Months: val.avg3Months
+                avg3Months: val.avg3Months,
+                ssgBaseTarget: val.ssgBaseTarget > 0
+                    ? cleanTargetPrecision(val.ssgBaseTarget, val.ssgBaseTarget > 100 || val.baseTarget > 100)
+                    : 0,
+                ssgTargetRate: val.ssgTargetRate || selectedSsgRate
             }));
 
-        const res = await saveClusterTargetConfigs(month, year, configsToSave, selectedPace);
+        const res = await saveClusterTargetConfigs(month, year, configsToSave, selectedPace, selectedSsgRate);
         setIsSaving(false);
 
         if (res.success) {
@@ -346,14 +440,39 @@ export default function ClusterTargetConfigModal({
                     </button>
                 </div>
 
-                {/* 2. THANH CẤU HÌNH NHỊP CHUNG (100 - 105 - 110 - 115 - 120 & Tùy Chỉnh) */}
+                {/* 2. THANH CHUYỂN TAB & CẤU HÌNH NHỊP CHUNG */}
                 <div className="p-3 sm:p-4 bg-slate-50/80 border-b border-slate-200 space-y-2.5 shrink-0">
+                    {/* Segmented Tab Switcher: Target Vượt Trội / Target SSG */}
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2">
-                            <Sliders className="w-4 h-4 text-amber-600" aria-hidden="true" />
-                            <span className="text-xs font-black text-slate-700 uppercase tracking-wide">
-                                Thiết lập nhịp Target Vượt Trội:
-                            </span>
+                        <div
+                            role="tablist"
+                            aria-label="Chọn loại Target cần cấu hình"
+                            className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/80 border border-slate-300/80 text-xs font-bold"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === 'OVER'}
+                                onClick={() => setActiveTab('OVER')}
+                                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${activeTab === 'OVER'
+                                    ? 'bg-white text-amber-800 shadow-2xs font-black'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                            >
+                                Target Vượt Trội
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === 'SSG'}
+                                onClick={() => setActiveTab('SSG')}
+                                className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${activeTab === 'SSG'
+                                    ? 'bg-white text-teal-800 shadow-2xs font-black'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                            >
+                                Target SSG (Mặc định 130%)
+                            </button>
                         </div>
                         {cloudSyncedTime && (
                             <span className="text-[10.5px] text-slate-500 font-mono tabular-nums">
@@ -362,59 +481,131 @@ export default function ClusterTargetConfigModal({
                         )}
                     </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
-                        {/* Các nút chọn nhịp nhanh: 100 (mặc định), 105, 110, 115, 120 */}
-                        <div className="flex items-center flex-wrap gap-1 p-1 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-                            {[100, 105, 110, 115, 120].map((rate) => {
-                                const isCurrent = selectedPace === rate;
-                                return (
-                                    <button
-                                        key={rate}
-                                        type="button"
-                                        onClick={() => handleApplyPaceRateToAll(rate)}
-                                        className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${isCurrent
-                                            ? 'bg-amber-600 text-white shadow-xs'
-                                            : 'text-slate-700 hover:bg-amber-50 hover:text-amber-900'
-                                            }`}
-                                    >
-                                        <span className="tabular-nums">{rate}%</span>
-                                        {rate === 100 && (
-                                            <span className="text-[9px] opacity-85 font-normal hidden sm:inline">(Chuẩn)</span>
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                    {activeTab === 'OVER' ? (
+                        <>
+                            <div className="flex items-center gap-2">
+                                <Sliders className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                                <span className="text-xs font-black text-slate-700 uppercase tracking-wide">
+                                    Thiết lập nhịp Target Vượt Trội:
+                                </span>
+                            </div>
 
-                        {/* Ô nhập tùy chỉnh % nhịp */}
-                        <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
-                            <input
-                                id="custom-pace-input"
-                                name="custom_pace_rate"
-                                type="number"
-                                step="1"
-                                min="1"
-                                max="300"
-                                aria-label="Nhập mức phần trăm nhịp target khác"
-                                placeholder="% khác (VD: 108)"
-                                value={customPaceInput}
-                                onChange={(e) => setCustomPaceInput(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') handleApplyCustomPace();
-                                }}
-                                className="w-36 sm:w-40 px-2.5 py-1 min-h-[34px] text-xs font-black font-mono tabular-nums text-slate-800 outline-none placeholder:text-slate-400 placeholder:font-normal"
-                            />
-                            <button
-                                type="button"
-                                onClick={handleApplyCustomPace}
-                                className="px-3 py-1.5 min-h-[34px] bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
-                                title="Áp dụng mức % nhịp này cho tất cả ST"
-                            >
-                                <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Áp dụng</span>
-                            </button>
-                        </div>
-                    </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                {/* Các nút chọn nhịp nhanh: 100 (mặc định), 105, 110, 115, 120 */}
+                                <div className="flex items-center flex-wrap gap-1 p-1 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+                                    {[100, 105, 110, 115, 120].map((rate) => {
+                                        const isCurrent = selectedPace === rate;
+                                        return (
+                                            <button
+                                                key={rate}
+                                                type="button"
+                                                onClick={() => handleApplyPaceRateToAll(rate)}
+                                                className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${isCurrent
+                                                    ? 'bg-amber-600 text-white shadow-xs'
+                                                    : 'text-slate-700 hover:bg-amber-50 hover:text-amber-900'
+                                                    }`}
+                                            >
+                                                <span className="tabular-nums">{rate}%</span>
+                                                {rate === 100 && (
+                                                    <span className="text-[9px] opacity-85 font-normal hidden sm:inline">(Chuẩn)</span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Ô nhập tùy chỉnh % nhịp */}
+                                <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
+                                    <input
+                                        id="custom-pace-input"
+                                        name="custom_pace_rate"
+                                        type="number"
+                                        step="1"
+                                        min="1"
+                                        max="300"
+                                        aria-label="Nhập mức phần trăm nhịp target khác"
+                                        placeholder="% khác (VD: 108)"
+                                        value={customPaceInput}
+                                        onChange={(e) => setCustomPaceInput(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') handleApplyCustomPace();
+                                        }}
+                                        className="w-36 sm:w-40 px-2.5 py-1 min-h-[34px] text-xs font-black font-mono tabular-nums text-slate-800 outline-none placeholder:text-slate-400 placeholder:font-normal"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyCustomPace}
+                                        className="px-3 py-1.5 min-h-[34px] bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+                                        title="Áp dụng mức % nhịp này cho tất cả ST"
+                                    >
+                                        <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>Áp dụng</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="flex items-center gap-2">
+                                <Sliders className="w-4 h-4 text-teal-600" aria-hidden="true" />
+                                <span className="text-xs font-black text-slate-700 uppercase tracking-wide">
+                                    Thiết lập % Target SSG cần thực hiện:
+                                </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <div className="flex items-center flex-wrap gap-1 p-1 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+                                    {[100, 110, 120, 130, 140, 150].map((rate) => {
+                                        const isCurrent = selectedSsgRate === rate;
+                                        return (
+                                            <button
+                                                key={rate}
+                                                type="button"
+                                                onClick={() => handleApplySsgRateToAll(rate)}
+                                                className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${isCurrent
+                                                    ? 'bg-teal-600 text-white shadow-xs'
+                                                    : 'text-slate-700 hover:bg-teal-50 hover:text-teal-900'
+                                                    }`}
+                                            >
+                                                <span className="tabular-nums">{rate}%</span>
+                                                {rate === 130 && (
+                                                    <span className="text-[9px] opacity-85 font-normal hidden sm:inline">(Mặc định)</span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
+                                    <input
+                                        id="custom-ssg-rate-input"
+                                        name="custom_ssg_rate"
+                                        type="number"
+                                        step="1"
+                                        min="1"
+                                        max="500"
+                                        aria-label="Nhập mức phần trăm Target SSG khác"
+                                        placeholder="% khác (VD: 135)"
+                                        value={customSsgRateInput}
+                                        onChange={(e) => setCustomSsgRateInput(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') handleApplyCustomSsgRate();
+                                        }}
+                                        className="w-36 sm:w-40 px-2.5 py-1 min-h-[34px] text-xs font-black font-mono tabular-nums text-slate-800 outline-none placeholder:text-slate-400 placeholder:font-normal"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyCustomSsgRate}
+                                        className="px-3 py-1.5 min-h-[34px] bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+                                        title="Áp dụng mức % Target SSG này cho tất cả ST"
+                                    >
+                                        <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>Áp dụng</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    )}
 
                     {errorMsg && (
                         <div role="alert" className="p-2 text-xs bg-rose-50 text-rose-800 border border-rose-200 rounded-xl font-bold flex items-center gap-1.5 animate-in fade-in">
@@ -447,21 +638,40 @@ export default function ClusterTargetConfigModal({
                                     <th className="sticky left-0 z-10 bg-slate-100 py-2.5 px-2 border-r border-slate-200 w-[116px] sm:w-[190px] shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]">
                                         ST
                                     </th>
-                                    <th className="py-2.5 px-2 text-right border-r border-slate-200 w-[118px] sm:w-[116px] bg-slate-100 text-slate-800">
-                                        <div className="flex items-center justify-end gap-1">
-                                            <Lock className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
-                                            <span>TARGET CHUẨN</span>
-                                        </div>
-                                        <div className="text-[9px] font-normal text-slate-500 lowercase">(cố định {unitLabelShort})</div>
-                                    </th>
-                                    <th className="py-2.5 px-1.5 sm:px-2 text-center border-r border-slate-200 w-[96px] sm:w-[110px] bg-amber-50/70 text-amber-900">
-                                        % TARGET
-                                        <div className="text-[9px] font-normal text-amber-800 lowercase">(tùy chỉnh)</div>
-                                    </th>
-                                    <th className="py-2.5 px-2 text-right w-[112px] sm:w-[130px] bg-orange-50/70 text-orange-900">
-                                        TAR V.TRỘI
-                                        <div className="text-[9px] font-normal text-orange-800 lowercase">({unitLabelShort} = gốc × %)</div>
-                                    </th>
+                                    {activeTab === 'OVER' ? (
+                                        <>
+                                            <th className="py-2.5 px-2 text-right border-r border-slate-200 w-[118px] sm:w-[116px] bg-slate-100 text-slate-800">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Lock className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
+                                                    <span>TARGET CHUẨN</span>
+                                                </div>
+                                                <div className="text-[9px] font-normal text-slate-500 lowercase">(cố định {unitLabelShort})</div>
+                                            </th>
+                                            <th className="py-2.5 px-1.5 sm:px-2 text-center border-r border-slate-200 w-[96px] sm:w-[110px] bg-amber-50/70 text-amber-900">
+                                                % TARGET
+                                                <div className="text-[9px] font-normal text-amber-800 lowercase">(tùy chỉnh)</div>
+                                            </th>
+                                            <th className="py-2.5 px-2 text-right w-[112px] sm:w-[130px] bg-orange-50/70 text-orange-900">
+                                                TAR V.TRỘI
+                                                <div className="text-[9px] font-normal text-orange-800 lowercase">({unitLabelShort} = gốc × %)</div>
+                                            </th>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <th className="py-2.5 px-2 text-right border-r border-slate-200 w-[118px] sm:w-[126px] bg-teal-50/70 text-teal-900">
+                                                DTQĐ SSG BASE
+                                                <div className="text-[9px] font-normal text-teal-800 lowercase">(nhập {unitLabelShort})</div>
+                                            </th>
+                                            <th className="py-2.5 px-1.5 sm:px-2 text-center border-r border-slate-200 w-[96px] sm:w-[110px] bg-amber-50/70 text-amber-900">
+                                                % TARGET
+                                                <div className="text-[9px] font-normal text-amber-800 lowercase">(mặc định 130%)</div>
+                                            </th>
+                                            <th className="py-2.5 px-2 text-right w-[112px] sm:w-[130px] bg-cyan-50/70 text-cyan-900">
+                                                TARGET SSG
+                                                <div className="text-[9px] font-normal text-cyan-800 lowercase">({unitLabelShort} = base × %)</div>
+                                            </th>
+                                        </>
+                                    )}
                                 </tr>
                             </thead>
 
@@ -479,11 +689,16 @@ export default function ClusterTargetConfigModal({
                                             baseTarget: 0,
                                             targetRate: selectedPace,
                                             targetOver: 0,
-                                            avg3Months: 0
+                                            avg3Months: 0,
+                                            ssgBaseTarget: 0,
+                                            ssgTargetRate: selectedSsgRate,
+                                            ssgTarget: 0
                                         };
                                         const rowIsMillion = item.baseTarget > 100;
+                                        const ssgIsMillion = item.ssgBaseTarget > 100 || rowIsMillion;
                                         const shortName = getCompactStoreName(row.storeName);
                                         const isCustomRate = item.targetRate !== selectedPace;
+                                        const isCustomSsgRate = item.ssgTargetRate !== selectedSsgRate;
                                         const canEdit = isAdmin || isStoreEditable(row.storeName);
 
                                         return (
@@ -516,62 +731,133 @@ export default function ClusterTargetConfigModal({
                                                     </div>
                                                 </td>
 
-                                                {/* TARGET GỐC (CỐ ĐỊNH, KHÔNG CHO PHÉP CHỈNH SỬA) */}
-                                                <td className="py-2 px-2.5 text-right border-r border-slate-100 bg-slate-50/70 tabular-nums">
-                                                    <div className="font-black text-slate-800 text-xs font-mono">
-                                                        {rowIsMillion
-                                                            ? Math.round(item.baseTarget).toLocaleString('en-US')
-                                                            : item.baseTarget.toFixed(3)}
-                                                    </div>
-                                                    <div className="text-[9px] text-slate-500 font-medium">
-                                                        Chuẩn LK
-                                                    </div>
-                                                </td>
+                                                {activeTab === 'OVER' ? (
+                                                    <>
+                                                        {/* TARGET GỐC (CỐ ĐỊNH, KHÔNG CHO PHÉP CHỈNH SỬA) */}
+                                                        <td className="py-2 px-2.5 text-right border-r border-slate-100 bg-slate-50/70 tabular-nums">
+                                                            <div className="font-black text-slate-800 text-xs font-mono">
+                                                                {rowIsMillion
+                                                                    ? Math.round(item.baseTarget).toLocaleString('en-US')
+                                                                    : item.baseTarget.toFixed(3)}
+                                                            </div>
+                                                            <div className="text-[9px] text-slate-500 font-medium">
+                                                                Chuẩn LK
+                                                            </div>
+                                                        </td>
 
-                                                {/* % NHỊP TARGET (Chỉnh riêng lẻ) */}
-                                                <td className="py-1.5 px-2 text-center border-r border-slate-100 bg-amber-50/20 tabular-nums">
-                                                    <div className="flex items-center justify-center gap-1">
-                                                        <input
-                                                            id={`store-rate-${idx}`}
-                                                            name={`store_rate_${idx}`}
-                                                            aria-label={`Phần trăm target cho ${shortName}`}
-                                                            type="number"
-                                                            step="1"
-                                                            disabled={!canEdit}
-                                                            value={item.targetRate || ''}
-                                                            onChange={(e) => handleItemChange(row.storeName, 'targetRate', parseFloat(e.target.value) || 0)}
-                                                            className={`w-16 text-center px-1.5 py-1.5 min-h-[34px] rounded-lg text-xs font-black outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-amber-500 ${!canEdit
-                                                                ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
-                                                                : isCustomRate
-                                                                    ? 'border border-amber-400 bg-amber-50 text-amber-900 ring-1 ring-amber-300'
-                                                                    : 'border-slate-300 group-hover:border-amber-400 text-slate-800 bg-white border'
-                                                                }`}
-                                                            placeholder="100"
-                                                            title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
-                                                        />
-                                                        <span className="text-[11px] font-bold text-slate-500">%</span>
-                                                    </div>
-                                                </td>
+                                                        {/* % NHỊP TARGET (Chỉnh riêng lẻ) */}
+                                                        <td className="py-1.5 px-2 text-center border-r border-slate-100 bg-amber-50/20 tabular-nums">
+                                                            <div className="flex items-center justify-center gap-1">
+                                                                <input
+                                                                    id={`store-rate-${idx}`}
+                                                                    name={`store_rate_${idx}`}
+                                                                    aria-label={`Phần trăm target cho ${shortName}`}
+                                                                    type="number"
+                                                                    step="1"
+                                                                    disabled={!canEdit}
+                                                                    value={item.targetRate || ''}
+                                                                    onChange={(e) => handleItemChange(row.storeName, 'targetRate', parseFloat(e.target.value) || 0)}
+                                                                    className={`w-16 text-center px-1.5 py-1.5 min-h-[34px] rounded-lg text-xs font-black outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-amber-500 ${!canEdit
+                                                                        ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
+                                                                        : isCustomRate
+                                                                            ? 'border border-amber-400 bg-amber-50 text-amber-900 ring-1 ring-amber-300'
+                                                                            : 'border-slate-300 group-hover:border-amber-400 text-slate-800 bg-white border'
+                                                                        }`}
+                                                                    placeholder="100"
+                                                                    title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
+                                                                />
+                                                                <span className="text-[11px] font-bold text-slate-500">%</span>
+                                                            </div>
+                                                        </td>
 
-                                                {/* TAR V.TRỘI */}
-                                                <td className="py-1.5 px-2 text-right bg-orange-50/20 tabular-nums">
-                                                    <input
-                                                        id={`store-target-over-${idx}`}
-                                                        name={`store_target_over_${idx}`}
-                                                        aria-label={`Target vượt trội cho ${shortName}`}
-                                                        type="number"
-                                                        step={rowIsMillion ? '1' : '0.001'}
-                                                        disabled={!canEdit}
-                                                        value={item.targetOver ? cleanTargetPrecision(item.targetOver, rowIsMillion) : ''}
-                                                        onChange={(e) => handleItemChange(row.storeName, 'targetOver', parseFloat(e.target.value) || 0)}
-                                                        className={`w-full text-right px-2 py-1.5 min-h-[34px] rounded-lg text-xs font-black font-mono tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${!canEdit
-                                                            ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
-                                                            : 'bg-white border border-slate-300 group-hover:border-orange-400 focus:border-orange-500 text-orange-950'
-                                                            }`}
-                                                        placeholder={rowIsMillion ? '0' : '0.000'}
-                                                        title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
-                                                    />
-                                                </td>
+                                                        {/* TAR V.TRỘI */}
+                                                        <td className="py-1.5 px-2 text-right bg-orange-50/20 tabular-nums">
+                                                            <input
+                                                                id={`store-target-over-${idx}`}
+                                                                name={`store_target_over_${idx}`}
+                                                                aria-label={`Target vượt trội cho ${shortName}`}
+                                                                type="number"
+                                                                step={rowIsMillion ? '1' : '0.001'}
+                                                                disabled={!canEdit}
+                                                                value={item.targetOver ? cleanTargetPrecision(item.targetOver, rowIsMillion) : ''}
+                                                                onChange={(e) => handleItemChange(row.storeName, 'targetOver', parseFloat(e.target.value) || 0)}
+                                                                className={`w-full text-right px-2 py-1.5 min-h-[34px] rounded-lg text-xs font-black font-mono tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${!canEdit
+                                                                    ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
+                                                                    : 'bg-white border border-slate-300 group-hover:border-orange-400 focus:border-orange-500 text-orange-950'
+                                                                    }`}
+                                                                placeholder={rowIsMillion ? '0' : '0.000'}
+                                                                title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
+                                                            />
+                                                        </td>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {/* DTQĐ SSG BASE (Người dùng tự nhập) */}
+                                                        <td className="py-1.5 px-2 text-right border-r border-slate-100 bg-teal-50/20 tabular-nums">
+                                                            <input
+                                                                id={`store-ssg-base-${idx}`}
+                                                                name={`store_ssg_base_${idx}`}
+                                                                aria-label={`Target DTQĐ SSG base cho ${shortName}`}
+                                                                type="number"
+                                                                step={ssgIsMillion ? '1' : '0.001'}
+                                                                disabled={!canEdit}
+                                                                value={item.ssgBaseTarget ? cleanTargetPrecision(item.ssgBaseTarget, ssgIsMillion) : ''}
+                                                                onChange={(e) => handleItemChange(row.storeName, 'ssgBaseTarget', parseFloat(e.target.value) || 0)}
+                                                                className={`w-full text-right px-2 py-1.5 min-h-[34px] rounded-lg text-xs font-black font-mono tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${!canEdit
+                                                                    ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
+                                                                    : 'bg-white border border-slate-300 group-hover:border-teal-400 focus:border-teal-500 text-teal-950'
+                                                                    }`}
+                                                                placeholder={ssgIsMillion ? '0' : '0.000'}
+                                                                title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
+                                                            />
+                                                        </td>
+
+                                                        {/* % TARGET SSG (Mặc định 130%) */}
+                                                        <td className="py-1.5 px-2 text-center border-r border-slate-100 bg-amber-50/20 tabular-nums">
+                                                            <div className="flex items-center justify-center gap-1">
+                                                                <input
+                                                                    id={`store-ssg-rate-${idx}`}
+                                                                    name={`store_ssg_rate_${idx}`}
+                                                                    aria-label={`Phần trăm target SSG cho ${shortName}`}
+                                                                    type="number"
+                                                                    step="1"
+                                                                    disabled={!canEdit}
+                                                                    value={item.ssgTargetRate || ''}
+                                                                    onChange={(e) => handleItemChange(row.storeName, 'ssgTargetRate', parseFloat(e.target.value) || 0)}
+                                                                    className={`w-16 text-center px-1.5 py-1.5 min-h-[34px] rounded-lg text-xs font-black outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-amber-500 ${!canEdit
+                                                                        ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
+                                                                        : isCustomSsgRate
+                                                                            ? 'border border-amber-400 bg-amber-50 text-amber-900 ring-1 ring-amber-300'
+                                                                            : 'border-slate-300 group-hover:border-amber-400 text-slate-800 bg-white border'
+                                                                        }`}
+                                                                    placeholder="130"
+                                                                    title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
+                                                                />
+                                                                <span className="text-[11px] font-bold text-slate-500">%</span>
+                                                            </div>
+                                                        </td>
+
+                                                        {/* TARGET SSG (= SSG Base * %) */}
+                                                        <td className="py-1.5 px-2 text-right bg-cyan-50/20 tabular-nums">
+                                                            <input
+                                                                id={`store-ssg-target-${idx}`}
+                                                                name={`store_ssg_target_${idx}`}
+                                                                aria-label={`Target SSG cần thực hiện cho ${shortName}`}
+                                                                type="number"
+                                                                step={ssgIsMillion ? '1' : '0.001'}
+                                                                disabled={!canEdit}
+                                                                value={item.ssgTarget ? cleanTargetPrecision(item.ssgTarget, ssgIsMillion) : ''}
+                                                                onChange={(e) => handleItemChange(row.storeName, 'ssgTarget', parseFloat(e.target.value) || 0)}
+                                                                className={`w-full text-right px-2 py-1.5 min-h-[34px] rounded-lg text-xs font-black font-mono tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${!canEdit
+                                                                    ? 'bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed'
+                                                                    : 'bg-white border border-slate-300 group-hover:border-cyan-400 focus:border-cyan-500 text-cyan-950'
+                                                                    }`}
+                                                                placeholder={ssgIsMillion ? '0' : '0.000'}
+                                                                title={!canEdit ? 'Chỉ quản lý phụ trách ST này hoặc Admin mới có quyền điều chỉnh' : undefined}
+                                                            />
+                                                        </td>
+                                                    </>
+                                                )}
                                             </tr>
                                         );
                                     })
@@ -587,19 +873,39 @@ export default function ClusterTargetConfigModal({
                                     <td className="sticky left-0 z-10 bg-slate-100 py-2.5 px-2 text-left uppercase tracking-wider border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] text-[11px] truncate" title={`TỔNG CỤM (${totals.count} ST)`}>
                                         TỔNG ({totals.count} ST)
                                     </td>
-                                    <td className="py-2.5 px-2 text-right font-mono font-black text-blue-950 border-r border-slate-200">
-                                        {isMillionScale
-                                            ? Math.round(totals.sumBase).toLocaleString('en-US')
-                                            : totals.sumBase.toFixed(3)}
-                                    </td>
-                                    <td className="py-2.5 px-1.5 text-center font-black text-amber-900 border-r border-slate-200">
-                                        {totals.avgRate.toFixed(1)}%
-                                    </td>
-                                    <td className="py-2.5 px-2 text-right font-mono font-black text-orange-950">
-                                        {isMillionScale
-                                            ? cleanTargetPrecision(totals.sumOver, true).toLocaleString('en-US')
-                                            : totals.sumOver.toFixed(3)}
-                                    </td>
+                                    {activeTab === 'OVER' ? (
+                                        <>
+                                            <td className="py-2.5 px-2 text-right font-mono font-black text-blue-950 border-r border-slate-200">
+                                                {isMillionScale
+                                                    ? Math.round(totals.sumBase).toLocaleString('en-US')
+                                                    : totals.sumBase.toFixed(3)}
+                                            </td>
+                                            <td className="py-2.5 px-1.5 text-center font-black text-amber-900 border-r border-slate-200">
+                                                {totals.avgRate.toFixed(1)}%
+                                            </td>
+                                            <td className="py-2.5 px-2 text-right font-mono font-black text-orange-950">
+                                                {isMillionScale
+                                                    ? cleanTargetPrecision(totals.sumOver, true).toLocaleString('en-US')
+                                                    : totals.sumOver.toFixed(3)}
+                                            </td>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <td className="py-2.5 px-2 text-right font-mono font-black text-teal-950 border-r border-slate-200">
+                                                {isMillionScale
+                                                    ? Math.round(totals.sumSsgBase).toLocaleString('en-US')
+                                                    : totals.sumSsgBase.toFixed(3)}
+                                            </td>
+                                            <td className="py-2.5 px-1.5 text-center font-black text-amber-900 border-r border-slate-200">
+                                                {totals.avgSsgRate.toFixed(1)}%
+                                            </td>
+                                            <td className="py-2.5 px-2 text-right font-mono font-black text-cyan-950">
+                                                {isMillionScale
+                                                    ? cleanTargetPrecision(totals.sumSsgTarget, true).toLocaleString('en-US')
+                                                    : totals.sumSsgTarget.toFixed(3)}
+                                            </td>
+                                        </>
+                                    )}
                                 </tr>
                             </tfoot>
                         </table>

@@ -16,8 +16,11 @@ export { generateFocusSmartRemarks } from './focusRemarkGenerator';
  */
 export function extractCampaignMonth(str: string): number | null {
     if (!str) return null;
-    const match = str.match(/^T(\d{1,2})\s*[-_]/i);
-    return match ? parseInt(match[1], 10) : null;
+    const trimmed = str.trim();
+    const match = trimmed.match(/^(?:\[)?T(\d{1,2})(?:\]|[-_:\s])/i) || trimmed.match(/^Tháng\s*(\d{1,2})\b/i);
+    if (!match) return null;
+    const m = parseInt(match[1], 10);
+    return m >= 1 && m <= 12 ? m : null;
 }
 
 /**
@@ -55,13 +58,19 @@ export function findMatchingDictItem(cKey: string, campaignDict: CampaignDictIte
         if (matchSame) return matchSame;
     }
 
-    // 4. Nếu không có tiền tố tháng hoặc không tìm thấy cùng tháng, chỉ tìm trong các item KHÔNG bị gắn tháng khác
-    return campaignDict.find(d => {
+    // 4. Nếu không có tiền tố tháng hoặc không tìm thấy cùng tháng: ưu tiên item trung tính (dMonth === null) trước
+    const tokenMatches = campaignDict.filter(d => {
         const dMonth = extractCampaignMonth(d.raw_key) ?? extractCampaignMonth(d.display_name);
         if (cMonth !== null && dMonth !== null && cMonth !== dMonth) return false;
         return normalizeCampaignToken(d.raw_key) === cToken ||
                normalizeCampaignToken(d.display_name) === cToken;
     });
+    if (tokenMatches.length === 0) return undefined;
+    if (cMonth === null) {
+        const neutral = tokenMatches.find(d => (extractCampaignMonth(d.raw_key) ?? extractCampaignMonth(d.display_name)) === null);
+        if (neutral) return neutral;
+    }
+    return tokenMatches[0];
 }
 
 /**

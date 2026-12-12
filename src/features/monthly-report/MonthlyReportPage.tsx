@@ -106,6 +106,7 @@ export default function MonthlyReportPage() {
     const [campaigns, setCampaigns] = useState<CampaignDictItem[]>([]);
     const [targetConfigs, setTargetConfigs] = useState<ClusterTargetConfigItem[]>([]);
     const [globalPaceRate, setGlobalPaceRate] = useState<number>(100);
+    const [globalSsgRate, setGlobalSsgRate] = useState<number>(130);
     const [assessmentData, setAssessmentData] = useState<ClusterAssessmentData | null>(null);
 
     const [loading, setLoading] = useState<boolean>(true);
@@ -149,6 +150,7 @@ export default function MonthlyReportPage() {
 
             setTargetConfigs(targetPkg.items || []);
             setGlobalPaceRate(targetPkg.globalPaceRate || 100);
+            setGlobalSsgRate(targetPkg.globalSsgRate || 130);
             setAssessmentData(assessment);
         } catch (err: any) {
             console.error('Lỗi nạp dữ liệu trung tâm báo cáo tháng:', err);
@@ -698,6 +700,7 @@ export default function MonthlyReportPage() {
                             records={records}
                             targetConfigs={targetConfigs}
                             globalPaceRate={globalPaceRate}
+                            globalSsgRate={globalSsgRate}
                             assessmentData={assessmentData}
                             selectedMonth={selectedMonth}
                             selectedYear={selectedYear}

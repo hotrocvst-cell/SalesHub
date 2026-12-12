@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { X, Plus, Trash2, Check, Edit2, Save, Search } from 'lucide-react';
 import type { CampaignWatchlist } from '../types';
-import type { StoreItem, CampaignDictItem } from '../../../core/lib/storage';
+import type { StoreItem, CampaignDictItem, BusinessDayRecord } from '../../../core/lib/storage';
 import { upsertWatchlist, deleteWatchlist } from '../services/campaignWatchlistService';
+import { extractStoreCumulativeCampaigns } from '../utils/periodCampaignExtractor';
 
 interface Props {
     isOpen: boolean;
@@ -12,6 +13,7 @@ interface Props {
     stores: StoreItem[];
     campaignDict: CampaignDictItem[];
     periodActiveCampaigns: CampaignDictItem[];
+    businessRecords?: BusinessDayRecord[];
     currentStore: string;
     currentMonth: number;
     currentYear: number;
@@ -25,6 +27,7 @@ export default function FocusWatchlistModal({
     stores,
     campaignDict,
     periodActiveCampaigns,
+    businessRecords = [],
     currentStore,
     currentMonth,
     currentYear
@@ -45,15 +48,29 @@ export default function FocusWatchlistModal({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isOpen, onClose]);
 
+    const storeCumulativeCampaigns = useMemo(() => {
+        const targetStore = editingItem?.store_name || currentStore;
+        return extractStoreCumulativeCampaigns(
+            targetStore,
+            campaignDict,
+            businessRecords,
+            stores,
+            currentMonth
+        );
+    }, [editingItem?.store_name, currentStore, campaignDict, businessRecords, stores, currentMonth]);
+
     const displayedCampaigns = useMemo(() => {
-        const baseList = (onlyPeriodActive && periodActiveCampaigns.length > 0)
-            ? periodActiveCampaigns
+        const periodList = storeCumulativeCampaigns.length > 0
+            ? storeCumulativeCampaigns
+            : periodActiveCampaigns;
+        const baseList = (onlyPeriodActive && periodList.length > 0)
+            ? periodList
             : campaignDict;
 
         if (!searchCampaignText.trim()) return baseList;
         const q = searchCampaignText.trim().toLowerCase();
         return baseList.filter(d => d.display_name.toLowerCase().includes(q) || d.raw_key.toLowerCase().includes(q));
-    }, [onlyPeriodActive, periodActiveCampaigns, campaignDict, searchCampaignText]);
+    }, [onlyPeriodActive, storeCumulativeCampaigns, periodActiveCampaigns, campaignDict, searchCampaignText]);
 
     if (!isOpen) return null;
 
@@ -198,7 +215,11 @@ export default function FocusWatchlistModal({
                                             onChange={(e) => setOnlyPeriodActive(e.target.checked)}
                                             className="w-3.5 h-3.5 rounded text-indigo-600"
                                         />
-                                        <span>Chỉ hiện nhóm hàng trong kỳ T{currentMonth}</span>
+                                        <span>
+                                            {storeCumulativeCampaigns.length > 0
+                                                ? `Theo data lũy kế ST (T${currentMonth}) (${storeCumulativeCampaigns.length} NH)`
+                                                : `Chỉ hiện nhóm hàng trong kỳ T${currentMonth}`}
+                                        </span>
                                     </label>
                                 </div>
 

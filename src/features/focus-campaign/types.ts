@@ -70,4 +70,5 @@ export interface SmartRemarkAnalysis {
 
 export type QuickFilterEmployeeMode = 'ALL' | 'NOT_ACHIEVED' | 'ACHIEVED' | 'ALL_PASS';
 export type TableViewMode = 'FULL' | 'FORECAST_ONLY' | 'ACTUAL_ONLY';
+export type CampaignAutoFilterMode = 'MANUAL' | 'UNACHIEVED_HT' | 'UNACHIEVED_DKHT';
 

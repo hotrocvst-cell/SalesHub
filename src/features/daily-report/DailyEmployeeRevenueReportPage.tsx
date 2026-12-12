@@ -5,7 +5,6 @@ import {
     formatValue,
     formatDate,
     getTodayDateString,
-    getYesterdayDateString,
     isStoreMatch,
     getShortStoreName,
     formatStoreDisplayName,
@@ -20,8 +19,6 @@ import {
     type EmployeeItem
 } from '../../core/lib/storage';
 import {
-    parseEmployeeRevenueText,
-    detectStoreFromRawText,
     type ParsedEmployeeRevenue
 } from '../employee-cumulative/utils/employeeParsers';
 import {
@@ -41,10 +38,8 @@ import {
     CreditCard,
     TrendingUp,
     Trophy,
-    SlidersHorizontal,
     ChevronDown,
     ChevronUp,
-    Trash2,
     Users,
     UserCheck,
     Table as TableIcon,
@@ -103,20 +98,13 @@ export default function DailyEmployeeRevenueReportPage() {
         setSelectedStore
     );
 
-    // 2. DỮ LIỆU BÁO CÁO DÁN (Mặc định để trống)
-    const [rawText, setRawText] = useState<string>('');
-
     // Báo cáo Realtime trong ngày: luôn mặc định theo ngày hôm nay
     const [reportDate, setReportDate] = useState<string>(() => getTodayDateString());
 
-    // Tên ST nhận diện được từ văn bản dán
-    const [detectedStoreName, setDetectedStoreName] = useState<string>('');
-
-    // Danh sách nhân sự đi làm trong ca được chọn bổ sung thủ công (chưa có DT trong báo cáo dán)
+    // Danh sách nhân sự đi làm trong ca được chọn bổ sung thủ công (chưa có DT trong báo cáo)
     const [manualShiftEmpIds, setManualShiftEmpIds] = useState<Set<string>>(new Set());
 
     // Trạng thái giao diện
-    const [isInputExpanded, setIsInputExpanded] = useState<boolean>(false);
     const [isRosterModalOpen, setIsRosterModalOpen] = useState<boolean>(false);
     const [reminderViewMode, setReminderViewMode] = useState<'CARDS' | 'TABLE'>('CARDS');
 
@@ -179,25 +167,23 @@ export default function DailyEmployeeRevenueReportPage() {
         return map;
     }, [employees]);
 
-    // Phân tích cú pháp văn bản dán hoặc dùng dữ liệu từ OCR/Cloud (không còn DT Thực)
+    // Dữ liệu từ OCR/Cloud (không còn DT Thực)
     const parsedRawList = useMemo<ParsedEmployeeRevenue[]>(() => {
         if (customRecords && customRecords.length > 0) {
             return customRecords.map(r => ({ ...r, revenue_actual: 0 }));
         }
-        if (!rawText.trim()) return [];
-        return parseEmployeeRevenueText(rawText).map(r => ({ ...r, revenue_actual: 0 }));
-    }, [customRecords, rawText]);
+        return [];
+    }, [customRecords]);
 
     const prevStoreRef = useRef<string>('');
+    const skipNextCloudFetchRef = useRef<boolean>(false);
 
-    // Tự động xóa dữ liệu nháp cũ khi chuyển sang ST khác
+    // Tự động xóa dữ liệu nháp cũ khi người dùng chủ động chuyển sang ST khác
     useEffect(() => {
         if (!selectedStore) return;
         if (prevStoreRef.current && prevStoreRef.current !== selectedStore) {
-            setRawText('');
             setCustomRecords(null);
             setCloudSession(null);
-            setDetectedStoreName('');
             setManualShiftEmpIds(new Set());
             setSearchQuery('');
             setFilterCategory('ALL');
@@ -205,10 +191,14 @@ export default function DailyEmployeeRevenueReportPage() {
         prevStoreRef.current = selectedStore;
     }, [selectedStore]);
 
-    // Tự động tải phiên dữ liệu nhân viên từ Supabase Cloud khi thay đổi ST hoặc ngày
+    // Tự động tải phiên dữ liệu nhân viên từ Supabase Cloud khi thay đổi ST
     const loadCloudSession = useCallback(async () => {
         if (!selectedStore) {
             setCloudSession(null);
+            return;
+        }
+        if (skipNextCloudFetchRef.current) {
+            skipNextCloudFetchRef.current = false;
             return;
         }
         setIsLoadingCloud(true);
@@ -221,37 +211,16 @@ export default function DailyEmployeeRevenueReportPage() {
         }
         if (res.success && res.data) {
             setCloudSession(res.data);
-            // Nếu chưa dán dữ liệu thủ công, nạp bản ghi từ Cloud
-            if (!rawText.trim()) {
-                setCustomRecords(res.data.records);
-            }
+            setCustomRecords(res.data.records);
         } else {
             setCloudSession(null);
-            // Nếu không có trên cloud và cũng không dán thủ công
-            if (!rawText.trim()) {
-                setCustomRecords(null);
-            }
+            setCustomRecords(null);
         }
-    }, [selectedStore, reportDate, rawText]);
+    }, [selectedStore, reportDate]);
 
     useEffect(() => {
         loadCloudSession();
     }, [loadCloudSession]);
-
-    // Tự động nhận diện ST từ văn bản dán và khớp với dropdown
-    useEffect(() => {
-        if (rawText.trim()) {
-            const detected = detectStoreFromRawText(rawText);
-            if (detected) {
-                setDetectedStoreName(detected);
-                // Khớp thử với danh sách ST được phép truy cập
-                const matched = allowedStores.find(s => isStoreMatch(s.name, detected, stores));
-                if (matched && selectedStore === 'all' && canViewAllStores) {
-                    setSelectedStore(matched.name);
-                }
-            }
-        }
-    }, [rawText, stores, allowedStores, selectedStore, canViewAllStores]);
 
     // Lưu nháp bộ lọc vào localStorage (không lưu dữ liệu dán để mặc định luôn sạch sẽ)
     useEffect(() => {
@@ -309,15 +278,13 @@ export default function DailyEmployeeRevenueReportPage() {
                     const empStore = empStoreMap[id];
                     if (empStore && isStoreMatch(empStore, selectedStore, stores)) {
                         newChecked.add(id);
-                    } else if (detectedStoreName && isStoreMatch(detectedStoreName, selectedStore, stores)) {
-                        newChecked.add(id);
                     }
                 }
             }
         });
 
         setManualShiftEmpIds(newChecked);
-    }, [selectedStore, parsedRawList, empStoreMap, stores, detectedStoreName]);
+    }, [selectedStore, parsedRawList, empStoreMap, stores]);
 
     // Danh sách nhân sự bổ sung thủ công (chưa có trong báo cáo dán nhưng được user tích chọn đi làm)
     const additionalZeroEmployees = useMemo(() => {
@@ -345,11 +312,11 @@ export default function DailyEmployeeRevenueReportPage() {
             selectedStore,
             empStoreMap,
             storesList: stores,
-            detectedStoreName,
+            detectedStoreName: '',
             additionalZeroEmployees,
             manualShiftEmpIds
         });
-    }, [parsedRawList, selectedStore, empStoreMap, stores, detectedStoreName, additionalZeroEmployees, manualShiftEmpIds]);
+    }, [parsedRawList, selectedStore, empStoreMap, stores, additionalZeroEmployees, manualShiftEmpIds]);
 
     const {
         analyzedEmployees,
@@ -363,9 +330,8 @@ export default function DailyEmployeeRevenueReportPage() {
 
     // Kiểm tra các cột dữ liệu có phát sinh số liệu thực tế hay không (Quy chuẩn: Ẩn cột thiếu tự động; loại bỏ DT Thực)
     const hasQdData = useMemo(() => {
-        if (rawText.trim()) return true;
         return allShiftEmployees.some(e => (e.revenue_qd || 0) !== 0);
-    }, [rawText, allShiftEmployees]);
+    }, [allShiftEmployees]);
 
     const hasQuantityData = useMemo(() => {
         return allShiftEmployees.some(e => (e.quantity || 0) > 0);
@@ -412,10 +378,10 @@ export default function DailyEmployeeRevenueReportPage() {
     // Tên ST hiển thị trên báo cáo
     const displayStoreTitle = useMemo(() => {
         if (selectedStore === 'all') {
-            return detectedStoreName ? `Toàn Cụm (${detectedStoreName})` : 'Toàn Cụm ST';
+            return 'Toàn Cụm ST';
         }
         return selectedStore;
-    }, [selectedStore, detectedStoreName]);
+    }, [selectedStore]);
 
     // 3. Lọc & Sắp xếp bảng chi tiết
     const displayTableRows = useMemo(() => {
@@ -501,24 +467,12 @@ export default function DailyEmployeeRevenueReportPage() {
                     const empStore = empStoreMap[id];
                     if (empStore && isStoreMatch(empStore, selectedStore, stores)) {
                         newChecked.add(id);
-                    } else if (detectedStoreName && isStoreMatch(detectedStoreName, selectedStore, stores)) {
-                        newChecked.add(id);
                     }
                 }
             }
         });
         setManualShiftEmpIds(newChecked);
         showToast(`🎯 Đã đặt lại mặc định: ${newChecked.size} nhân sự có DTQĐ khác 0`);
-    };
-
-    // Xóa trắng dữ liệu báo cáo
-    const handleClearData = () => {
-        setRawText('');
-        setCustomRecords(null);
-        setCloudSession(null);
-        setDetectedStoreName('');
-        setManualShiftEmpIds(new Set());
-        showToast('🗑️ Đã xóa trắng dữ liệu báo cáo!');
     };
 
     // =========================================================================
@@ -826,7 +780,7 @@ export default function DailyEmployeeRevenueReportPage() {
             {/* TẦNG 1: DẢI TRẠNG THÁI DỮ LIỆU & ĐỒNG BỘ PHIÊN (RULE 10 TINH GỌN) */}
             <UnifiedReportStatusBar
                 latestDataDate={cloudSession?.report_date || reportDate}
-                expectedDate={getYesterdayDateString()}
+                expectedDate={getTodayDateString()}
                 sessionTitle={cloudSession?.screenshot_time_str ? `Phiên ${cloudSession.screenshot_time_str}` : (cloudSession?.session_time ? `Phiên ${new Date(cloudSession.session_time).toLocaleTimeString('vi-VN')}` : undefined)}
                 lastUpdatedAt={cloudSession?.updated_at || cloudSession?.session_time}
                 lastUpdatedBy={cloudSession?.updated_by}
@@ -841,6 +795,32 @@ export default function DailyEmployeeRevenueReportPage() {
                 sqlDdl={isAdmin ? DAILY_EMPLOYEE_REVENUE_SESSIONS_SQL : undefined}
                 onSyncNow={loadCloudSession}
             />
+
+            {/* Cảnh báo phiên dữ liệu cũ / chưa cập nhật ngày hiện tại */}
+            {cloudSession && cloudSession.report_date && cloudSession.report_date < getTodayDateString() && (
+                <div
+                    role="alert"
+                    data-html2canvas-ignore="true"
+                    data-export-ignore="true"
+                    className="bg-amber-50 border border-amber-300 rounded-2xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950 shadow-2xs"
+                >
+                    <div className="flex items-start sm:items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                        <span>
+                            Phiên dữ liệu đang hiển thị là của ngày{' '}
+                            <strong className="font-black">{formatDate(cloudSession.report_date)}</strong>
+                            {cloudSession.screenshot_time_str ? ` (${cloudSession.screenshot_time_str})` : ''}, chưa phải dữ liệu ngày hôm nay ({formatDate(getTodayDateString())}).
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setIsOcrModalOpen(true)}
+                        className="self-end sm:self-auto px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0 transition cursor-pointer"
+                    >
+                        Nạp Ảnh OCR Mới
+                    </button>
+                </div>
+            )}
 
             {/* TẦNG 2: KHỐI TIÊU ĐỀ BÁO CÁO */}
             <div className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -889,7 +869,7 @@ export default function DailyEmployeeRevenueReportPage() {
                                 <Store className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
                                 <span>ST / Cụm</span>
                             </label>
-                            {/* Nút hành động trực tiếp theo ST: Nhập liệu OCR & Dán dữ liệu */}
+                            {/* Nút hành động trực tiếp theo ST: Nhập liệu OCR */}
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 <button
                                     type="button"
@@ -899,17 +879,6 @@ export default function DailyEmployeeRevenueReportPage() {
                                 >
                                     <Camera className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                                     <span>Nạp Ảnh OCR</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    aria-expanded={isInputExpanded}
-                                    onClick={() => setIsInputExpanded(!isInputExpanded)}
-                                    className="text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2.5 py-1.5 min-h-[32px] rounded-lg flex items-center gap-1.5 transition cursor-pointer"
-                                    title="Dán dữ liệu báo cáo dạng văn bản"
-                                >
-                                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
-                                    <span>{isInputExpanded ? 'Đóng Ô Dán' : 'Dán Dữ Liệu'}</span>
-                                    {isInputExpanded ? <ChevronUp className="w-3 h-3" aria-hidden="true" /> : <ChevronDown className="w-3 h-3" aria-hidden="true" />}
                                 </button>
                             </div>
                         </div>
@@ -1032,55 +1001,6 @@ export default function DailyEmployeeRevenueReportPage() {
                     </div>
                 </div>
 
-                {/* Ngăn kéo dán dữ liệu */}
-                {isInputExpanded && (
-                    <div className="pt-4 border-t border-slate-200 space-y-3">
-                        <div className="flex items-center justify-between text-xs text-slate-700 font-medium">
-                            <span className="font-bold text-slate-800">Dán bảng Doanh Thu Quy Đổi (DTQĐ) vào ô dưới đây:</span>
-                            {rawText && (
-                                <button
-                                    type="button"
-                                    onClick={handleClearData}
-                                    className="text-rose-700 hover:underline font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>Xóa trắng</span>
-                                </button>
-                            )}
-                        </div>
-                        <div className="space-y-1">
-                            <label htmlFor="daily-emp-drawer-qd" className="text-[11px] font-bold text-emerald-800 uppercase flex items-center justify-between">
-                                <span>Bảng Doanh Thu Quy Đổi (DTQĐ)</span>
-                                <span className="text-[10px] text-emerald-800 font-semibold lowercase bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">bắt buộc</span>
-                            </label>
-                            <textarea
-                                id="daily-emp-drawer-qd"
-                                name="rawQdText"
-                                rows={6}
-                                value={rawText}
-                                onChange={e => setRawText(e.target.value)}
-                                placeholder="Dán bảng Doanh thu quy đổi nhân viên... (hoặc dùng nút Nhập liệu OCR để lấy cả % Tỷ trọng trả góp)"
-                                className="w-full p-3 bg-slate-50 border border-slate-300 rounded-2xl font-mono text-xs text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 shadow-inner"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                            <span className="text-[11px] text-slate-600">
-                                Hệ thống sẽ tự động lọc nhân viên theo ST, chuẩn hóa DTQĐ khác 0 và loại bỏ dòng Online.
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setIsInputExpanded(false);
-                                    showToast(`Đã phân tích ${parsedRawList.length} dòng dữ liệu!`);
-                                }}
-                                className="px-4 py-2 min-h-[34px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            >
-                                Hoàn tất dán
-                            </button>
-                        </div>
-                    </div>
-                )}
-
                 {/* ========================================================= */}
                 {/* 2. BẢNG CHỌN THỦ CÔNG NHÂN SỰ ĐI LÀM TRONG CA (0 DT)       */}
                 {/* ========================================================= */}
@@ -1188,7 +1108,7 @@ export default function DailyEmployeeRevenueReportPage() {
             {/* ========================================================= */}
             {/* 3. TRƯỜNG HỢP CHƯA CÓ DỮ LIỆU BÁO CÁO                     */}
             {/* ========================================================= */}
-            {(!rawText.trim() && (!customRecords || customRecords.length === 0)) || allShiftEmployees.length === 0 ? (
+            {(!customRecords || customRecords.length === 0) || allShiftEmployees.length === 0 ? (
                 <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-6 sm:p-10 text-center shadow-sm space-y-5 max-w-2xl mx-auto my-6">
                     <div className="w-16 h-16 rounded-3xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto shadow-inner">
                         <AlertCircle className="w-8 h-8" aria-hidden="true" />
@@ -1202,11 +1122,11 @@ export default function DailyEmployeeRevenueReportPage() {
                             {isLoadingCloud ? 'Đang Tải Phiên Dữ Liệu Cloud...' : 'Chưa Có Dữ Liệu Cần Xử Lý'}
                         </h3>
                         <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                            Quét trực tiếp ảnh Doanh thu QĐ &amp; % Tỷ trọng trả góp từ BI Mobile bằng AI Vision hoặc dán bảng Doanh thu QĐ vào ô bên dưới.
+                            Quét trực tiếp ảnh Doanh thu QĐ &amp; % Tỷ trọng trả góp từ BI Mobile bằng AI Vision để nạp phiên dữ liệu cho ST / Cụm.
                         </p>
                     </div>
 
-                    {/* Nút Quét OCR Nổi Bật (Ưu tiên số 1) */}
+                    {/* Nút Quét OCR Nổi Bật */}
                     <div className="max-w-xl mx-auto pt-1 space-y-2">
                         <button
                             type="button"
@@ -1219,46 +1139,6 @@ export default function DailyEmployeeRevenueReportPage() {
                         <p className="text-[11px] text-slate-600">
                             Tự động nhận diện ảnh Doanh thu QĐ (nhiều ảnh cuộn ngang/dọc) &amp; % Tỷ trọng trả góp (Báo cáo trả chậm), đối chiếu danh bạ nhân sự chuẩn mực.
                         </p>
-                    </div>
-
-                    <div className="relative flex py-1 items-center max-w-xl mx-auto">
-                        <div className="flex-grow border-t border-slate-200"></div>
-                        <span className="flex-shrink mx-4 text-xs font-bold text-slate-600 uppercase">Hoặc dán văn bản thủ công</span>
-                        <div className="flex-grow border-t border-slate-200"></div>
-                    </div>
-
-                    {/* Vùng dán trực tiếp nhanh (Chỉ DTQĐ) */}
-                    <div className="max-w-xl mx-auto space-y-3 pt-2 text-left">
-                        <div className="space-y-1">
-                            <label htmlFor="daily-emp-empty-qd" className="text-[11px] font-bold text-emerald-900 uppercase flex items-center justify-between">
-                                <span>Bảng Doanh Thu Quy Đổi (DTQĐ)</span>
-                                <span className="text-[10px] text-emerald-800 font-semibold lowercase bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">bắt buộc</span>
-                            </label>
-                            <textarea
-                                id="daily-emp-empty-qd"
-                                name="emptyRawQdText"
-                                rows={5}
-                                value={rawText}
-                                onChange={e => setRawText(e.target.value)}
-                                placeholder="Dán bảng Doanh thu quy đổi..."
-                                className="w-full p-3 bg-slate-50 border border-slate-300 rounded-2xl font-mono text-xs text-slate-800 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 shadow-inner"
-                            />
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (!rawText.trim()) {
-                                    showToast('Vui lòng dán văn bản báo cáo vào ô trước!');
-                                    return;
-                                }
-                                showToast(`Đã phân tích ${parsedRawList.length} dòng dữ liệu!`);
-                            }}
-                            className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-2 shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                        >
-                            <Zap className="w-4 h-4" aria-hidden="true" />
-                            <span>Bắt Đầu Xử Lý Báo Cáo</span>
-                        </button>
                     </div>
                 </div>
             ) : (
@@ -2146,18 +2026,20 @@ export default function DailyEmployeeRevenueReportPage() {
                 currentUserName={currentUser?.full_name || currentUser?.employee_id || 'Admin'}
                 isAdmin={isAdmin}
                 onApplyToReport={(records, appliedStore) => {
-                    setRawText('');
                     setCustomRecords(records);
                     if (appliedStore && appliedStore !== selectedStore) {
+                        prevStoreRef.current = appliedStore;
+                        skipNextCloudFetchRef.current = true;
                         setSelectedStore(appliedStore);
                     }
                     showToast(`Đã áp dụng ${records.length} nhân sự từ kết quả OCR vào báo cáo!`);
                 }}
                 onSaveToCloudSuccess={(session) => {
-                    setRawText('');
                     setCloudSession(session);
                     setCustomRecords(session.records);
                     if (session.store_name && session.store_name !== selectedStore) {
+                        prevStoreRef.current = session.store_name;
+                        skipNextCloudFetchRef.current = true;
                         setSelectedStore(session.store_name);
                     }
                     showToast('Đã lưu dữ liệu báo cáo nhân sự lên Cloud thành công!');

@@ -23,6 +23,15 @@ export interface ClusterStoreRow {
     pctDkhtOver: number;             // %DKHT vượt trội
     targetDailyRemainingOver: number;// Target mỗi ngày còn lại
 
+    // === BẢNG 3: TARGET SSG ===
+    ssgBaseTarget?: number;           // Target DTQĐ SSG base
+    ssgTargetRate?: number;           // % target SSG cần thực hiện (mặc định 130%)
+    ssgTarget?: number;               // Target SSG = ssgBaseTarget * ssgTargetRate / 100
+    pctHtSsg?: number;                // %HT Target SSG
+    targetRemainingSsg?: number;      // Target SSG còn lại
+    pctDkhtSsg?: number;              // %DKHT Target SSG
+    targetDailyRemainingSsg?: number; // Target SSG mỗi ngày còn lại (tr/ngày)
+
     // Khối TB 3 Tháng & phụ trợ
     avg3Months: number;              // TB 3 THÁNG
     pctGrowth: number;               // % TT (Tăng trưởng so với TB 3 tháng)
@@ -55,6 +64,15 @@ export interface ClusterSummaryData {
     avgPctDkhtOver: number;
     totalTargetDailyRemainingOver: number;
 
+    // Bảng 3: Target SSG
+    totalSsgBaseTarget?: number;
+    avgSsgTargetRate?: number;
+    totalSsgTarget?: number;
+    avgPctHtSsg?: number;
+    totalTargetRemainingSsg?: number;
+    avgPctDkhtSsg?: number;
+    totalTargetDailyRemainingSsg?: number;
+
     // Khác
     totalAvg3Months: number;
     avgPctGrowth: number;
@@ -70,6 +88,8 @@ export interface ClusterTargetConfigItem {
     targetOver?: number;
     avg3Months?: number;
     revenueQdMultiplier?: number;
+    ssgBaseTarget?: number;     // Target DTQĐ SSG base
+    ssgTargetRate?: number;     // % target SSG cần thực hiện (mặc định 130%)
 }
 
 export interface ClusterAssessmentData {

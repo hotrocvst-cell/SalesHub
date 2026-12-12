@@ -84,10 +84,12 @@ export async function fetchClusterTargetConfigs(month: number, year: number): Pr
 export async function fetchClusterTargetConfigPackage(month: number, year: number): Promise<{
     items: ClusterTargetConfigItem[];
     globalPaceRate: number;
+    globalSsgRate: number;
     updatedAt?: string;
 }> {
     const configKey = `cluster_targets_${month}_${year}`;
     let globalPaceRate = 100;
+    let globalSsgRate = 130;
     let items: ClusterTargetConfigItem[] = [];
     let updatedAt: string | undefined;
 
@@ -102,6 +104,9 @@ export async function fetchClusterTargetConfigPackage(month: number, year: numbe
             if (data.config_data.globalPaceRate) {
                 globalPaceRate = Number(data.config_data.globalPaceRate) || 100;
             }
+            if (data.config_data.globalSsgRate) {
+                globalSsgRate = Number(data.config_data.globalSsgRate) || 130;
+            }
             if (Array.isArray(data.config_data)) {
                 items = data.config_data;
             } else if (Array.isArray(data.config_data.items)) {
@@ -112,8 +117,9 @@ export async function fetchClusterTargetConfigPackage(month: number, year: numbe
                 try {
                     localStorage.setItem(`${STORAGE_KEY_TARGETS}_${month}_${year}`, JSON.stringify(items));
                     localStorage.setItem(`${STORAGE_KEY_TARGETS}_pace_${month}_${year}`, String(globalPaceRate));
+                    localStorage.setItem(`${STORAGE_KEY_TARGETS}_ssg_rate_${month}_${year}`, String(globalSsgRate));
                 } catch { }
-                return { items, globalPaceRate, updatedAt };
+                return { items, globalPaceRate, globalSsgRate, updatedAt };
             }
         }
     } catch { }
@@ -123,9 +129,11 @@ export async function fetchClusterTargetConfigPackage(month: number, year: numbe
     try {
         const cachedPace = localStorage.getItem(`${STORAGE_KEY_TARGETS}_pace_${month}_${year}`);
         if (cachedPace) globalPaceRate = Number(cachedPace) || 100;
+        const cachedSsgRate = localStorage.getItem(`${STORAGE_KEY_TARGETS}_ssg_rate_${month}_${year}`);
+        if (cachedSsgRate) globalSsgRate = Number(cachedSsgRate) || 130;
     } catch { }
 
-    return { items, globalPaceRate, updatedAt };
+    return { items, globalPaceRate, globalSsgRate, updatedAt };
 }
 
 /**
@@ -137,11 +145,13 @@ export async function saveClusterTargetConfigs(
     month: number,
     year: number,
     configs: ClusterTargetConfigItem[],
-    globalPaceRate: number = 100
+    globalPaceRate: number = 100,
+    globalSsgRate?: number
 ): Promise<{ success: boolean; fromSupabase: boolean; error?: string }> {
     const configKey = `cluster_targets_${month}_${year}`;
     let mergedItems: ClusterTargetConfigItem[] = [...configs];
     let effectivePace = globalPaceRate;
+    let effectiveSsgRate = globalSsgRate ?? 130;
 
     // 1. Đọc cấu hình hiện có trên Cloud để MERGE an toàn
     try {
@@ -169,7 +179,7 @@ export async function saveClusterTargetConfigs(
                     const key = (old.storeName || '').trim().toLowerCase();
                     if (!key) return;
                     if (newMap.has(key)) {
-                        mergedMap.set(key, newMap.get(key)!);
+                        mergedMap.set(key, { ...old, ...newMap.get(key)! });
                     } else {
                         mergedMap.set(key, old);
                     }
@@ -189,6 +199,9 @@ export async function saveClusterTargetConfigs(
             if (existingData.config_data.globalPaceRate && (!globalPaceRate || globalPaceRate === 100)) {
                 effectivePace = Number(existingData.config_data.globalPaceRate) || 100;
             }
+            if (globalSsgRate === undefined && existingData.config_data.globalSsgRate) {
+                effectiveSsgRate = Number(existingData.config_data.globalSsgRate) || 130;
+            }
         }
     } catch (err) {
         console.warn('Lỗi kiểm tra cấu hình cũ khi merge target cụm:', err);
@@ -198,6 +211,7 @@ export async function saveClusterTargetConfigs(
     try {
         localStorage.setItem(`${STORAGE_KEY_TARGETS}_${month}_${year}`, JSON.stringify(mergedItems));
         localStorage.setItem(`${STORAGE_KEY_TARGETS}_pace_${month}_${year}`, String(effectivePace));
+        localStorage.setItem(`${STORAGE_KEY_TARGETS}_ssg_rate_${month}_${year}`, String(effectiveSsgRate));
     } catch { }
 
     let isCloudSaved = false;
@@ -213,6 +227,7 @@ export async function saveClusterTargetConfigs(
                     month,
                     year,
                     globalPaceRate: effectivePace,
+                    globalSsgRate: effectiveSsgRate,
                     items: mergedItems,
                     updated_at: new Date().toISOString()
                 },

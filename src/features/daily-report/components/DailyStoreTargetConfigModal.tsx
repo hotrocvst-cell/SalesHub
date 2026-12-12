@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, Code, Copy, CopyCheck, Database, Loader2, Save, Target, X } from 'lucide-react';
+import { Calendar, Code, Copy, CopyCheck, Database, Hash, Loader2, Percent, Save, Target, X } from 'lucide-react';
 import { formatStoreDisplayName, getTodayDateString } from '../../../core/lib/formatters';
 import type { StoreItem } from '../../../core/lib/storage';
 import {
@@ -10,7 +10,8 @@ import {
     findDailyTargetForStore,
     getPreviousIsoDate,
     saveDailyStoreTargets,
-    type DailyStoreTargetRecord
+    type DailyStoreTargetRecord,
+    type StretchTargetMode
 } from '../services/dailyStoreTargetService';
 
 interface Props {
@@ -27,6 +28,8 @@ interface RowDraft {
     store_name: string;
     target_dtqd: string;
     stretch_pct: string;
+    stretch_mode: StretchTargetMode;
+    stretch_target_dtqd: string;
     target_tg_pct: string;
     target_qd_pct: string;
 }
@@ -63,6 +66,8 @@ export default function DailyStoreTargetConfigModal({
                 store_name: stName,
                 target_dtqd: matched && matched.target_dtqd > 0 ? String(matched.target_dtqd) : '',
                 stretch_pct: matched ? String(matched.stretch_pct ?? 40) : '40',
+                stretch_mode: matched?.stretch_mode === 'fixed' ? 'fixed' : 'pct',
+                stretch_target_dtqd: matched && (matched.stretch_target_dtqd || 0) > 0 ? String(matched.stretch_target_dtqd) : '',
                 target_tg_pct: matched && matched.target_tg_pct > 0 ? String(matched.target_tg_pct) : '',
                 target_qd_pct: matched && matched.target_qd_pct > 0 ? String(matched.target_qd_pct) : ''
             };
@@ -96,6 +101,8 @@ export default function DailyStoreTargetConfigModal({
                     store_name: row.store_name,
                     target_dtqd: matched.target_dtqd > 0 ? String(matched.target_dtqd) : '',
                     stretch_pct: String(matched.stretch_pct ?? 40),
+                    stretch_mode: matched.stretch_mode === 'fixed' ? 'fixed' : 'pct',
+                    stretch_target_dtqd: (matched.stretch_target_dtqd || 0) > 0 ? String(matched.stretch_target_dtqd) : '',
                     target_tg_pct: matched.target_tg_pct > 0 ? String(matched.target_tg_pct) : '',
                     target_qd_pct: matched.target_qd_pct > 0 ? String(matched.target_qd_pct) : ''
                 };
@@ -105,8 +112,51 @@ export default function DailyStoreTargetConfigModal({
         setLoading(false);
     };
 
-    const handleUpdateCell = (idx: number, field: keyof Omit<RowDraft, 'store_name'>, val: string) => {
+    const handleUpdateCell = (idx: number, field: keyof Omit<RowDraft, 'store_name' | 'stretch_mode'>, val: string) => {
         setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: val } : r)));
+    };
+
+    const computeFixedFallback = (row: RowDraft): string => {
+        if (row.stretch_target_dtqd && (parseFloat(row.stretch_target_dtqd) || 0) > 0) {
+            return row.stretch_target_dtqd;
+        }
+        const baseDtqd = parseFloat(row.target_dtqd) || 0;
+        const stretch = parseFloat(row.stretch_pct) || 0;
+        if (baseDtqd > 0) {
+            return String(Number((baseDtqd * (1 + stretch / 100)).toFixed(1)));
+        }
+        return '';
+    };
+
+    const handleSwitchRowMode = (idx: number, nextMode: StretchTargetMode) => {
+        setRows(prev =>
+            prev.map((r, i) => {
+                if (i !== idx) return r;
+                if (nextMode === 'fixed') {
+                    return {
+                        ...r,
+                        stretch_mode: 'fixed',
+                        stretch_target_dtqd: computeFixedFallback(r)
+                    };
+                }
+                return { ...r, stretch_mode: 'pct' };
+            })
+        );
+    };
+
+    const handleBulkStretchMode = (nextMode: StretchTargetMode) => {
+        setRows(prev =>
+            prev.map(r => {
+                if (nextMode === 'fixed') {
+                    return {
+                        ...r,
+                        stretch_mode: 'fixed',
+                        stretch_target_dtqd: computeFixedFallback(r)
+                    };
+                }
+                return { ...r, stretch_mode: 'pct' };
+            })
+        );
     };
 
     const handleSave = async () => {
@@ -118,6 +168,8 @@ export default function DailyStoreTargetConfigModal({
             store_name: r.store_name,
             target_dtqd: Math.max(0, parseFloat(r.target_dtqd) || 0),
             stretch_pct: Math.max(0, parseFloat(r.stretch_pct) || 0),
+            stretch_mode: r.stretch_mode,
+            stretch_target_dtqd: r.stretch_mode === 'fixed' ? Math.max(0, parseFloat(r.stretch_target_dtqd) || 0) : 0,
             target_tg_pct: Math.max(0, parseFloat(r.target_tg_pct) || 0),
             target_qd_pct: parseFloat(r.target_qd_pct) || 0
         }));
@@ -250,6 +302,44 @@ export default function DailyStoreTargetConfigModal({
                     </div>
                 )}
 
+                {/* Thanh chọn cách tính DTQĐ cần chạy */}
+                <div className="px-4 py-2 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-700">Cách tính DTQĐ cần chạy:</span>
+                        <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-xs">
+                            <button
+                                type="button"
+                                onClick={() => handleBulkStretchMode('pct')}
+                                disabled={loading || rows.length === 0}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                                    rows.length > 0 && rows.every(r => r.stretch_mode === 'pct')
+                                        ? 'bg-amber-500 text-white shadow-xs'
+                                        : 'text-slate-700 hover:bg-slate-100'
+                                }`}
+                            >
+                                <Percent className="w-3 h-3" aria-hidden="true" />
+                                <span>Theo % vượt trội</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleBulkStretchMode('fixed')}
+                                disabled={loading || rows.length === 0}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
+                                    rows.length > 0 && rows.every(r => r.stretch_mode === 'fixed')
+                                        ? 'bg-blue-600 text-white shadow-xs'
+                                        : 'text-slate-700 hover:bg-slate-100'
+                                }`}
+                            >
+                                <Hash className="w-3 h-3" aria-hidden="true" />
+                                <span>Số cụ thể (tr)</span>
+                            </button>
+                        </div>
+                    </div>
+                    <span className="text-[10.5px] text-slate-500">
+                        Có thể chuyển riêng từng ST bằng nút % / Số ở từng dòng
+                    </span>
+                </div>
+
                 {/* Bảng nhập liệu từng ST */}
                 <div className="flex-1 overflow-y-auto p-3 sm:p-4">
                     {loading ? (
@@ -278,11 +368,33 @@ export default function DailyStoreTargetConfigModal({
                                     {rows.map((row, idx) => {
                                         const baseDtqd = parseFloat(row.target_dtqd) || 0;
                                         const stretch = parseFloat(row.stretch_pct) || 0;
-                                        const stretchTarget = baseDtqd > 0 ? Number((baseDtqd * (1 + stretch / 100)).toFixed(1)) : 0;
+                                        const fixedTarget = parseFloat(row.stretch_target_dtqd) || 0;
+                                        const isFixed = row.stretch_mode === 'fixed';
+                                        const stretchTarget = isFixed
+                                            ? fixedTarget
+                                            : (baseDtqd > 0 ? Number((baseDtqd * (1 + stretch / 100)).toFixed(1)) : 0);
+                                        const derivedPct = isFixed && baseDtqd > 0 && fixedTarget > 0
+                                            ? Number((((fixedTarget - baseDtqd) / baseDtqd) * 100).toFixed(1))
+                                            : null;
+
                                         return (
                                             <tr key={row.store_name} className="hover:bg-slate-50">
                                                 <td className="py-2 px-2.5 font-bold text-slate-900 border-r border-slate-100">
-                                                    {formatStoreDisplayName(row.store_name)}
+                                                    <div className="flex items-center justify-between gap-1.5">
+                                                        <span>{formatStoreDisplayName(row.store_name)}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSwitchRowMode(idx, isFixed ? 'pct' : 'fixed')}
+                                                            title={isFixed ? 'Đang đặt theo số cụ thể. Bấm để chuyển sang tính theo %' : 'Đang tính theo %. Bấm để nhập số cụ thể'}
+                                                            className={`px-1.5 py-0.5 rounded text-[10px] font-black border transition cursor-pointer shrink-0 ${
+                                                                isFixed
+                                                                    ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                                                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                                                            }`}
+                                                        >
+                                                            {isFixed ? 'Số' : '%'}
+                                                        </button>
+                                                    </div>
                                                 </td>
                                                 <td className="py-1.5 px-2 border-r border-slate-100">
                                                     <input
@@ -296,18 +408,48 @@ export default function DailyStoreTargetConfigModal({
                                                     />
                                                 </td>
                                                 <td className="py-1.5 px-2 border-r border-slate-100">
-                                                    <input
-                                                        type="number"
-                                                        step="0.5"
-                                                        min={0}
-                                                        value={row.stretch_pct}
-                                                        onChange={e => handleUpdateCell(idx, 'stretch_pct', e.target.value)}
-                                                        placeholder="0"
-                                                        className="w-full text-right px-2 py-1 rounded-lg border border-amber-300 bg-amber-50/40 font-mono font-bold tabular-nums text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                                                    />
+                                                    {isFixed ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSwitchRowMode(idx, 'pct')}
+                                                            title="Đang đặt số cụ thể. Bấm để chuyển về nhập %"
+                                                            className="w-full text-right px-2 py-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-600 font-mono font-bold tabular-nums hover:bg-amber-50 hover:border-amber-300 hover:text-amber-800 transition cursor-pointer"
+                                                        >
+                                                            {derivedPct !== null ? `${derivedPct >= 0 ? '+' : ''}${derivedPct}%` : 'Số riêng'}
+                                                        </button>
+                                                    ) : (
+                                                        <input
+                                                            type="number"
+                                                            step="0.5"
+                                                            min={0}
+                                                            value={row.stretch_pct}
+                                                            onChange={e => handleUpdateCell(idx, 'stretch_pct', e.target.value)}
+                                                            placeholder="0"
+                                                            className="w-full text-right px-2 py-1 rounded-lg border border-amber-300 bg-amber-50/40 font-mono font-bold tabular-nums text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                                                        />
+                                                    )}
                                                 </td>
                                                 <td className="py-1.5 px-2 border-r border-slate-100 text-right font-mono font-black tabular-nums text-blue-800">
-                                                    {stretchTarget > 0 ? `${stretchTarget.toLocaleString('vi-VN')} tr` : '—'}
+                                                    {isFixed ? (
+                                                        <input
+                                                            type="number"
+                                                            step="any"
+                                                            min={0}
+                                                            value={row.stretch_target_dtqd}
+                                                            onChange={e => handleUpdateCell(idx, 'stretch_target_dtqd', e.target.value)}
+                                                            placeholder="0"
+                                                            className="w-full text-right px-2 py-1 rounded-lg border border-blue-400 bg-blue-50/50 font-mono font-black tabular-nums text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                        />
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleSwitchRowMode(idx, 'fixed')}
+                                                            title="Bấm để nhập trực tiếp số DTQĐ cần chạy cụ thể"
+                                                            className="w-full text-right px-1.5 py-1 rounded-lg hover:bg-blue-50 transition cursor-pointer"
+                                                        >
+                                                            {stretchTarget > 0 ? `${stretchTarget.toLocaleString('vi-VN')} tr` : '—'}
+                                                        </button>
+                                                    )}
                                                 </td>
                                                 <td className="py-1.5 px-2 border-r border-slate-100">
                                                     <input

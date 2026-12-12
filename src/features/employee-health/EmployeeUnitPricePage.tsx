@@ -10,7 +10,7 @@ import {
 } from '../../core/lib/formatters';
 import { fetchEmployees, fetchStores, type EmployeeItem, type StoreItem } from '../../core/lib/storage';
 import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
-import ReportActionButtons from '../../shared/components/report/ReportActionButtons';
+import ReportActionButtons, { type AssessmentTemplate } from '../../shared/components/report/ReportActionButtons';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useExcelExportPermission } from '../../shared/hooks/useExcelExportPermission';
 import {
@@ -158,13 +158,79 @@ export default function EmployeeUnitPricePage() {
         const phoneSorted = mergedRows.filter(r => r.phone_qty > 0).sort((a, b) => b.phonePrice - a.phonePrice);
         const topPhone = phoneSorted[0] || null;
         const belowAvgPhone = phoneSorted.filter(r => avg.phonePrice > 0 && r.phonePrice < avg.phonePrice);
-        return { totals, avg, topPhone, belowAvgPhone };
+
+        const tabletSorted = mergedRows.filter(r => r.tablet_qty > 0).sort((a, b) => b.tabletPrice - a.tabletPrice);
+        const topTablet = tabletSorted[0] || null;
+        const belowAvgTablet = tabletSorted.filter(r => avg.tabletPrice > 0 && r.tabletPrice < avg.tabletPrice);
+
+        return { totals, avg, topPhone, belowAvgPhone, topTablet, belowAvgTablet };
     }, [mergedRows]);
 
     const reportDateLabel = useMemo(() => {
         const withDate = visibleSessions.find(s => s.report_date);
         return withDate?.report_date ? `Lũy kế tới ${withDate.report_date}` : `Tháng ${selectedMonth}/${selectedYear}`;
     }, [visibleSessions, selectedMonth, selectedYear]);
+
+    const assessmentTemplates = useMemo<AssessmentTemplate[]>(() => {
+        const dispStore = selectedStore === 'all' ? 'TỔNG TOÀN CỤM' : getShortStoreName(selectedStore);
+
+        const buildSummaryText = (includeDetailList: boolean) => {
+            let txt = `📢 [${dispStore}] ĐƠN GIÁ PHONE & TABLET (${reportDateLabel})`;
+
+            txt += `\n\n📱 NHÓM PHONE:`;
+            txt += `\n• Đơn giá TB: ${summary.avg.phonePrice > 0 ? `${summary.avg.phonePrice.toFixed(2)} tr/máy` : 'Chưa phát sinh'}`;
+            txt += `\n• Tổng bán: ${summary.totals.phone_qty} máy · ${summary.totals.phone_dtqd.toLocaleString('vi-VN')} tr`;
+            if (summary.topPhone) {
+                txt += `\n• 🏆 Top 1 Phone: ${getShortenedEmployeeName(summary.topPhone.employee_name)} (${summary.topPhone.phonePrice.toFixed(2)} tr · ${summary.topPhone.phone_qty} máy)`;
+            }
+            if (summary.belowAvgPhone.length > 0) {
+                txt += `\n• ⚠️ Dưới TB Phone (${summary.belowAvgPhone.length} NV): ${summary.belowAvgPhone
+                    .map(r => includeDetailList
+                        ? `${getShortenedEmployeeName(r.employee_name)} (${r.phonePrice.toFixed(2)}tr/${r.phone_qty}m)`
+                        : getShortenedEmployeeName(r.employee_name)
+                    )
+                    .join(', ')}`;
+            } else if (summary.totals.phone_qty > 0) {
+                txt += `\n• ✅ 100% NV bán Phone đạt từ mức TB trở lên`;
+            }
+
+            txt += `\n\n📲 NHÓM TABLET:`;
+            txt += `\n• Đơn giá TB: ${summary.avg.tabletPrice > 0 ? `${summary.avg.tabletPrice.toFixed(2)} tr/máy` : 'Chưa phát sinh'}`;
+            txt += `\n• Tổng bán: ${summary.totals.tablet_qty} máy · ${summary.totals.tablet_dtqd.toLocaleString('vi-VN')} tr`;
+            if (summary.topTablet) {
+                txt += `\n• 🏆 Top 1 Tablet: ${getShortenedEmployeeName(summary.topTablet.employee_name)} (${summary.topTablet.tabletPrice.toFixed(2)} tr · ${summary.topTablet.tablet_qty} máy)`;
+            }
+            if (summary.belowAvgTablet.length > 0) {
+                txt += `\n• ⚠️ Dưới TB Tablet (${summary.belowAvgTablet.length} NV): ${summary.belowAvgTablet
+                    .map(r => includeDetailList
+                        ? `${getShortenedEmployeeName(r.employee_name)} (${r.tabletPrice.toFixed(2)}tr/${r.tablet_qty}m)`
+                        : getShortenedEmployeeName(r.employee_name)
+                    )
+                    .join(', ')}`;
+            } else if (summary.totals.tablet_qty > 0) {
+                txt += `\n• ✅ 100% NV bán Tablet đạt từ mức TB trở lên`;
+            }
+
+            return txt;
+        };
+
+        return [
+            {
+                id: 1,
+                title: 'Mẫu 1: Tổng Quát Súc Tích',
+                badge: 'Súc Tích',
+                content: buildSummaryText(false),
+                description: 'Tóm tắt nhanh đơn giá TB, Top 1 và danh sách nhân sự dưới TB theo 2 nhóm Phone & Tablet'
+            },
+            {
+                id: 2,
+                title: 'Mẫu 2: Chi Tiết Kèm Đơn Giá',
+                badge: 'Hành Động',
+                content: buildSummaryText(true),
+                description: 'Kèm chi tiết đơn giá/số máy của từng nhân sự dưới mức trung bình để nhắc việc'
+            }
+        ];
+    }, [selectedStore, reportDateLabel, summary]);
 
     const handleCaptureImage = async (mode: 'save' | 'copy') => {
         if (!exportRef.current) return;
@@ -353,7 +419,11 @@ export default function EmployeeUnitPricePage() {
                         isCopying={isCopying}
                         exportButtonLabel="LƯU ẢNH"
                         copyImageButtonLabel="COPY ẢNH"
-                        hasAssessment={false}
+                        hasAssessment={mergedRows.length > 0}
+                        assessmentButtonLabel="NHẬN XÉT"
+                        assessmentTemplates={assessmentTemplates}
+                        periodLabel={reportDateLabel}
+                        storeName={selectedStore === 'all' ? 'TỔNG TOÀN CỤM' : getShortStoreName(selectedStore)}
                         canExportExcel={canExportExcel}
                         reportTitle="Đơn Giá Phone & Tablet"
                     />
@@ -375,49 +445,43 @@ export default function EmployeeUnitPricePage() {
                     </p>
                 </div>
 
-                {/* Khối KPI Tổng hợp */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
-                    <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-2.5">
-                        <span className="text-[10px] font-bold text-blue-900 uppercase inline-flex items-center gap-1">
-                            <Smartphone className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
-                            <span>Đơn Giá TB Phone</span>
-                        </span>
-                        <div className="text-lg font-black text-blue-900 font-mono tabular-nums mt-0.5">
-                            {summary.avg.phonePrice > 0 ? `${summary.avg.phonePrice.toFixed(2)} tr` : '—'}
+                {/* Khối KPI Tổng hợp theo 2 nhóm Phone & Tablet */}
+                <div className={`grid grid-cols-1 ${showPhoneCols && showTabletCols ? 'sm:grid-cols-2' : ''} gap-2.5 text-center`}>
+                    {showPhoneCols && (
+                        <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3">
+                            <span className="text-[10.5px] font-bold text-blue-900 uppercase inline-flex items-center gap-1">
+                                <Smartphone className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                                <span>Nhóm Phone · Đơn Giá TB</span>
+                            </span>
+                            <div className="text-xl font-black text-blue-900 font-mono tabular-nums mt-0.5">
+                                {summary.avg.phonePrice > 0 ? `${summary.avg.phonePrice.toFixed(2)} tr` : '—'}
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-700 tabular-nums">
+                                {summary.totals.phone_qty} máy · {summary.totals.phone_dtqd.toLocaleString('vi-VN')} tr DTQĐ
+                            </span>
                         </div>
-                        <span className="text-[10.5px] font-bold text-slate-600 tabular-nums">
-                            {summary.totals.phone_qty} máy · {summary.totals.phone_dtqd.toLocaleString('vi-VN')} tr
-                        </span>
-                    </div>
+                    )}
 
-                    <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2.5">
-                        <span className="text-[10px] font-bold text-indigo-900 uppercase inline-flex items-center gap-1">
-                            <Tablet className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-                            <span>Đơn Giá TB Tablet</span>
-                        </span>
-                        <div className="text-lg font-black text-indigo-900 font-mono tabular-nums mt-0.5">
-                            {summary.avg.tabletPrice > 0 ? `${summary.avg.tabletPrice.toFixed(2)} tr` : '—'}
+                    {showTabletCols && (
+                        <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3">
+                            <span className="text-[10.5px] font-bold text-indigo-900 uppercase inline-flex items-center gap-1">
+                                <Tablet className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                                <span>Nhóm Tablet · Đơn Giá TB</span>
+                            </span>
+                            <div className="text-xl font-black text-indigo-900 font-mono tabular-nums mt-0.5">
+                                {summary.avg.tabletPrice > 0 ? `${summary.avg.tabletPrice.toFixed(2)} tr` : '—'}
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-700 tabular-nums">
+                                {summary.totals.tablet_qty} máy · {summary.totals.tablet_dtqd.toLocaleString('vi-VN')} tr DTQĐ
+                            </span>
                         </div>
-                        <span className="text-[10.5px] font-bold text-slate-600 tabular-nums">
-                            {summary.totals.tablet_qty} máy · {summary.totals.tablet_dtqd.toLocaleString('vi-VN')} tr
-                        </span>
-                    </div>
-
-                    <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5">
-                        <span className="text-[10px] font-bold text-emerald-900 uppercase block">Đơn Giá Chung</span>
-                        <div className="text-lg font-black text-emerald-900 font-mono tabular-nums mt-0.5">
-                            {summary.avg.combinedPrice > 0 ? `${summary.avg.combinedPrice.toFixed(2)} tr` : '—'}
-                        </div>
-                        <span className="text-[10.5px] font-bold text-slate-600 tabular-nums">
-                            {summary.avg.totalQty} máy · {summary.avg.totalDtqd.toLocaleString('vi-VN')} tr
-                        </span>
-                    </div>
+                    )}
                 </div>
 
-                {/* Vinh danh & Nhắc nhở */}
+                {/* Vinh danh & Nhắc nhở theo 2 nhóm Phone & Tablet */}
                 {mergedRows.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                        {summary.topPhone && (
+                        {showPhoneCols && summary.topPhone && (
                             <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 flex items-center gap-2">
                                 <Award className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
                                 <div className="min-w-0">
@@ -434,7 +498,7 @@ export default function EmployeeUnitPricePage() {
                                 </div>
                             </div>
                         )}
-                        {summary.belowAvgPhone.length > 0 && (
+                        {showPhoneCols && summary.belowAvgPhone.length > 0 && (
                             <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 flex items-center gap-2">
                                 <TrendingDown className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                                 <div className="min-w-0">
@@ -448,6 +512,41 @@ export default function EmployeeUnitPricePage() {
                                             .map(r => getShortenedEmployeeName(r.employee_name))
                                             .join(', ')}
                                         {summary.belowAvgPhone.length > 3 ? '...' : ''}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                        {showTabletCols && summary.topTablet && (
+                            <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-2.5 flex items-center gap-2">
+                                <Award className="w-4 h-4 text-indigo-700 shrink-0" aria-hidden="true" />
+                                <div className="min-w-0">
+                                    <span className="text-[10.5px] font-bold text-indigo-900 uppercase block">
+                                        Top Đơn Giá Tablet
+                                    </span>
+                                    <span className="font-black text-slate-900 truncate block">
+                                        {getShortenedEmployeeName(summary.topTablet.employee_name)} —{' '}
+                                        <span className="text-indigo-700 font-mono tabular-nums">
+                                            {summary.topTablet.tabletPrice.toFixed(2)} tr/máy
+                                        </span>{' '}
+                                        ({summary.topTablet.tablet_qty} máy)
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                        {showTabletCols && summary.belowAvgTablet.length > 0 && (
+                            <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-2.5 flex items-center gap-2">
+                                <TrendingDown className="w-4 h-4 text-rose-700 shrink-0" aria-hidden="true" />
+                                <div className="min-w-0">
+                                    <span className="text-[10.5px] font-bold text-rose-900 uppercase block">
+                                        Dưới Mức TB Tablet ({summary.avg.tabletPrice.toFixed(2)} tr)
+                                    </span>
+                                    <span className="font-bold text-slate-800 truncate block">
+                                        {summary.belowAvgTablet.length} NV:{' '}
+                                        {summary.belowAvgTablet
+                                            .slice(0, 3)
+                                            .map(r => getShortenedEmployeeName(r.employee_name))
+                                            .join(', ')}
+                                        {summary.belowAvgTablet.length > 3 ? '...' : ''}
                                     </span>
                                 </div>
                             </div>

@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS public.daily_store_targets (
 ALTER TABLE public.daily_store_targets
     ADD COLUMN IF NOT EXISTS stretch_pct NUMERIC NOT NULL DEFAULT 40;
 
+ALTER TABLE public.daily_store_targets
+    ADD COLUMN IF NOT EXISTS stretch_mode TEXT NOT NULL DEFAULT 'pct';
+
+ALTER TABLE public.daily_store_targets
+    ADD COLUMN IF NOT EXISTS stretch_target_dtqd NUMERIC NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS idx_daily_store_targets_date
     ON public.daily_store_targets (target_date);
 
@@ -37,16 +43,77 @@ CREATE POLICY "Allow upsert daily store targets"
 
 const CACHE_KEY = 'saleshub_daily_store_targets_v1';
 
+export type StretchTargetMode = 'pct' | 'fixed';
+
 export interface DailyStoreTargetRecord {
     id: string;
     target_date: string; // YYYY-MM-DD
     store_name: string;
     target_dtqd: number;
     stretch_pct: number; // % vượt trội cần chạy so với mục tiêu DTQĐ
+    stretch_mode?: StretchTargetMode; // 'pct' = tính theo % vượt trội, 'fixed' = nhập con số cụ thể (triệu)
+    stretch_target_dtqd?: number; // Giá trị DTQĐ cần chạy cụ thể khi stretch_mode === 'fixed'
     target_tg_pct: number;
     target_qd_pct: number;
     updated_at?: string;
     updated_by?: string;
+}
+
+export function resolveStretchTargetInfo(
+    record: DailyStoreTargetRecord | undefined,
+    effectiveBaseDtqd: number
+): {
+    mode: StretchTargetMode;
+    stretchPct: number;
+    stretchTargetDtqd: number;
+    hasStretchTarget: boolean;
+} {
+    if (!record) {
+        const stretchPct = 40;
+        const stretchTargetDtqd = effectiveBaseDtqd > 0 ? effectiveBaseDtqd * (1 + stretchPct / 100) : 0;
+        return {
+            mode: 'pct',
+            stretchPct,
+            stretchTargetDtqd,
+            hasStretchTarget: stretchTargetDtqd > 0
+        };
+    }
+
+    const mode: StretchTargetMode = record.stretch_mode === 'fixed' ? 'fixed' : 'pct';
+    if (mode === 'fixed') {
+        const stretchTargetDtqd = Math.max(0, Number(record.stretch_target_dtqd) || 0);
+        const stretchPct = effectiveBaseDtqd > 0 && stretchTargetDtqd > 0
+            ? Number((((stretchTargetDtqd - effectiveBaseDtqd) / effectiveBaseDtqd) * 100).toFixed(1))
+            : 0;
+        return {
+            mode: 'fixed',
+            stretchPct,
+            stretchTargetDtqd,
+            hasStretchTarget: stretchTargetDtqd > 0
+        };
+    }
+
+    const stretchPct = record.stretch_pct !== undefined && record.stretch_pct !== null
+        ? Number(record.stretch_pct)
+        : 40;
+    const stretchTargetDtqd = effectiveBaseDtqd > 0 && stretchPct > 0
+        ? effectiveBaseDtqd * (1 + stretchPct / 100)
+        : 0;
+    return {
+        mode: 'pct',
+        stretchPct,
+        stretchTargetDtqd,
+        hasStretchTarget: stretchTargetDtqd > 0
+    };
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
+    if (!error) return false;
+    return (
+        error.code === 'PGRST204' ||
+        error.code === '42703' ||
+        Boolean(error.message && error.message.toLowerCase().includes('could not find the'))
+    );
 }
 
 function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
@@ -131,6 +198,8 @@ export async function fetchDailyStoreTargets(targetDate: string): Promise<{
             store_name: String(r.store_name),
             target_dtqd: Number(r.target_dtqd) || 0,
             stretch_pct: r.stretch_pct !== undefined && r.stretch_pct !== null ? Number(r.stretch_pct) : 40,
+            stretch_mode: r.stretch_mode === 'fixed' ? 'fixed' : 'pct',
+            stretch_target_dtqd: Number(r.stretch_target_dtqd) || 0,
             target_tg_pct: Number(r.target_tg_pct) || 0,
             target_qd_pct: Number(r.target_qd_pct) || 0,
             updated_at: r.updated_at,
@@ -174,12 +243,14 @@ export async function saveDailyStoreTargets(
     }
 
     const nowIso = new Date().toISOString();
-    const payload = records.map(r => ({
+    const payload: DailyStoreTargetRecord[] = records.map(r => ({
         id: buildDailyTargetId(r.target_date, r.store_name),
         target_date: r.target_date,
         store_name: r.store_name.trim(),
         target_dtqd: Number(r.target_dtqd) || 0,
         stretch_pct: Number(r.stretch_pct) || 0,
+        stretch_mode: (r.stretch_mode === 'fixed' ? 'fixed' : 'pct') as StretchTargetMode,
+        stretch_target_dtqd: Number(r.stretch_target_dtqd) || 0,
         target_tg_pct: Number(r.target_tg_pct) || 0,
         target_qd_pct: Number(r.target_qd_pct) || 0,
         updated_at: nowIso,
@@ -205,6 +276,14 @@ export async function saveDailyStoreTargets(
                 tableReady: false,
                 storageType: 'local',
                 error: 'Bảng daily_store_targets chưa được tạo trên Supabase.'
+            };
+        }
+        if (isMissingColumnError(error)) {
+            return {
+                success: false,
+                tableReady: false,
+                storageType: 'local',
+                error: 'Bảng daily_store_targets trên Supabase thiếu cột mới (stretch_mode, stretch_target_dtqd). Vui lòng chạy lại SQL cập nhật.'
             };
         }
         if (error) {

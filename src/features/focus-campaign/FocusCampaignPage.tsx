@@ -47,6 +47,8 @@ export default function FocusCampaignPage() {
         handleSelectWatchlist,
         selectedCampaignKeys,
         setSelectedCampaignKeys,
+        campaignFilterMode,
+        setCampaignFilterMode,
         filterEmployeeMode,
         setFilterEmployeeMode,
         searchEmployeeText,
@@ -57,6 +59,7 @@ export default function FocusCampaignPage() {
         canSelectAllStores,
         campaignDict,
         periodActiveCampaigns,
+        businessRecords,
         availableSessions,
         storeMetrics,
         employeeRows,
@@ -68,6 +71,9 @@ export default function FocusCampaignPage() {
     } = useFocusCampaignData();
 
     const handleToggleCampaignKey = (key: string) => {
+        if (campaignFilterMode !== 'MANUAL') {
+            setCampaignFilterMode('MANUAL');
+        }
         setSelectedCampaignKeys(prev =>
             prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
         );
@@ -173,6 +179,8 @@ export default function FocusCampaignPage() {
                     onSelectWatchlist={handleSelectWatchlist}
                     selectedCampaignKeys={selectedCampaignKeys}
                     onToggleCampaignKey={handleToggleCampaignKey}
+                    campaignFilterMode={campaignFilterMode}
+                    onCampaignFilterModeChange={setCampaignFilterMode}
                     campaignDict={campaignDict}
                     periodActiveCampaigns={periodActiveCampaigns}
                     filterEmployeeMode={filterEmployeeMode}
@@ -234,7 +242,15 @@ export default function FocusCampaignPage() {
                                 </h2>
                             </div>
                             <p className="text-xs text-slate-600 pt-0.5 font-medium">
-                                Kỳ: Tháng {selectedMonth}/{selectedYear} • Bộ theo dõi: <span className="font-bold text-indigo-700">{activeWatchlist?.list_name || 'Tùy chọn'}</span> ({selectedCampaignKeys.length} nhóm hàng)
+                                Kỳ: Tháng {selectedMonth}/{selectedYear} • Bộ theo dõi:{' '}
+                                <span className="font-bold text-indigo-700">
+                                    {campaignFilterMode === 'UNACHIEVED_HT'
+                                        ? 'Chưa đạt %HT (<100%)'
+                                        : campaignFilterMode === 'UNACHIEVED_DKHT'
+                                        ? 'Chưa đạt %DKHT (<100%)'
+                                        : (activeWatchlist?.list_name || 'Tùy chọn')}
+                                </span>{' '}
+                                ({selectedCampaignKeys.length} nhóm hàng)
                             </p>
                         </div>
 
@@ -287,6 +303,7 @@ export default function FocusCampaignPage() {
                 stores={stores}
                 campaignDict={campaignDict}
                 periodActiveCampaigns={periodActiveCampaigns}
+                businessRecords={businessRecords}
                 currentStore={selectedStore}
                 currentMonth={selectedMonth}
                 currentYear={selectedYear}

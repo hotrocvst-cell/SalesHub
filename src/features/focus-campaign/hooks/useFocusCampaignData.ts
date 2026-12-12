@@ -24,6 +24,7 @@ import {
     checkWatchlistTableReady
 } from '../services/campaignWatchlistService';
 import type {
+    CampaignAutoFilterMode,
     CampaignWatchlist,
     QuickFilterEmployeeMode,
     TableViewMode
@@ -33,7 +34,7 @@ import {
     buildFocusEmployeeRows,
     generateFocusSmartRemarks
 } from '../utils/focusCampaignCalculations';
-import { extractPeriodActiveCampaigns } from '../utils/periodCampaignExtractor';
+import { extractPeriodActiveCampaigns, extractStoreCumulativeCampaigns } from '../utils/periodCampaignExtractor';
 import {
     getAvailableSessions,
     getMatchedBusinessRecords,
@@ -54,6 +55,7 @@ export function useFocusCampaignData() {
     const [watchlists, setWatchlists] = useState<CampaignWatchlist[]>([]);
     const [activeWatchlistId, setActiveWatchlistId] = useState<string>('');
     const [selectedCampaignKeys, setSelectedCampaignKeys] = useState<string[]>([]);
+    const [campaignFilterMode, setCampaignFilterMode] = useState<CampaignAutoFilterMode>('MANUAL');
 
     const [filterEmployeeMode, setFilterEmployeeMode] = useState<QuickFilterEmployeeMode>('ALL');
     const [searchEmployeeText, setSearchEmployeeText] = useState<string>('');
@@ -171,6 +173,7 @@ export function useFocusCampaignData() {
     useEffect(() => { reloadData(); }, [reloadData]);
 
     const handleSelectWatchlist = useCallback((wlId: string) => {
+        setCampaignFilterMode('MANUAL');
         setActiveWatchlistId(wlId);
         const wl = watchlists.find(w => w.id === wlId);
         if (wl && Array.isArray(wl.campaign_keys)) setSelectedCampaignKeys(wl.campaign_keys);
@@ -213,36 +216,78 @@ export function useFocusCampaignData() {
         [campaignDict, businessRecords, targetsMap, sessions, selectedCampaignKeys, selectedMonth]
     );
 
+    const autoFilteredCampaignKeys = useMemo(() => {
+        if (campaignFilterMode === 'MANUAL') return selectedCampaignKeys;
+        const storeCumCampaigns = extractStoreCumulativeCampaigns(
+            selectedStore,
+            campaignDict,
+            matchedBusinessRecords,
+            stores,
+            selectedMonth
+        );
+        const candidateSource = storeCumCampaigns.length > 0 ? storeCumCampaigns : periodActiveCampaigns;
+        const candidateKeys = candidateSource.map(d => d.raw_key);
+        if (candidateKeys.length === 0) return [];
+        const metrics = calculateStoreCampaignMetrics(
+            candidateKeys,
+            campaignDict,
+            matchedBusinessRecords,
+            operatingConfig.passedDays,
+            operatingConfig.operatingDays,
+            []
+        );
+        const unachieved = metrics.filter(m => {
+            if (m.storeTarget <= 0) return false;
+            return campaignFilterMode === 'UNACHIEVED_HT'
+                ? m.completionRate < 100
+                : m.forecastRate < 100;
+        });
+        unachieved.sort((a, b) =>
+            campaignFilterMode === 'UNACHIEVED_HT'
+                ? a.completionRate - b.completionRate
+                : a.forecastRate - b.forecastRate
+        );
+        return unachieved.map(m => m.campaignKey);
+    }, [campaignFilterMode, selectedCampaignKeys, selectedStore, stores, selectedMonth, periodActiveCampaigns, campaignDict, matchedBusinessRecords, operatingConfig]);
+
+    const effectiveCampaignKeys = campaignFilterMode === 'MANUAL'
+        ? selectedCampaignKeys
+        : autoFilteredCampaignKeys;
+
     const employeeRows = useMemo(() => {
         return buildFocusEmployeeRows(
             sessionRecords,
             targetsMap,
-            selectedCampaignKeys,
+            effectiveCampaignKeys,
             campaignDict,
             operatingConfig.passedDays,
             operatingConfig.operatingDays,
             campaignOffsets
         );
-    }, [sessionRecords, targetsMap, selectedCampaignKeys, campaignDict, operatingConfig, campaignOffsets]);
+    }, [sessionRecords, targetsMap, effectiveCampaignKeys, campaignDict, operatingConfig, campaignOffsets]);
 
     const storeMetrics = useMemo(() => {
         return calculateStoreCampaignMetrics(
-            selectedCampaignKeys,
+            effectiveCampaignKeys,
             campaignDict,
             matchedBusinessRecords,
             operatingConfig.passedDays,
             operatingConfig.operatingDays,
             employeeRows
         );
-    }, [selectedCampaignKeys, campaignDict, matchedBusinessRecords, operatingConfig, employeeRows]);
+    }, [effectiveCampaignKeys, campaignDict, matchedBusinessRecords, operatingConfig, employeeRows]);
 
     const smartRemarks = useMemo(() => {
         const storeName = selectedStore === 'all' ? 'Toàn Cụm ST' : selectedStore;
         const periodDisplay = `Tháng ${selectedMonth}/${selectedYear}`;
         const activeWl = watchlists.find(w => w.id === activeWatchlistId);
-        const wlName = activeWl?.list_name || 'Tùy chọn';
+        const wlName = campaignFilterMode === 'UNACHIEVED_HT'
+            ? 'Nhóm hàng chưa đạt %HT (<100%)'
+            : campaignFilterMode === 'UNACHIEVED_DKHT'
+            ? 'Nhóm hàng chưa đạt %DKHT (<100%)'
+            : (activeWl?.list_name || 'Tùy chọn');
         return generateFocusSmartRemarks(storeName, periodDisplay, wlName, storeMetrics, employeeRows);
-    }, [selectedStore, selectedMonth, selectedYear, watchlists, activeWatchlistId, storeMetrics, employeeRows]);
+    }, [selectedStore, selectedMonth, selectedYear, watchlists, activeWatchlistId, campaignFilterMode, storeMetrics, employeeRows]);
 
     const filteredEmployeeRows = useMemo(() => {
         let result = employeeRows;
@@ -254,12 +299,12 @@ export function useFocusCampaignData() {
                 r.shortName.toLowerCase().includes(q)
             );
         }
-        const totalNH = selectedCampaignKeys.length;
+        const totalNH = effectiveCampaignKeys.length;
         if (filterEmployeeMode === 'ACHIEVED') result = result.filter(r => r.forecastAchievedCount > 0);
         else if (filterEmployeeMode === 'NOT_ACHIEVED') result = result.filter(r => r.forecastAchievedCount < totalNH);
         else if (filterEmployeeMode === 'ALL_PASS') result = result.filter(r => r.forecastAchievedCount === totalNH && totalNH > 0);
         return result;
-    }, [employeeRows, searchEmployeeText, filterEmployeeMode, selectedCampaignKeys]);
+    }, [employeeRows, searchEmployeeText, filterEmployeeMode, effectiveCampaignKeys]);
 
     const activeWatchlist = useMemo(() => watchlists.find(w => w.id === activeWatchlistId), [watchlists, activeWatchlistId]);
 
@@ -276,8 +321,10 @@ export function useFocusCampaignData() {
         activeWatchlistId,
         activeWatchlist,
         handleSelectWatchlist,
-        selectedCampaignKeys,
+        selectedCampaignKeys: effectiveCampaignKeys,
         setSelectedCampaignKeys,
+        campaignFilterMode,
+        setCampaignFilterMode,
         filterEmployeeMode,
         setFilterEmployeeMode,
         searchEmployeeText,
@@ -288,6 +335,7 @@ export function useFocusCampaignData() {
         canSelectAllStores,
         campaignDict,
         periodActiveCampaigns,
+        businessRecords,
         availableSessions,
         storeMetrics,
         employeeRows: filteredEmployeeRows,

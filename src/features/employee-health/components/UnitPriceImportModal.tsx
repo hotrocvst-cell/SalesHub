@@ -31,6 +31,14 @@ interface Props {
     onSaved: (session: EmployeeUnitPriceSession, tableReady: boolean, storageType: 'cloud' | 'local') => void;
 }
 
+function getYesterdayDdMm(): string {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    return `${day}/${month}`;
+}
+
 export default function UnitPriceImportModal({
     isOpen,
     onClose,
@@ -73,10 +81,10 @@ export default function UnitPriceImportModal({
         );
         if (matched && matched.records_json.length > 0) {
             setRows(matched.records_json.map(r => ({ ...r })));
-            setReportDateText(matched.report_date || '');
+            setReportDateText(matched.report_date || getYesterdayDdMm());
         } else {
             setRows([]);
-            setReportDateText('');
+            setReportDateText(getYesterdayDdMm());
         }
     }, [isOpen, targetStore, existingSessions, selectableStores]);
 
@@ -117,7 +125,7 @@ export default function UnitPriceImportModal({
             let detectedStoreHint = '';
 
             results.forEach(res => {
-                if (res.reportDateText && !detectedDate) detectedDate = res.reportDateText;
+                if (res.reportDateText) detectedDate = res.reportDateText;
                 if (res.storeHint && !detectedStoreHint) detectedStoreHint = res.storeHint;
                 res.rows.forEach(r => {
                     const empId = r.employeeId.trim();

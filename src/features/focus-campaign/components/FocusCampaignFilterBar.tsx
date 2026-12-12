@@ -12,6 +12,7 @@ import {
 import type { StoreItem, CampaignDictItem } from '../../../core/lib/storage';
 import type { EmployeeDataSession } from '../../employee-cumulative/utils/sessionStorage';
 import type {
+    CampaignAutoFilterMode,
     CampaignWatchlist,
     QuickFilterEmployeeMode,
     TableViewMode
@@ -36,6 +37,8 @@ interface Props {
     onSelectWatchlist: (id: string) => void;
     selectedCampaignKeys: string[];
     onToggleCampaignKey: (key: string) => void;
+    campaignFilterMode: CampaignAutoFilterMode;
+    onCampaignFilterModeChange: (mode: CampaignAutoFilterMode) => void;
     campaignDict: CampaignDictItem[];
     periodActiveCampaigns: CampaignDictItem[];
     filterEmployeeMode: QuickFilterEmployeeMode;
@@ -72,6 +75,8 @@ export default function FocusCampaignFilterBar({
     onSelectWatchlist,
     selectedCampaignKeys,
     onToggleCampaignKey,
+    campaignFilterMode,
+    onCampaignFilterModeChange,
     campaignDict,
     periodActiveCampaigns,
     filterEmployeeMode,
@@ -261,6 +266,55 @@ export default function FocusCampaignFilterBar({
                     periodActiveCampaigns={periodActiveCampaigns}
                     currentMonth={selectedMonth}
                 />
+            </div>
+
+            {/* DÒNG 2.5: LỌC NHÓM HÀNG TỰ ĐỘNG THEO %HT / %DKHT CHƯA ĐẠT (THEO ST & THÁNG) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-600">Lọc nhóm hàng:</span>
+                    <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-0.5 rounded-xl text-[11px] font-bold">
+                        <button
+                            type="button"
+                            onClick={() => onCampaignFilterModeChange('MANUAL')}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                                campaignFilterMode === 'MANUAL'
+                                    ? 'bg-white text-indigo-700 shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            Chủ động / Bộ trọng tâm
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onCampaignFilterModeChange('UNACHIEVED_HT')}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                                campaignFilterMode === 'UNACHIEVED_HT'
+                                    ? 'bg-rose-600 text-white shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                            title="Tự động lọc các nhóm hàng có %HT thực tế < 100% theo ST và Tháng đang chọn"
+                        >
+                            Chưa đạt %HT (&lt;100%)
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onCampaignFilterModeChange('UNACHIEVED_DKHT')}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                                campaignFilterMode === 'UNACHIEVED_DKHT'
+                                    ? 'bg-amber-600 text-white shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                            title="Tự động lọc các nhóm hàng có %DKHT < 100% theo ST và Tháng đang chọn"
+                        >
+                            Chưa đạt %DKHT (&lt;100%)
+                        </button>
+                    </div>
+                </div>
+                {campaignFilterMode !== 'MANUAL' && (
+                    <span className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                        Đang lọc tự động: {selectedCampaignKeys.length} NH chưa đạt ({selectedStore === 'all' ? 'Toàn Cụm' : selectedStore} · T{selectedMonth}/{selectedYear})
+                    </span>
+                )}
             </div>
 
             {/* DÒNG 3: BỘ LỌC NHÂN VIÊN & TÌM KIẾM */}

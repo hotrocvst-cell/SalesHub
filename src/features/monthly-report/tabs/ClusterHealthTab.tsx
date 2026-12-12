@@ -79,6 +79,7 @@ interface ClusterHealthTabProps {
     records: BusinessDayRecord[];
     targetConfigs: ClusterTargetConfigItem[];
     globalPaceRate: number;
+    globalSsgRate?: number;
     assessmentData: ClusterAssessmentData | null;
     selectedMonth: number;
     selectedYear: number;
@@ -99,6 +100,7 @@ export default function ClusterHealthTab({
     records,
     targetConfigs,
     globalPaceRate,
+    globalSsgRate = 130,
     assessmentData,
     selectedMonth,
     selectedYear,
@@ -117,9 +119,10 @@ export default function ClusterHealthTab({
     const reportCaptureRef = useRef<HTMLDivElement | null>(null);
 
     const [displayUnit, setDisplayUnit] = useState<'BILLION' | 'MILLION'>('BILLION');
-    const [tableFilter, setTableFilter] = useState<'ALL' | 'STANDARD' | 'OVER'>('ALL');
+    const [tableFilter, setTableFilter] = useState<'ALL' | 'STANDARD' | 'OVER' | 'SSG'>('ALL');
     const [showAssessment, setShowAssessment] = useState<boolean>(false);
     const [isTargetModalOpen, setIsTargetModalOpen] = useState<boolean>(false);
+    const [targetModalInitialTab, setTargetModalInitialTab] = useState<'OVER' | 'SSG'>('OVER');
     const [isExportingImg, setIsExportingImg] = useState<boolean>(false);
 
     const canConfigureTarget = !isGuest && (isAdmin || ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(userRole || ''));
@@ -274,6 +277,25 @@ export default function ClusterHealthTab({
             const pctDkhtOver = targetOver > 0 ? (forecastRevenueQd / targetOver) * 100 : 0;
             const targetDailyRemainingOver = calcDailyRemainingMillion(targetRemainingOver);
 
+            // === BẢNG 3: TARGET SSG ===
+            const ssgBaseTarget = cfg?.ssgBaseTarget && cfg.ssgBaseTarget > 0 ? cfg.ssgBaseTarget : 0;
+            const ssgTargetRate = cfg?.ssgTargetRate && cfg.ssgTargetRate > 0 ? cfg.ssgTargetRate : (globalSsgRate || 130);
+            const ssgTarget = ssgBaseTarget > 0
+                ? (ssgBaseTarget > 100
+                    ? Math.round((ssgBaseTarget * ssgTargetRate) / 100)
+                    : Number(((ssgBaseTarget * ssgTargetRate) / 100).toFixed(3)))
+                : 0;
+            const ssgTargetMillion = ssgTarget > 0 ? toMillionValue(ssgTarget) : 0;
+            const revQdMillion = toMillionValue(revQd);
+            const forecastMillion = toMillionValue(forecastRevenueQd);
+            const pctHtSsg = ssgTargetMillion > 0 ? (revQdMillion / ssgTargetMillion) * 100 : 0;
+            const targetRemainingSsgMillion = ssgTargetMillion > 0 ? Math.max(0, ssgTargetMillion - revQdMillion) : 0;
+            const targetRemainingSsg = isMillionScale ? targetRemainingSsgMillion : targetRemainingSsgMillion / 1000;
+            const pctDkhtSsg = ssgTargetMillion > 0 ? (forecastMillion / ssgTargetMillion) * 100 : 0;
+            const targetDailyRemainingSsg = ssgTargetMillion > 0 && remainingDays > 0
+                ? Math.round(targetRemainingSsgMillion / remainingDays)
+                : 0;
+
             const avg3Months = (cfg?.avg3Months && cfg.avg3Months > 0)
                 ? cfg.avg3Months
                 : (revMeta?.avg3Months && Number(revMeta.avg3Months) > 0)
@@ -305,6 +327,13 @@ export default function ClusterHealthTab({
                 targetRemainingOver,
                 pctDkhtOver,
                 targetDailyRemainingOver,
+                ssgBaseTarget,
+                ssgTargetRate,
+                ssgTarget,
+                pctHtSsg,
+                targetRemainingSsg,
+                pctDkhtSsg,
+                targetDailyRemainingSsg,
                 avg3Months,
                 pctGrowth,
                 reportDate: rec.reportDate,
@@ -318,7 +347,7 @@ export default function ClusterHealthTab({
         rows.forEach((r, idx) => { r.orderIndex = idx + 1; });
 
         return rows;
-    }, [records, effectiveDate, targetConfigs, globalPaceRate, selectedMonth, selectedYear, isGuest, isAdmin, canAccessStore]);
+    }, [records, effectiveDate, targetConfigs, globalPaceRate, globalSsgRate, selectedMonth, selectedYear, isGuest, isAdmin, canAccessStore]);
 
     // 2. LỌC THEO ST NẾU CHỌN 1 ST RIÊNG
     const clusterRows = useMemo<ClusterStoreRow[]>(() => {
@@ -349,6 +378,13 @@ export default function ClusterHealthTab({
                 totalTargetRemainingOver: 0,
                 avgPctDkhtOver: 0,
                 totalTargetDailyRemainingOver: 0,
+                totalSsgBaseTarget: 0,
+                avgSsgTargetRate: globalSsgRate || 130,
+                totalSsgTarget: 0,
+                avgPctHtSsg: 0,
+                totalTargetRemainingSsg: 0,
+                avgPctDkhtSsg: 0,
+                totalTargetDailyRemainingSsg: 0,
                 totalAvg3Months: 0,
                 avgPctGrowth: 0,
                 storesCount: 0
@@ -365,6 +401,23 @@ export default function ClusterHealthTab({
         const totalTargetDailyRemainingStandard = clusterRows.reduce((sum, r) => sum + r.targetDailyRemainingStandard, 0);
         const totalTargetDailyRemainingOver = clusterRows.reduce((sum, r) => sum + r.targetDailyRemainingOver, 0);
         const totalAvg3Months = clusterRows.reduce((sum, r) => sum + r.avg3Months, 0);
+
+        // Bảng 3: Target SSG (chuẩn hóa về cùng đơn vị với totalRevenueQd để cộng chính xác)
+        const useMillionScale = totalRevenueQd > 100 || clusterRows.some(r => r.revenueQd > 100);
+        const normalizeScale = (val: number) => (val <= 0 ? 0 : (useMillionScale ? toMillionValue(val) : toBillionValue(val)));
+        const totalSsgBaseTarget = clusterRows.reduce((sum, r) => sum + normalizeScale(r.ssgBaseTarget || 0), 0);
+        const totalSsgTarget = clusterRows.reduce((sum, r) => sum + normalizeScale(r.ssgTarget || 0), 0);
+        const totalTargetRemainingSsg = clusterRows.reduce((sum, r) => sum + normalizeScale(r.targetRemainingSsg || 0), 0);
+        const totalTargetDailyRemainingSsg = clusterRows.reduce((sum, r) => sum + (r.targetDailyRemainingSsg || 0), 0);
+
+        const totalSsgTargetMillion = toMillionValue(totalSsgTarget);
+        const totalRevQdMillion = toMillionValue(totalRevenueQd);
+        const totalForecastMillion = toMillionValue(totalForecastRevenueQd);
+        const avgPctHtSsg = totalSsgTargetMillion > 0 ? (totalRevQdMillion / totalSsgTargetMillion) * 100 : 0;
+        const avgPctDkhtSsg = totalSsgTargetMillion > 0 ? (totalForecastMillion / totalSsgTargetMillion) * 100 : 0;
+        const avgSsgTargetRate = totalSsgBaseTarget > 0
+            ? (totalSsgTarget / totalSsgBaseTarget) * 100
+            : (globalSsgRate || 130);
 
         const avgPctHtStandard = totalBaseTarget > 0 ? (totalRevenueQd / totalBaseTarget) * 100 : 0;
         const avgPctHtOver = totalTargetOver > 0 ? (totalRevenueQd / totalTargetOver) * 100 : 0;
@@ -398,11 +451,18 @@ export default function ClusterHealthTab({
             totalTargetRemainingOver,
             avgPctDkhtOver,
             totalTargetDailyRemainingOver,
+            totalSsgBaseTarget,
+            avgSsgTargetRate,
+            totalSsgTarget,
+            avgPctHtSsg,
+            totalTargetRemainingSsg,
+            avgPctDkhtSsg,
+            totalTargetDailyRemainingSsg,
             totalAvg3Months,
             avgPctGrowth,
             storesCount: clusterRows.length
         };
-    }, [clusterRows, globalPaceRate]);
+    }, [clusterRows, globalPaceRate, globalSsgRate]);
 
     const formatNumberVal = (val: number) => {
         if (displayUnit === 'BILLION') {
@@ -603,7 +663,7 @@ export default function ClusterHealthTab({
                             onClick={() => setTableFilter('ALL')}
                             className={`px-2.5 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${tableFilter === 'ALL' ? 'bg-white text-indigo-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                            Tất cả (2)
+                            Tất cả (3)
                         </button>
                         <button
                             type="button"
@@ -618,6 +678,13 @@ export default function ClusterHealthTab({
                             className={`px-2.5 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${tableFilter === 'OVER' ? 'bg-white text-amber-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
                         >
                             Bảng 2: Vượt Trội
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTableFilter('SSG')}
+                            className={`px-2.5 py-1 rounded-lg transition cursor-pointer whitespace-nowrap ${tableFilter === 'SSG' ? 'bg-white text-teal-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                            Bảng 3: Target SSG
                         </button>
                     </div>
 
@@ -648,7 +715,10 @@ export default function ClusterHealthTab({
                     {canConfigureTarget && (
                         <button
                             type="button"
-                            onClick={() => setIsTargetModalOpen(true)}
+                            onClick={() => {
+                                setTargetModalInitialTab('OVER');
+                                setIsTargetModalOpen(true);
+                            }}
                             className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
                         >
                             <Target className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
@@ -1251,10 +1321,244 @@ export default function ClusterHealthTab({
                             </div>
                         </div>
                     )}
+
+                    {/* ============================================================== */}
+                    {/* BẢNG 3: TARGET SSG (9 CỘT) */}
+                    {/* ============================================================== */}
+                    {(tableFilter === 'ALL' || tableFilter === 'SSG') && (
+                        <div className="space-y-2 pt-2">
+                            {/* Tiêu đề Bảng 3 */}
+                            <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="px-2.5 py-1 rounded-xl font-black text-xs uppercase bg-teal-700 text-white shadow-2xs inline-flex items-center gap-1.5 whitespace-nowrap">
+                                        <Target className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                        <span>TARGET SSG</span>
+                                    </span>
+                                    <span className="text-[11px] font-bold text-slate-500">
+                                        (Tiến độ theo Target DTQĐ SSG Base × {(clusterSummary.avgSsgTargetRate ?? globalSsgRate).toFixed(0)}%)
+                                    </span>
+                                </div>
+
+                                {canConfigureTarget && (
+                                    <button
+                                        type="button"
+                                        data-html2canvas-ignore="true"
+                                        data-export-ignore="true"
+                                        onClick={() => {
+                                            setTargetModalInitialTab('SSG');
+                                            setIsTargetModalOpen(true);
+                                        }}
+                                        className="px-2.5 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+                                    >
+                                        <Target className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
+                                        <span>Nhập Target SSG</span>
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="rounded-2xl border border-slate-200 overflow-x-auto shadow-2xs">
+                                <table
+                                    data-report-table="true"
+                                    className="table-fixed w-full min-w-[820px] text-xs text-left border-collapse font-avo report-table"
+                                    style={{ fontFamily: "'UTM Avo', 'UTM-Avo', sans-serif" }}
+                                >
+                                    {renderAlignedColGroup()}
+                                    <thead>
+                                        <tr className="text-[10px] font-black uppercase tracking-wider border-b border-slate-200">
+                                            <th
+                                                rowSpan={2}
+                                                className="sticky left-0 z-20 py-3 px-2 bg-slate-800 text-white text-center border-r border-slate-700"
+                                            >
+                                                ST
+                                            </th>
+                                            <th
+                                                rowSpan={2}
+                                                className="py-3 px-1.5 bg-teal-700 text-white text-center border-r border-teal-600 leading-tight"
+                                            >
+                                                TARGET
+                                                <div className="text-[9px] font-normal lowercase text-teal-100">(nhịp %)</div>
+                                            </th>
+                                            <th
+                                                rowSpan={2}
+                                                className="py-3 px-1.5 bg-blue-700 text-white text-center border-r border-blue-600 leading-tight"
+                                            >
+                                                LŨY KẾ DTQĐ
+                                            </th>
+                                            <th
+                                                colSpan={3}
+                                                className="py-2 px-1.5 bg-teal-800 text-white text-center border-r border-teal-700"
+                                            >
+                                                TIẾN ĐỘ TARGET SSG
+                                            </th>
+                                            <th
+                                                colSpan={2}
+                                                className="py-2 px-1.5 bg-indigo-700 text-white text-center border-r border-indigo-600"
+                                            >
+                                                DỰ KIẾN
+                                            </th>
+                                            <th
+                                                rowSpan={2}
+                                                className="py-3 px-1.5 bg-purple-700 text-white text-center leading-tight"
+                                            >
+                                                CÒN LẠI
+                                                <div className="text-[9px] font-normal lowercase text-purple-200">(tr/ngày)</div>
+                                            </th>
+                                        </tr>
+
+                                        <tr className="text-[9.5px] sm:text-[10px] font-black uppercase tracking-tight border-b border-slate-200">
+                                            <th className="py-2 px-1 text-center bg-teal-50 text-teal-900 border-r border-teal-100 whitespace-nowrap">
+                                                TARGET
+                                            </th>
+                                            <th className="py-2 px-1 text-center bg-teal-50 text-teal-900 border-r border-teal-100 whitespace-nowrap">
+                                                %HT
+                                            </th>
+                                            <th className="py-2 px-1 text-center bg-teal-50 text-teal-900 border-r border-teal-100 whitespace-nowrap">
+                                                CÒN LẠI
+                                            </th>
+                                            <th className="py-2 px-1 text-center bg-indigo-50 text-indigo-900 border-r border-indigo-100 whitespace-nowrap">
+                                                DTQĐ
+                                            </th>
+                                            <th className="py-2 px-1 text-center bg-indigo-50 text-indigo-900 border-r border-indigo-100 whitespace-nowrap">
+                                                %DKHT
+                                            </th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody className="divide-y divide-slate-100 font-bold text-slate-800 text-[11px] sm:text-xs">
+                                        {clusterRows.map((row) => {
+                                            const compactName = getCompactStoreName(row.storeName);
+                                            const hasSsg = (row.ssgTarget || 0) > 0;
+                                            const pctHt = row.pctHtSsg || 0;
+                                            const pctDkht = row.pctDkhtSsg || 0;
+
+                                            return (
+                                                <tr
+                                                    key={`b3-${row.storeName}`}
+                                                    className="hover:bg-teal-50/40 transition group"
+                                                >
+                                                    {/* 1. ST */}
+                                                    <td className="sticky left-0 z-10 py-2.5 px-2 bg-white group-hover:bg-teal-50 border-r border-slate-100 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-black text-[10px] flex items-center justify-center shrink-0 shadow-2xs tabular-nums">
+                                                                {row.orderIndex}
+                                                            </span>
+                                                            <span
+                                                                className="font-black text-slate-900 leading-tight truncate flex-1 min-w-0"
+                                                                title={row.storeName}
+                                                            >
+                                                                {compactName}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+
+                                                    {/* 2. % TARGET SSG */}
+                                                    <td className="py-2.5 px-1.5 text-center font-black border-r border-slate-100 tabular-nums">
+                                                        <span className="inline-block text-[10.5px] font-black text-teal-900 bg-teal-100/80 px-1.5 py-0.5 rounded border border-teal-300">
+                                                            {row.ssgTargetRate ?? 130}%
+                                                        </span>
+                                                    </td>
+
+                                                    {/* 3. LŨY KẾ DTQĐ */}
+                                                    <td className="py-2.5 px-1.5 text-center font-black text-blue-700 border-r border-slate-100 tabular-nums">
+                                                        {formatNumberVal(row.revenueQd)}
+                                                    </td>
+
+                                                    {/* 4. TARGET SSG */}
+                                                    <td
+                                                        className="py-2.5 px-1.5 text-center font-black border-r border-slate-100 text-slate-900 tabular-nums"
+                                                        title={hasSsg ? `DTQĐ SSG Base: ${formatNumberVal(row.ssgBaseTarget || 0)} • % Target: ${row.ssgTargetRate ?? 130}%` : 'Chưa nhập Target DTQĐ SSG base'}
+                                                    >
+                                                        {hasSsg ? formatNumberVal(row.ssgTarget || 0) : <span className="text-slate-400">—</span>}
+                                                    </td>
+
+                                                    {/* 5. %HT SSG */}
+                                                    <td className={`py-2.5 px-1 text-center font-black border-r border-slate-100 tabular-nums ${!hasSsg
+                                                        ? 'text-slate-400'
+                                                        : pctHt >= 100
+                                                            ? 'text-emerald-600'
+                                                            : pctHt >= 85
+                                                                ? 'text-amber-600'
+                                                                : 'text-rose-600'
+                                                        }`}>
+                                                        {hasSsg ? `${pctHt.toFixed(1)}%` : '—'}
+                                                    </td>
+
+                                                    {/* 6. CÒN LẠI SSG */}
+                                                    <td className="py-2.5 px-1.5 text-center font-black border-r border-slate-100 text-slate-700 tabular-nums">
+                                                        {hasSsg ? formatNumberVal(row.targetRemainingSsg || 0) : <span className="text-slate-400">—</span>}
+                                                    </td>
+
+                                                    {/* 7. DTQĐ DỰ KIẾN */}
+                                                    <td className="py-2.5 px-1.5 text-center font-black text-indigo-700 border-r border-slate-100 tabular-nums">
+                                                        {formatNumberVal(row.forecastRevenueQd)}
+                                                    </td>
+
+                                                    {/* 8. %DKHT SSG */}
+                                                    <td className={`py-2.5 px-1 text-center font-black border-r border-slate-100 tabular-nums ${!hasSsg
+                                                        ? 'text-slate-400'
+                                                        : pctDkht >= 100
+                                                            ? 'text-emerald-600'
+                                                            : pctDkht >= 90
+                                                                ? 'text-amber-600'
+                                                                : 'text-rose-600'
+                                                        }`}>
+                                                        {hasSsg ? `${pctDkht.toFixed(1)}%` : '—'}
+                                                    </td>
+
+                                                    {/* 9. CÒN LẠI (tr/ngày) */}
+                                                    <td
+                                                        className="py-2.5 px-1.5 text-center font-black text-purple-900 bg-purple-50/30 tabular-nums"
+                                                        title={hasSsg ? `Còn ${row.remainingDays} ngày trong tháng • Target SSG còn lại: ${Math.round(toMillionValue(row.targetRemainingSsg || 0)).toLocaleString('en-US')} tr` : undefined}
+                                                    >
+                                                        {hasSsg ? Math.round(row.targetDailyRemainingSsg || 0).toLocaleString('en-US') : <span className="text-slate-400">—</span>}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+
+                                    {/* DÒNG TỔNG CỤM BẢNG 3 - EXECUTIVE DARK STYLE */}
+                                    <tfoot>
+                                        <tr className="bg-slate-900 text-white font-black text-xs border-t-2 border-slate-700">
+                                            <td className="sticky left-0 z-20 py-3 px-2 bg-slate-900 text-center uppercase tracking-wider border-r border-slate-800 text-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.3)]">
+                                                TỔNG CỤM
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black border-r border-slate-800 tabular-nums">
+                                                <span className="inline-block text-[10.5px] font-black text-teal-200 bg-teal-900/60 px-1.5 py-0.5 rounded border border-teal-700/60">
+                                                    {(clusterSummary.avgSsgTargetRate ?? globalSsgRate).toFixed(1)}%
+                                                </span>
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black text-blue-300 border-r border-slate-800 tabular-nums">
+                                                {formatNumberVal(clusterSummary.totalRevenueQd)}
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black border-r border-slate-800 text-teal-200 tabular-nums">
+                                                {(clusterSummary.totalSsgTarget || 0) > 0 ? formatNumberVal(clusterSummary.totalSsgTarget || 0) : '—'}
+                                            </td>
+                                            <td className="py-3 px-1 text-center font-black text-emerald-400 border-r border-slate-800 tabular-nums">
+                                                {(clusterSummary.totalSsgTarget || 0) > 0 ? `${(clusterSummary.avgPctHtSsg || 0).toFixed(1)}%` : '—'}
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black border-r border-slate-800 text-slate-300 tabular-nums">
+                                                {(clusterSummary.totalSsgTarget || 0) > 0 ? formatNumberVal(clusterSummary.totalTargetRemainingSsg || 0) : '—'}
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black text-indigo-300 border-r border-slate-800 tabular-nums">
+                                                {formatNumberVal(clusterSummary.totalForecastRevenueQd)}
+                                            </td>
+                                            <td className="py-3 px-1 text-center font-black text-emerald-400 border-r border-slate-800 tabular-nums">
+                                                {(clusterSummary.totalSsgTarget || 0) > 0 ? `${(clusterSummary.avgPctDkhtSsg || 0).toFixed(1)}%` : '—'}
+                                            </td>
+                                            <td className="py-3 px-1.5 text-center font-black text-purple-200 bg-slate-800/80 tabular-nums">
+                                                {(clusterSummary.totalSsgTarget || 0) > 0 ? Math.round(clusterSummary.totalTargetDailyRemainingSsg || 0).toLocaleString('en-US') : '—'}
+                                            </td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            {/* MODAL CẤU HÌNH TARGET VƯỢT TRỘI */}
+            {/* MODAL CẤU HÌNH TARGET VƯỢT TRỘI & TARGET SSG */}
             {isTargetModalOpen && canConfigureTarget && (
                 <ClusterTargetConfigModal
                     isOpen={isTargetModalOpen}
@@ -1264,6 +1568,8 @@ export default function ClusterHealthTab({
                     rows={clusterRows}
                     currentConfigs={targetConfigs}
                     initialGlobalPace={globalPaceRate}
+                    initialGlobalSsgRate={globalSsgRate}
+                    initialTab={targetModalInitialTab}
                     onSaved={() => {
                         setIsTargetModalOpen(false);
                         onRefreshData();
