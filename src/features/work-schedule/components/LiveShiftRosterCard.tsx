@@ -7,6 +7,7 @@ import {
     Package,
     Wallet,
     Briefcase,
+    Megaphone,
     Check,
     X
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import { cleanEmployeeName, getShortenedEmployeeName } from '../../../core/lib/f
 import {
     SHIFT_DEFINITIONS,
     ADMIN_ROLE_META,
+    getAdminRoleDisplay,
     getDepartmentMeta,
     compareByDepartmentAndName,
     getCurrentShiftInfo,
@@ -55,6 +57,7 @@ export default function LiveShiftRosterCard({
     const defaultShift: ShiftNumber = shiftState.currentShift?.shiftNumber || shiftState.nextShift?.shiftNumber || 2;
     const [selectedShift, setSelectedShift] = useState<ShiftNumber>(defaultShift);
     const [editingEmpId, setEditingEmpId] = useState<string | null>(null);
+    const [customKhacNote, setCustomKhacNote] = useState<string>('');
     const [applyAllDayForEmp, setApplyAllDayForEmp] = useState<boolean>(true);
     const [savingEmpId, setSavingEmpId] = useState<string | null>(null);
 
@@ -126,6 +129,7 @@ export default function LiveShiftRosterCard({
                         employee_id: worker.employee_id,
                         employee_name: worker.employee_name,
                         admin_role: role,
+                        note: role === 'KHAC' ? (customKhacNote.trim() || undefined) : undefined,
                         updated_by: updatedBy,
                         updated_at: nowIso
                     }));
@@ -149,6 +153,7 @@ export default function LiveShiftRosterCard({
                           employee_id: worker.employee_id,
                           employee_name: worker.employee_name,
                           admin_role: role,
+                          note: role === 'KHAC' ? (customKhacNote.trim() || undefined) : undefined,
                           updated_by: updatedBy,
                           updated_at: new Date().toISOString()
                       }
@@ -333,6 +338,22 @@ export default function LiveShiftRosterCard({
                                             <button
                                                 type="button"
                                                 disabled={savingEmpId === worker.employee_id}
+                                                onClick={() => handleAssignRole(worker, 'ROADSHOW')}
+                                                className="px-1.5 py-0.5 rounded bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[10px] font-bold"
+                                                title="Roadshow (RS)"
+                                            >
+                                                RS
+                                            </button>
+                                            <input
+                                                type="text"
+                                                value={customKhacNote}
+                                                onChange={e => setCustomKhacNote(e.target.value)}
+                                                placeholder="Tên Khác..."
+                                                className="w-20 px-1.5 py-0.5 rounded border border-violet-300 bg-white text-[10px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-violet-400"
+                                            />
+                                            <button
+                                                type="button"
+                                                disabled={savingEmpId === worker.employee_id}
                                                 onClick={() => handleAssignRole(worker, 'KHAC')}
                                                 className="px-1.5 py-0.5 rounded bg-violet-100 hover:bg-violet-200 text-violet-900 border border-violet-300 text-[10px] font-bold"
                                             >
@@ -368,10 +389,12 @@ export default function LiveShiftRosterCard({
                                                         <Package className="w-3 h-3" aria-hidden="true" />
                                                     ) : admin.admin_role === 'THU_NGAN' ? (
                                                         <Wallet className="w-3 h-3" aria-hidden="true" />
+                                                    ) : admin.admin_role === 'ROADSHOW' ? (
+                                                        <Megaphone className="w-3 h-3" aria-hidden="true" />
                                                     ) : (
                                                         <Briefcase className="w-3 h-3" aria-hidden="true" />
                                                     )}
-                                                    <span>{roleMeta.shortLabel}</span>
+                                                    <span>{getAdminRoleDisplay(admin.admin_role, admin.note, true)}</span>
                                                 </span>
                                             )}
                                             <span className="font-mono font-bold text-[11px] text-slate-700 tabular-nums px-1">
@@ -380,7 +403,10 @@ export default function LiveShiftRosterCard({
                                             {canManage && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => setEditingEmpId(worker.employee_id)}
+                                                    onClick={() => {
+                                                        setCustomKhacNote(admin?.admin_role === 'KHAC' ? (admin.note || '') : '');
+                                                        setEditingEmpId(worker.employee_id);
+                                                    }}
                                                     className="px-1.5 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-600"
                                                     title="Gắn/đổi công việc hành chính"
                                                 >

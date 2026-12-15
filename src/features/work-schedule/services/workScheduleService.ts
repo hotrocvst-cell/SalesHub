@@ -2,7 +2,7 @@ import { supabase } from '../../../core/lib/supabase';
 import { getStartOfWeek, getTodayDateString, cleanEmployeeName, isStoreMatch } from '../../../core/lib/formatters';
 
 export type ShiftNumber = 1 | 2 | 3 | 4 | 5 | 6;
-export type AdminTaskRole = 'KHO' | 'THU_NGAN' | 'KHAC';
+export type AdminTaskRole = 'KHO' | 'THU_NGAN' | 'ROADSHOW' | 'KHAC';
 
 export interface ShiftDefinition {
     shiftNumber: ShiftNumber;
@@ -106,6 +106,12 @@ export const ADMIN_ROLE_META: Record<
         badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
         chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200'
     },
+    ROADSHOW: {
+        label: 'Roadshow (RS)',
+        shortLabel: 'RS',
+        badgeClass: 'bg-sky-100 text-sky-900 border-sky-300',
+        chipClass: 'bg-sky-50 text-sky-800 border-sky-200'
+    },
     KHAC: {
         label: 'Hành chính Khác',
         shortLabel: 'Hành chính',
@@ -113,6 +119,20 @@ export const ADMIN_ROLE_META: Record<
         chipClass: 'bg-violet-50 text-violet-800 border-violet-200'
     }
 };
+
+export function getAdminRoleDisplay(
+    role: AdminTaskRole,
+    customNote?: string,
+    short: boolean = false
+): string {
+    const trimmed = customNote?.trim();
+    if (role === 'KHAC' && trimmed) {
+        return trimmed;
+    }
+    const meta = ADMIN_ROLE_META[role];
+    if (!meta) return role;
+    return short ? meta.shortLabel : meta.label;
+}
 
 export interface WorkScheduleEntry {
     id: string;
@@ -548,7 +568,7 @@ ALTER TABLE public.work_schedules ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "work_schedules_all_policy" ON public.work_schedules;
 CREATE POLICY "work_schedules_all_policy" ON public.work_schedules FOR ALL USING (true) WITH CHECK (true);
 
--- 2. Bảng Phân công Hành chính trong ca (Kho / Thu ngân / Khác)
+-- 2. Bảng Phân công Hành chính trong ca (Kho / Thu ngân / Roadshow / Khác)
 CREATE TABLE IF NOT EXISTS public.shift_admin_assignments (
     id TEXT PRIMARY KEY,
     store_name TEXT NOT NULL,
@@ -556,12 +576,18 @@ CREATE TABLE IF NOT EXISTS public.shift_admin_assignments (
     shift_number INTEGER NOT NULL CHECK (shift_number BETWEEN 1 AND 6),
     employee_id TEXT NOT NULL,
     employee_name TEXT,
-    admin_role TEXT NOT NULL CHECK (admin_role IN ('KHO', 'THU_NGAN', 'KHAC')),
+    admin_role TEXT NOT NULL CHECK (admin_role IN ('KHO', 'THU_NGAN', 'ROADSHOW', 'KHAC')),
     note TEXT,
     updated_by TEXT,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE (store_name, work_date, shift_number, employee_id)
 );
+
+ALTER TABLE public.shift_admin_assignments
+    DROP CONSTRAINT IF EXISTS shift_admin_assignments_admin_role_check;
+ALTER TABLE public.shift_admin_assignments
+    ADD CONSTRAINT shift_admin_assignments_admin_role_check
+    CHECK (admin_role IN ('KHO', 'THU_NGAN', 'ROADSHOW', 'KHAC'));
 
 CREATE INDEX IF NOT EXISTS idx_shift_admin_store_date ON public.shift_admin_assignments (store_name, work_date);
 
@@ -953,6 +979,7 @@ export interface DayShiftEditItem {
     isWorking: boolean;
     hours: number;
     adminRole: AdminTaskRole | null;
+    adminNote?: string;
 }
 
 /**
@@ -999,6 +1026,7 @@ export async function saveEmployeeDayShifts(params: {
                     employee_id: employeeId,
                     employee_name: employeeName,
                     admin_role: item.adminRole,
+                    note: item.adminRole === 'KHAC' ? (item.adminNote?.trim() || undefined) : undefined,
                     updated_by: updatedBy,
                     updated_at: nowIso
                 });
@@ -1403,7 +1431,7 @@ export async function exportWorkScheduleToXlsx(params: {
                     `Ca ${adm.shift_number}`,
                     adm.employee_id,
                     adm.employee_name || '',
-                    ADMIN_ROLE_META[adm.admin_role]?.label || adm.admin_role
+                    getAdminRoleDisplay(adm.admin_role, adm.note)
                 ]);
             });
         wsAdmin.getColumn(1).width = 14;

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { X, Package, Wallet, Briefcase, Trash2, Check, Loader2, ShieldAlert } from 'lucide-react';
+import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, ShieldAlert } from 'lucide-react';
 import { getShortenedEmployeeName, cleanEmployeeName } from '../../../core/lib/formatters';
 import {
     SHIFT_DEFINITIONS,
@@ -37,6 +37,7 @@ export default function QuickAdminAssignModal({
     const [selectedDays, setSelectedDays] = useState<string[]>([defaultDay]);
     const [selectedShifts, setSelectedShifts] = useState<ShiftNumber[]>([1, 2, 3, 4, 5, 6]);
     const [selectedRole, setSelectedRole] = useState<AdminTaskRole | 'REMOVE'>('KHO');
+    const [customRoleName, setCustomRoleName] = useState<string>('');
     const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
     const [onlyScheduledShifts, setOnlyScheduledShifts] = useState<boolean>(true);
     const [empSearch, setEmpSearch] = useState<string>('');
@@ -125,6 +126,7 @@ export default function QuickAdminAssignModal({
                     employee_id: t.empId,
                     employee_name: t.empName,
                     admin_role: selectedRole,
+                    note: selectedRole === 'KHAC' ? (customRoleName.trim() || undefined) : undefined,
                     updated_by: updatedBy,
                     updated_at: nowIso
                 }));
@@ -260,7 +262,7 @@ export default function QuickAdminAssignModal({
                     {/* 3. Chọn Nhiệm vụ Hành chính */}
                     <div className="space-y-1.5">
                         <span className="font-bold text-slate-800 block">3. Nhiệm vụ Hành chính</span>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                             <button
                                 type="button"
                                 onClick={() => setSelectedRole('KHO')}
@@ -285,6 +287,17 @@ export default function QuickAdminAssignModal({
                             </button>
                             <button
                                 type="button"
+                                onClick={() => setSelectedRole('ROADSHOW')}
+                                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border font-bold transition-colors ${
+                                    selectedRole === 'ROADSHOW'
+                                        ? 'bg-sky-100 text-sky-950 border-sky-400 ring-2 ring-sky-300'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50'
+                                }`}
+                            >
+                                <Megaphone className="w-4 h-4 text-sky-700" /> RS
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => setSelectedRole('KHAC')}
                                 className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border font-bold transition-colors ${
                                     selectedRole === 'KHAC'
@@ -306,6 +319,17 @@ export default function QuickAdminAssignModal({
                                 <Trash2 className="w-4 h-4 text-rose-600" /> Gỡ HC
                             </button>
                         </div>
+                        {selectedRole === 'KHAC' && (
+                            <div className="pt-1">
+                                <input
+                                    type="text"
+                                    value={customRoleName}
+                                    onChange={e => setCustomRoleName(e.target.value)}
+                                    placeholder='Nhập tên gọi ca HC "Khác" (VD: Kiểm kê, Trực sảnh, Hỗ trợ...)'
+                                    className="w-full rounded-xl border border-violet-300 bg-violet-50/40 px-3 py-1.5 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                                />
+                            </div>
+                        )}
                     </div>
 
                     {/* 4. Chọn Nhân viên */}

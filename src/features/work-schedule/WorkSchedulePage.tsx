@@ -34,6 +34,7 @@ import LiveShiftRosterCard from './components/LiveShiftRosterCard';
 import {
     SHIFT_DEFINITIONS,
     ADMIN_ROLE_META,
+    getAdminRoleDisplay,
     getDepartmentMeta,
     compareByDepartmentAndName,
     WORK_SCHEDULE_SQL_DDL,
@@ -50,6 +51,7 @@ import {
 } from './services/workScheduleService';
 
 type ViewMode = 'live' | 'day' | 'week';
+type AdminFilterMode = 'ALL' | 'HAS_ADMIN' | 'KHO' | 'THU_NGAN' | 'ROADSHOW' | 'KHAC' | 'NO_ADMIN';
 
 export default function WorkSchedulePage() {
     const { currentUser, isAdmin } = useAuth();
@@ -127,6 +129,7 @@ export default function WorkSchedulePage() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
 
     const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
+    const [adminFilter, setAdminFilter] = useState<AdminFilterMode>('ALL');
     const [searchTerm, setSearchTerm] = useState<string>('');
     const [isImportOpen, setIsImportOpen] = useState<boolean>(false);
     const [isQuickAdminOpen, setIsQuickAdminOpen] = useState<boolean>(false);
@@ -143,6 +146,7 @@ export default function WorkSchedulePage() {
         employee_id: string;
         employee_name: string;
         department: string;
+        work_date?: string;
     } | null>(null);
 
     const exportRef = useRef<HTMLDivElement | null>(null);
@@ -226,6 +230,30 @@ export default function WorkSchedulePage() {
         return Math.max(6, ...employeesInWeek.map(e => String(e.employee_id || '').trim().length));
     }, [employeesInWeek]);
 
+    const employeeAdminRolesMap = useMemo(() => {
+        const map = new Map<string, Set<string>>();
+        adminAssignments.forEach(a => {
+            if (!map.has(a.employee_id)) map.set(a.employee_id, new Set());
+            map.get(a.employee_id)!.add(a.admin_role);
+        });
+        return map;
+    }, [adminAssignments]);
+
+    const weekDisplayedEmployees = useMemo(() => {
+        if (adminFilter === 'ALL') return employeesInWeek;
+        return employeesInWeek.filter(emp => {
+            const roles = employeeAdminRolesMap.get(emp.employee_id);
+            if (adminFilter === 'HAS_ADMIN') return Boolean(roles && roles.size > 0);
+            if (adminFilter === 'NO_ADMIN') return !roles || roles.size === 0;
+            return Boolean(roles && roles.has(adminFilter));
+        });
+    }, [employeesInWeek, adminFilter, employeeAdminRolesMap]);
+
+    const adminEmpCount = useMemo(
+        () => employeesInWeek.filter(emp => (employeeAdminRolesMap.get(emp.employee_id)?.size || 0) > 0).length,
+        [employeesInWeek, employeeAdminRolesMap]
+    );
+
     // KPI tổng hợp
     const currentShiftState = useMemo(() => getCurrentShiftInfo(new Date()), []);
     const liveStaffCount = useMemo(() => {
@@ -246,7 +274,8 @@ export default function WorkSchedulePage() {
     const adminStats = useMemo(() => {
         const khoCount = adminAssignments.filter(a => a.admin_role === 'KHO').length;
         const thuNganCount = adminAssignments.filter(a => a.admin_role === 'THU_NGAN').length;
-        return { khoCount, thuNganCount, total: adminAssignments.length };
+        const roadshowCount = adminAssignments.filter(a => a.admin_role === 'ROADSHOW').length;
+        return { khoCount, thuNganCount, roadshowCount, total: adminAssignments.length };
     }, [adminAssignments]);
 
     const handleExportImage = async () => {
@@ -561,13 +590,18 @@ export default function WorkSchedulePage() {
                             <span>Phân công Hành chính</span>
                             <ShieldAlert className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
                         </div>
-                        <div className="text-xs font-bold text-slate-800 mt-1.5 flex items-center gap-2 tabular-nums">
+                        <div className="text-xs font-bold text-slate-800 mt-1.5 flex flex-wrap items-center gap-1.5 tabular-nums">
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
                                 Kho: {adminStats.khoCount}
                             </span>
                             <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
                                 TN: {adminStats.thuNganCount}
                             </span>
+                            {adminStats.roadshowCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900">
+                                    RS: {adminStats.roadshowCount}
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -726,7 +760,7 @@ export default function WorkSchedulePage() {
                                                                                     : 'bg-white text-slate-400 border-slate-200 hover:text-slate-700'
                                                                             }`}
                                                                         >
-                                                                            {roleMeta ? roleMeta.shortLabel : 'HC'}
+                                                                            {roleMeta && admin ? getAdminRoleDisplay(admin.admin_role, admin.note, true) : 'HC'}
                                                                         </button>
                                                                     )}
                                                                 </div>
@@ -749,6 +783,47 @@ export default function WorkSchedulePage() {
                 {/* Tab 3: Tổng Quan Tuần (Monday-first T2..CN) */}
                 {viewMode === 'week' && (
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        {/* Thanh lọc nhân viên theo ca Hành chính & hướng dẫn phân ca trực tiếp */}
+                        <div
+                            data-html2canvas-ignore="true"
+                            className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-slate-600">Lọc ca HC:</span>
+                                {(
+                                    [
+                                        { id: 'ALL', label: `Tất cả (${employeesInWeek.length})` },
+                                        { id: 'HAS_ADMIN', label: `Có ca HC (${adminEmpCount})` },
+                                        { id: 'KHO', label: 'Kho' },
+                                        { id: 'THU_NGAN', label: 'Thu ngân' },
+                                        { id: 'ROADSHOW', label: 'RS - Roadshow' },
+                                        { id: 'KHAC', label: 'HC Khác' },
+                                        { id: 'NO_ADMIN', label: 'Chưa có HC' }
+                                    ] as const
+                                ).map(opt => (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => setAdminFilter(opt.id)}
+                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                            adminFilter === opt.id
+                                                ? opt.id === 'HAS_ADMIN' || opt.id === 'KHO' || opt.id === 'THU_NGAN' || opt.id === 'ROADSHOW' || opt.id === 'KHAC'
+                                                    ? 'bg-amber-500 text-white shadow-xs'
+                                                    : 'bg-blue-600 text-white shadow-xs'
+                                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                            {canManage && (
+                                <span className="text-[10.5px] font-medium text-slate-500">
+                                    Bấm trực tiếp vào ô ngày của NV để phân ca / sửa Hành chính
+                                </span>
+                            )}
+                        </div>
+
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
@@ -769,14 +844,16 @@ export default function WorkSchedulePage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 text-xs">
-                                    {employeesInWeek.length === 0 ? (
+                                    {weekDisplayedEmployees.length === 0 ? (
                                         <tr>
                                             <td colSpan={9} className="p-6 text-center text-slate-500">
-                                                Chưa có dữ liệu lịch tuần {selectedWeekStart}.
+                                                {employeesInWeek.length === 0
+                                                    ? `Chưa có dữ liệu lịch tuần ${selectedWeekStart}.`
+                                                    : 'Không có nhân viên nào khớp bộ lọc ca Hành chính.'}
                                             </td>
                                         </tr>
                                     ) : (
-                                        employeesInWeek.map(emp => (
+                                        weekDisplayedEmployees.map(emp => (
                                             <tr key={emp.employee_id} className="hover:bg-slate-50">
                                                 <td className="px-2 py-1.5">
                                                     <div className="flex items-center gap-1.5">
@@ -805,13 +882,40 @@ export default function WorkSchedulePage() {
                                                     const admins = adminAssignments.filter(
                                                         a => a.employee_id === emp.employee_id && a.work_date === d.date
                                                     );
-                                                    const uniqueRoles = Array.from(new Set(admins.map(a => a.admin_role)));
+                                                    const uniqueRoleBadges = Array.from(
+                                                        new Map(
+                                                            admins.map(a => {
+                                                                const display = getAdminRoleDisplay(a.admin_role, a.note, true);
+                                                                return [`${a.admin_role}__${display}`, { role: a.admin_role, display }];
+                                                            })
+                                                        ).values()
+                                                    );
 
                                                     return (
                                                         <td
                                                             key={d.date}
+                                                            onClick={
+                                                                canManage
+                                                                    ? () =>
+                                                                          setEditingEmployeeDay({
+                                                                              employee_id: emp.employee_id,
+                                                                              employee_name: emp.employee_name,
+                                                                              department: emp.department,
+                                                                              work_date: d.date
+                                                                          })
+                                                                    : undefined
+                                                            }
+                                                            title={
+                                                                canManage
+                                                                    ? `Bấm để chỉnh ca & phân công Hành chính ngày ${d.shortDate}`
+                                                                    : undefined
+                                                            }
                                                             className={`px-1 py-1.5 text-center align-top ${
                                                                 d.date === todayStr ? 'bg-emerald-50/40' : ''
+                                                            } ${
+                                                                canManage
+                                                                    ? 'cursor-pointer hover:bg-blue-50/70 transition-colors'
+                                                                    : ''
                                                             }`}
                                                         >
                                                             {entries.length === 0 ? (
@@ -824,12 +928,12 @@ export default function WorkSchedulePage() {
                                                                     <div className="text-[10px] font-mono text-slate-500 tabular-nums">
                                                                         {dayHours}h
                                                                     </div>
-                                                                    {uniqueRoles.map(role => (
+                                                                    {uniqueRoleBadges.map(item => (
                                                                         <span
-                                                                            key={role}
-                                                                            className={`inline-block px-1 py-0.2 rounded text-[9px] font-bold border ${ADMIN_ROLE_META[role].badgeClass}`}
+                                                                            key={`${item.role}__${item.display}`}
+                                                                            className={`inline-block px-1 py-0.2 rounded text-[9px] font-bold border ${ADMIN_ROLE_META[item.role].badgeClass}`}
                                                                         >
-                                                                            {ADMIN_ROLE_META[role].shortLabel}
+                                                                            {item.display}
                                                                         </span>
                                                                     ))}
                                                                 </div>
@@ -851,24 +955,27 @@ export default function WorkSchedulePage() {
             </div>
 
             {/* Modal chỉnh sửa đồng bộ 6 ca + giờ công + Hành chính trong 1 lần bấm */}
-            {editingEmployeeDay && canManage && selectedStore && (
-                <EmployeeDayEditorModal
-                    isOpen={Boolean(editingEmployeeDay)}
-                    onClose={() => setEditingEmployeeDay(null)}
-                    storeName={selectedStore}
-                    weekStartDate={selectedWeekStart}
-                    workDate={selectedDay}
-                    employee={editingEmployeeDay}
-                    daySchedules={schedules.filter(
-                        s => s.employee_id === editingEmployeeDay.employee_id && s.work_date === selectedDay
-                    )}
-                    dayAdmins={adminAssignments.filter(
-                        a => a.employee_id === editingEmployeeDay.employee_id && a.work_date === selectedDay
-                    )}
-                    updatedBy={currentUser?.employee_id}
-                    onSaved={loadWeekData}
-                />
-            )}
+            {editingEmployeeDay && canManage && selectedStore && (() => {
+                const targetWorkDate = editingEmployeeDay.work_date || selectedDay;
+                return (
+                    <EmployeeDayEditorModal
+                        isOpen={Boolean(editingEmployeeDay)}
+                        onClose={() => setEditingEmployeeDay(null)}
+                        storeName={selectedStore}
+                        weekStartDate={selectedWeekStart}
+                        workDate={targetWorkDate}
+                        employee={editingEmployeeDay}
+                        daySchedules={schedules.filter(
+                            s => s.employee_id === editingEmployeeDay.employee_id && s.work_date === targetWorkDate
+                        )}
+                        dayAdmins={adminAssignments.filter(
+                            a => a.employee_id === editingEmployeeDay.employee_id && a.work_date === targetWorkDate
+                        )}
+                        updatedBy={currentUser?.employee_id}
+                        onSaved={loadWeekData}
+                    />
+                );
+            })()}
 
             {/* Modal xác nhận xóa lịch tuần */}
             {isDeleteModalOpen && canManage && (

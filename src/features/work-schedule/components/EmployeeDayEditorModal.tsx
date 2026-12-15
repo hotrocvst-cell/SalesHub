@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
-import { X, Package, Wallet, Briefcase, Trash2, Check, Loader2, Clock } from 'lucide-react';
+import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, Clock } from 'lucide-react';
 import { cleanEmployeeName, getShortenedEmployeeName } from '../../../core/lib/formatters';
 import {
     SHIFT_DEFINITIONS,
     ADMIN_ROLE_META,
+    getAdminRoleDisplay,
     saveEmployeeDayShifts,
     type WorkScheduleEntry,
     type ShiftAdminAssignment,
@@ -45,9 +46,15 @@ export default function EmployeeDayEditorModal({
                 shiftNumber: def.shiftNumber,
                 isWorking: Boolean(foundSched),
                 hours: foundSched ? Number(foundSched.hours) : def.defaultHours,
-                adminRole: foundAdmin ? foundAdmin.admin_role : null
+                adminRole: foundAdmin ? foundAdmin.admin_role : null,
+                adminNote: foundAdmin?.note || ''
             };
         });
+    });
+
+    const [customKhacName, setCustomKhacName] = useState<string>(() => {
+        const existingKhac = dayAdmins.find(a => a.admin_role === 'KHAC' && a.note?.trim());
+        return existingKhac?.note?.trim() || '';
     });
 
     // Các ca đang được tick chọn để gán/gỡ HC hàng loạt (mặc định tick sẵn các ca đang đi làm)
@@ -98,12 +105,23 @@ export default function EmployeeDayEditorModal({
     const applyHcToTargets = (role: AdminTaskRole | null, scope: 'all_working' | 'ticked') => {
         setItems(prev =>
             prev.map(it => {
-                if (!it.isWorking) return { ...it, adminRole: null };
+                if (!it.isWorking) return { ...it, adminRole: null, adminNote: '' };
                 if (scope === 'all_working' || hcTargetShifts.includes(it.shiftNumber)) {
-                    return { ...it, adminRole: role };
+                    return {
+                        ...it,
+                        adminRole: role,
+                        adminNote: role === 'KHAC' ? customKhacName.trim() : ''
+                    };
                 }
                 return it;
             })
+        );
+    };
+
+    const handleCustomKhacChange = (val: string) => {
+        setCustomKhacName(val);
+        setItems(prev =>
+            prev.map(it => (it.adminRole === 'KHAC' ? { ...it, adminNote: val.trim() } : it))
         );
     };
 
@@ -191,7 +209,7 @@ export default function EmployeeDayEditorModal({
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                             <button
                                 type="button"
                                 onClick={() => applyHcToTargets('KHO', 'ticked')}
@@ -208,6 +226,13 @@ export default function EmployeeDayEditorModal({
                             </button>
                             <button
                                 type="button"
+                                onClick={() => applyHcToTargets('ROADSHOW', 'ticked')}
+                                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-950 border border-sky-300 font-bold"
+                            >
+                                <Megaphone className="w-3.5 h-3.5" /> RS
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => applyHcToTargets('KHAC', 'ticked')}
                                 className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-violet-100 hover:bg-violet-200 text-violet-950 border border-violet-300 font-bold"
                             >
@@ -220,6 +245,16 @@ export default function EmployeeDayEditorModal({
                             >
                                 <Trash2 className="w-3.5 h-3.5" /> Gỡ HC
                             </button>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1">
+                            <input
+                                type="text"
+                                value={customKhacName}
+                                onChange={e => handleCustomKhacChange(e.target.value)}
+                                placeholder='Tên gọi ca HC "Khác" (VD: Kiểm kê, Trực sảnh...)'
+                                className="flex-1 rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                            />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px] text-amber-900">
@@ -238,6 +273,14 @@ export default function EmployeeDayEditorModal({
                                 className="underline font-bold text-emerald-800 hover:text-emerald-950"
                             >
                                 Toàn bộ Thu ngân
+                            </button>
+                            <span>•</span>
+                            <button
+                                type="button"
+                                onClick={() => applyHcToTargets('ROADSHOW', 'all_working')}
+                                className="underline font-bold text-sky-800 hover:text-sky-950"
+                            >
+                                Toàn bộ RS
                             </button>
                             <span>•</span>
                             <button
@@ -298,7 +341,7 @@ export default function EmployeeDayEditorModal({
                                                 <span
                                                     className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${roleMeta.badgeClass}`}
                                                 >
-                                                    {roleMeta.shortLabel}
+                                                    {getAdminRoleDisplay(item.adminRole!, item.adminNote, true)}
                                                 </span>
                                             )}
 

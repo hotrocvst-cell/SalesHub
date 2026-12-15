@@ -3,8 +3,6 @@ import {
     Truck,
     Link2,
     Upload,
-    Plus,
-    X,
     Check,
     Copy,
     Download,
@@ -15,8 +13,7 @@ import {
     ExternalLink,
     RefreshCw,
     FileSpreadsheet,
-    Filter,
-    Trash2
+    RotateCcw
 } from 'lucide-react';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useExcelExportPermission } from '../../shared/hooks/useExcelExportPermission';
@@ -27,7 +24,12 @@ import {
     downloadReportCanvas,
     copyReportCanvasToClipboard
 } from '../../shared/utils/exportImage';
-import type { TransferExportRow, TransferFilterKeyword } from './types';
+import type {
+    TransferExportRow,
+    TransferFilterKeyword,
+    TransferFilterPreset,
+    TransferFilterTrashItem
+} from './types';
 import {
     parseNotificationMessage,
     parseTransferExcelBuffer,
@@ -37,9 +39,13 @@ import {
 import {
     TRANSFER_FILTER_TABLE_NAME,
     TRANSFER_FILTER_SQL_DDL,
+    MAX_TRASH_ITEMS,
     fetchTransferFilterConfig,
-    saveTransferFilterConfig
+    saveTransferFilterConfig,
+    saveTransferFilterPresets,
+    saveTransferFilterTrash
 } from './services/transferFilterService';
+import TransferFilterPanel, { type UndoBannerState } from './components/TransferFilterPanel';
 
 type ViewMode = 'table' | 'message';
 
@@ -49,6 +55,10 @@ export default function TransferExportPage() {
 
     // Cloud sync state cho cấu hình lọc ST
     const [keywords, setKeywords] = useState<TransferFilterKeyword[]>([]);
+    const [presets, setPresets] = useState<TransferFilterPreset[]>([]);
+    const [trash, setTrash] = useState<TransferFilterTrashItem[]>([]);
+    const [activePresetId, setActivePresetId] = useState<string | null>(null);
+    const [undoBanner, setUndoBanner] = useState<UndoBannerState | null>(null);
     const [storageType, setStorageType] = useState<'cloud' | 'local'>('cloud');
     const [syncStatus, setSyncStatus] = useState<'synced' | 'unsynced' | 'syncing' | 'error'>('synced');
     const [tableReady, setTableReady] = useState<boolean>(true);
@@ -56,7 +66,7 @@ export default function TransferExportPage() {
 
     // Input tin nhắn mẫu & file Excel
     const [rawMessage, setRawMessage] = useState<string>('');
-    const [keywordInput, setKeywordInput] = useState<string>('');
+    const [lastClearedMessage, setLastClearedMessage] = useState<string | null>(null);
     const [sourceFileName, setSourceFileName] = useState<string>('');
     const [rawRows, setRawRows] = useState<TransferExportRow[]>([]);
     const [isLoadingFile, setIsLoadingFile] = useState<boolean>(false);
@@ -72,13 +82,44 @@ export default function TransferExportPage() {
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const reportCaptureRef = useRef<HTMLDivElement | null>(null);
+    const undoTimerRef = useRef<number | null>(null);
 
     const parsedMessage = useMemo(() => parseNotificationMessage(rawMessage), [rawMessage]);
+    const actorName = currentUser?.full_name || currentUser?.employee_id || 'User';
+
+    const showUndoBanner = useCallback((message: string, onUndo: () => void) => {
+        if (undoTimerRef.current) {
+            window.clearTimeout(undoTimerRef.current);
+        }
+        setUndoBanner({ message, onUndo });
+        undoTimerRef.current = window.setTimeout(() => {
+            setUndoBanner(null);
+            undoTimerRef.current = null;
+        }, 10000);
+    }, []);
+
+    const dismissUndoBanner = useCallback(() => {
+        if (undoTimerRef.current) {
+            window.clearTimeout(undoTimerRef.current);
+            undoTimerRef.current = null;
+        }
+        setUndoBanner(null);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            if (undoTimerRef.current) {
+                window.clearTimeout(undoTimerRef.current);
+            }
+        };
+    }, []);
 
     const loadFilterConfig = useCallback(async () => {
         setSyncStatus('syncing');
         const res = await fetchTransferFilterConfig();
         setKeywords(res.keywords);
+        setPresets(res.presets);
+        setTrash(res.trash);
         setStorageType(res.storageType);
         setTableReady(res.tableReady);
         setLastSyncTime(res.updatedAt);
@@ -89,22 +130,48 @@ export default function TransferExportPage() {
         loadFilterConfig();
     }, [loadFilterConfig]);
 
-    const persistKeywords = useCallback(
-        async (nextKeywords: TransferFilterKeyword[]) => {
-            setKeywords(nextKeywords);
-            setSyncStatus('syncing');
-            const actor = currentUser?.full_name || currentUser?.employee_id || 'User';
-            const res = await saveTransferFilterConfig(nextKeywords, actor);
+    const applySyncResult = useCallback(
+        (res: { ok: boolean; tableReady: boolean; storageType: 'cloud' | 'local'; updatedAt: string }) => {
             setStorageType(res.storageType);
             setTableReady(res.tableReady);
             setLastSyncTime(res.updatedAt);
             setSyncStatus(res.ok ? 'synced' : 'unsynced');
         },
-        [currentUser]
+        []
     );
 
-    const handleAddKeywords = async () => {
-        const parts = keywordInput
+    const persistKeywords = useCallback(
+        async (nextKeywords: TransferFilterKeyword[]) => {
+            setKeywords(nextKeywords);
+            setSyncStatus('syncing');
+            const res = await saveTransferFilterConfig(nextKeywords, actorName);
+            applySyncResult(res);
+        },
+        [actorName, applySyncResult]
+    );
+
+    const persistPresets = useCallback(
+        async (nextPresets: TransferFilterPreset[]) => {
+            setPresets(nextPresets);
+            setSyncStatus('syncing');
+            const res = await saveTransferFilterPresets(nextPresets, actorName);
+            applySyncResult(res);
+        },
+        [actorName, applySyncResult]
+    );
+
+    const persistTrash = useCallback(
+        async (nextTrash: TransferFilterTrashItem[]) => {
+            const trimmed = nextTrash.slice(0, MAX_TRASH_ITEMS);
+            setTrash(trimmed);
+            const res = await saveTransferFilterTrash(trimmed, actorName);
+            applySyncResult(res);
+        },
+        [actorName, applySyncResult]
+    );
+
+    const handleAddKeywords = async (rawInput: string) => {
+        const parts = rawInput
             .split(/[\n,;\t]+/)
             .map((s) => s.trim())
             .filter(Boolean);
@@ -124,7 +191,6 @@ export default function TransferExportPage() {
             });
         }
 
-        setKeywordInput('');
         if (additions.length === 0) return;
         await persistKeywords([...keywords, ...additions]);
     };
@@ -135,8 +201,191 @@ export default function TransferExportPage() {
     };
 
     const handleRemoveKeyword = async (id: string) => {
-        const next = keywords.filter((k) => k.id !== id);
-        await persistKeywords(next);
+        const target = keywords.find((k) => k.id === id);
+        if (!target) return;
+
+        const previousKeywords = keywords;
+        const nextKeywords = keywords.filter((k) => k.id !== id);
+        const trashEntry: TransferFilterTrashItem = {
+            id: `trash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'keyword',
+            label: target.keyword,
+            keywords: [target],
+            deletedAt: new Date().toISOString(),
+            deletedBy: actorName
+        };
+        const nextTrash = [trashEntry, ...trash].slice(0, MAX_TRASH_ITEMS);
+
+        await Promise.all([persistKeywords(nextKeywords), persistTrash(nextTrash)]);
+
+        showUndoBanner(`Đã xóa cụm từ "${target.keyword}"`, async () => {
+            dismissUndoBanner();
+            await Promise.all([
+                persistKeywords(previousKeywords),
+                persistTrash(nextTrash.filter((t) => t.id !== trashEntry.id))
+            ]);
+        });
+    };
+
+    const handleClearAllKeywords = async () => {
+        if (keywords.length === 0) return;
+        const previousKeywords = keywords;
+        const trashEntry: TransferFilterTrashItem = {
+            id: `trash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'batch',
+            label: `Xóa tất cả (${keywords.length} cụm từ)`,
+            keywords: previousKeywords,
+            deletedAt: new Date().toISOString(),
+            deletedBy: actorName
+        };
+        const nextTrash = [trashEntry, ...trash].slice(0, MAX_TRASH_ITEMS);
+
+        await Promise.all([persistKeywords([]), persistTrash(nextTrash)]);
+
+        showUndoBanner(`Đã xóa toàn bộ ${previousKeywords.length} cụm từ`, async () => {
+            dismissUndoBanner();
+            await Promise.all([
+                persistKeywords(previousKeywords),
+                persistTrash(nextTrash.filter((t) => t.id !== trashEntry.id))
+            ]);
+        });
+    };
+
+    const handleSavePreset = async (name: string) => {
+        if (keywords.length === 0) return;
+        const nowIso = new Date().toISOString();
+        const existing = presets.find(
+            (p) => p.name.trim().toLowerCase() === name.trim().toLowerCase()
+        );
+        const clonedKeywords = keywords.map((k) => ({ ...k }));
+
+        if (existing) {
+            const nextPresets = presets.map((p) =>
+                p.id === existing.id
+                    ? { ...p, name, keywords: clonedKeywords, updatedAt: nowIso, updatedBy: actorName }
+                    : p
+            );
+            setActivePresetId(existing.id);
+            await persistPresets(nextPresets);
+            showFeedback(`Đã cập nhật bộ lọc "${name}"`);
+            return;
+        }
+
+        const newPreset: TransferFilterPreset = {
+            id: `preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            keywords: clonedKeywords,
+            updatedAt: nowIso,
+            updatedBy: actorName
+        };
+        setActivePresetId(newPreset.id);
+        await persistPresets([newPreset, ...presets]);
+        showFeedback(`Đã lưu bộ lọc "${name}"`);
+    };
+
+    const handleUpdatePreset = async (presetId: string) => {
+        const target = presets.find((p) => p.id === presetId);
+        if (!target || keywords.length === 0) return;
+        const nowIso = new Date().toISOString();
+        const nextPresets = presets.map((p) =>
+            p.id === presetId
+                ? {
+                      ...p,
+                      keywords: keywords.map((k) => ({ ...k })),
+                      updatedAt: nowIso,
+                      updatedBy: actorName
+                  }
+                : p
+        );
+        await persistPresets(nextPresets);
+        showFeedback(`Đã cập nhật bộ lọc "${target.name}"`);
+    };
+
+    const handleApplyPreset = async (preset: TransferFilterPreset) => {
+        const previousKeywords = keywords;
+        const previousPresetId = activePresetId;
+        const nextKeywords = preset.keywords.map((k) => ({ ...k }));
+
+        setActivePresetId(preset.id);
+        await persistKeywords(nextKeywords);
+
+        if (previousKeywords.length > 0 && previousPresetId !== preset.id) {
+            showUndoBanner(`Đã áp dụng bộ lọc "${preset.name}"`, async () => {
+                dismissUndoBanner();
+                setActivePresetId(previousPresetId);
+                await persistKeywords(previousKeywords);
+            });
+        }
+    };
+
+    const handleDeletePreset = async (presetId: string) => {
+        const target = presets.find((p) => p.id === presetId);
+        if (!target) return;
+
+        const previousPresets = presets;
+        const previousActiveId = activePresetId;
+        const nextPresets = presets.filter((p) => p.id !== presetId);
+        if (activePresetId === presetId) setActivePresetId(null);
+
+        const trashEntry: TransferFilterTrashItem = {
+            id: `trash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'preset',
+            label: `Bộ lọc: ${target.name} (${target.keywords.length} cụm từ)`,
+            preset: target,
+            deletedAt: new Date().toISOString(),
+            deletedBy: actorName
+        };
+        const nextTrash = [trashEntry, ...trash].slice(0, MAX_TRASH_ITEMS);
+
+        await Promise.all([persistPresets(nextPresets), persistTrash(nextTrash)]);
+
+        showUndoBanner(`Đã xóa bộ lọc "${target.name}"`, async () => {
+            dismissUndoBanner();
+            setActivePresetId(previousActiveId);
+            await Promise.all([
+                persistPresets(previousPresets),
+                persistTrash(nextTrash.filter((t) => t.id !== trashEntry.id))
+            ]);
+        });
+    };
+
+    const handleRestoreTrashItem = async (trashId: string) => {
+        const item = trash.find((t) => t.id === trashId);
+        if (!item) return;
+
+        const nextTrash = trash.filter((t) => t.id !== trashId);
+
+        if (item.type === 'preset') {
+            const exists = presets.some((p) => p.id === item.preset.id);
+            const nextPresets = exists
+                ? presets.map((p) => (p.id === item.preset.id ? item.preset : p))
+                : [item.preset, ...presets];
+            await Promise.all([persistPresets(nextPresets), persistTrash(nextTrash)]);
+            showFeedback(`Đã khôi phục bộ lọc "${item.preset.name}"`);
+            return;
+        }
+
+        const existingMap = new Map(
+            keywords.map((k) => [k.keyword.trim().toLowerCase(), k])
+        );
+        const merged = [...keywords];
+        for (const kw of item.keywords) {
+            const key = kw.keyword.trim().toLowerCase();
+            if (!existingMap.has(key)) {
+                merged.push({ ...kw });
+                existingMap.set(key, kw);
+            }
+        }
+        await Promise.all([persistKeywords(merged), persistTrash(nextTrash)]);
+        showFeedback(`Đã khôi phục ${item.keywords.length} cụm từ`);
+    };
+
+    const handleRemoveTrashItem = async (trashId: string) => {
+        await persistTrash(trash.filter((t) => t.id !== trashId));
+    };
+
+    const handleClearTrash = async () => {
+        await persistTrash([]);
     };
 
     const processExcelBuffer = useCallback(async (buffer: ArrayBuffer, labelName: string) => {
@@ -206,11 +455,6 @@ export default function TransferExportPage() {
     const exportTextMessage = useMemo(
         () => buildTransferExportMessage(groupedStores),
         [groupedStores]
-    );
-
-    const activeFilterCount = useMemo(
-        () => keywords.filter((k) => k.enabled && k.keyword.trim()).length,
-        [keywords]
     );
 
     const showFeedback = (msg: string, type: 'message' | 'image' | null = null) => {
@@ -349,14 +593,31 @@ export default function TransferExportPage() {
                                 <Link2 className="w-4 h-4 text-emerald-600" aria-hidden="true" />
                                 <span>Nguồn dữ liệu (Tin nhắn / File Excel)</span>
                             </h2>
-                            {rawMessage && (
+                            {rawMessage ? (
                                 <button
                                     type="button"
-                                    onClick={() => setRawMessage('')}
+                                    onClick={() => {
+                                        setLastClearedMessage(rawMessage);
+                                        setRawMessage('');
+                                    }}
                                     className="text-xs font-semibold text-slate-500 hover:text-slate-800"
                                 >
                                     Xóa tin nhắn
                                 </button>
+                            ) : (
+                                lastClearedMessage && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setRawMessage(lastClearedMessage);
+                                            setLastClearedMessage(null);
+                                        }}
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-800"
+                                    >
+                                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                                        <span>Khôi phục tin nhắn</span>
+                                    </button>
+                                )
                             )}
                         </div>
 
@@ -440,97 +701,26 @@ export default function TransferExportPage() {
                         )}
                     </section>
 
-                    {/* Khối 2: Cấu hình cụm từ lọc tên ST */}
-                    <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                                <Filter className="w-4 h-4 text-blue-600" aria-hidden="true" />
-                                <span>Lọc theo cụm từ trong tên ST</span>
-                            </h2>
-                            {keywords.length > 0 && (
-                                <span className="text-xs font-semibold text-slate-500">
-                                    Đang bật {activeFilterCount}/{keywords.length}
-                                </span>
-                            )}
-                        </div>
-
-                        <div className="flex gap-2 items-start">
-                            <textarea
-                                rows={2}
-                                value={keywordInput}
-                                onChange={(e) => setKeywordInput(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !e.shiftKey) {
-                                        e.preventDefault();
-                                        handleAddKeywords();
-                                    }
-                                }}
-                                placeholder="Dán danh sách mỗi dòng 1 cụm từ (vd: HCM_BRI), hoặc cách nhau dấu phẩy..."
-                                className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y"
-                            />
-                            <button
-                                type="button"
-                                onClick={handleAddKeywords}
-                                disabled={!keywordInput.trim()}
-                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0"
-                            >
-                                <Plus className="w-4 h-4" aria-hidden="true" />
-                                <span>Thêm</span>
-                            </button>
-                        </div>
-
-                        {keywords.length === 0 ? (
-                            <p className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl px-3 py-2.5">
-                                Chưa cấu hình cụm từ lọc — hệ thống đang hiển thị toàn bộ danh sách ST trong file.
-                            </p>
-                        ) : (
-                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-0.5">
-                                {keywords.map((item) => (
-                                    <div
-                                        key={item.id}
-                                        className={`inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                                            item.enabled
-                                                ? 'bg-blue-50 text-blue-900 border-blue-300'
-                                                : 'bg-slate-100 text-slate-500 border-slate-200 line-through'
-                                        }`}
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() => handleToggleKeyword(item.id)}
-                                            className="text-left hover:opacity-80"
-                                            title={item.enabled ? 'Bấm để tạm tắt lọc từ khóa này' : 'Bấm để bật lọc'}
-                                        >
-                                            {item.keyword}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveKeyword(item.id)}
-                                            aria-label={`Xóa từ khóa ${item.keyword}`}
-                                            className="p-0.5 rounded hover:bg-black/10"
-                                        >
-                                            <X className="w-3 h-3" aria-hidden="true" />
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-
-                        {keywords.length > 0 && (
-                            <div className="flex items-center justify-between pt-0.5 text-xs">
-                                <span className="text-slate-500">
-                                    Bấm vào chip để bật/tắt nhanh từ khóa
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => persistKeywords([])}
-                                    className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 font-semibold"
-                                >
-                                    <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                    <span>Xóa tất cả</span>
-                                </button>
-                            </div>
-                        )}
-                    </section>
+                    {/* Khối 2: Cấu hình cụm từ lọc tên ST, bộ lọc đã lưu & khôi phục */}
+                    <TransferFilterPanel
+                        keywords={keywords}
+                        presets={presets}
+                        trash={trash}
+                        activePresetId={activePresetId}
+                        undoBanner={undoBanner}
+                        onDismissUndo={dismissUndoBanner}
+                        onAddKeywords={handleAddKeywords}
+                        onToggleKeyword={handleToggleKeyword}
+                        onRemoveKeyword={handleRemoveKeyword}
+                        onClearAllKeywords={handleClearAllKeywords}
+                        onSavePreset={handleSavePreset}
+                        onUpdatePreset={handleUpdatePreset}
+                        onApplyPreset={handleApplyPreset}
+                        onDeletePreset={handleDeletePreset}
+                        onRestoreTrashItem={handleRestoreTrashItem}
+                        onRemoveTrashItem={handleRemoveTrashItem}
+                        onClearTrash={handleClearTrash}
+                    />
                 </div>
 
                 {/* Thanh tóm tắt & Nút hành động xuất */}
