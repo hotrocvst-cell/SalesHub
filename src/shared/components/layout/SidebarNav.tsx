@@ -416,6 +416,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/cv-xuat-chuyen-kho',
                 icon: Truck,
                 badge: '🚚 Mới'
+            },
+            {
+                name: 'Hợp đồng mua bán',
+                path: '/hop-dong-mua-ban',
+                icon: FileCheck,
+                badge: '📄 Mới'
             }
         ]
     },

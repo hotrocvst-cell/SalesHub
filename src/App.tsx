@@ -63,6 +63,7 @@ const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/I
 const WorkSchedulePage = lazy(() => import('./features/work-schedule/WorkSchedulePage'));
 const PromoProgramPage = lazy(() => import('./features/promo-program/PromoProgramPage'));
 const EmployeeUnitPricePage = lazy(() => import('./features/employee-health/EmployeeUnitPricePage'));
+const SalesContractPage = lazy(() => import('./features/sales-contract/SalesContractPage'));
 const TransferExportPage = lazy(() => import('./features/transfer-export/TransferExportPage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
@@ -347,6 +348,11 @@ export default function App() {
                                 <Route path="/chuong-trinh-pmh" element={
                                     <ProtectedRoute path="/chuong-trinh-pmh">
                                         <PromoProgramPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/hop-dong-mua-ban" element={
+                                    <ProtectedRoute path="/hop-dong-mua-ban">
+                                        <SalesContractPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/tro-ly-ai" element={

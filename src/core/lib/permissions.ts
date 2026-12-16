@@ -715,6 +715,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
+    {
+        page_key: 'hop_dong_mua_ban',
+        page_name: 'Hợp đồng mua bán',
+        path: '/hop-dong-mua-ban',
+        group_title: 'HỖ TRỢ CVST',
+        description: 'Soạn thảo, lưu trữ (tối đa 15 hồ sơ/user), quản lý danh bạ Bên Mua/Bên Bán theo vùng miền và in/xuất PDF 6 mẫu tài liệu hợp đồng chuẩn A4',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 19,
+        badge_enabled: true,
+        badge_icon: '📄',
+        badge_text: 'Mới',
+        badge_color: 'blue',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
     // HỆ THỐNG & CẤU HÌNH
     {
         page_key: 'cau_hinh_st_nv',
