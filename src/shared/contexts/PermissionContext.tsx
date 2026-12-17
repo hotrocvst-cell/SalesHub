@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { useAuth } from './AuthContext';
+import { getEffectiveAccountTier } from '../../core/lib/authService';
 import { supabase } from '../../core/lib/supabase';
 import { isStoreMatch } from '../../core/lib/formatters';
 import {
@@ -19,6 +20,7 @@ export interface PageAccessResult {
     isEnabled: boolean;
     roleAllowed: boolean;
     storeAllowed: boolean;
+    tierAllowed: boolean;
     page?: SystemPagePermission;
 }
 
@@ -96,6 +98,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
                 isEnabled: true,
                 roleAllowed: true,
                 storeAllowed: true,
+                tierAllowed: true,
                 page: permissions.find(p => p.path === '/')
             };
         }
@@ -126,6 +129,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
                 isEnabled: true,
                 roleAllowed: false,
                 storeAllowed: false,
+                tierAllowed: false,
                 page
             };
         }
@@ -134,7 +138,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
         if (isGuest) {
             if (!page) {
                 // Hỗ trợ route phụ / redirect
-                return { allowed: true, isEnabled: true, roleAllowed: true, storeAllowed: true };
+                return { allowed: true, isEnabled: true, roleAllowed: true, storeAllowed: true, tierAllowed: true };
             }
             const isEnabled = Boolean(page.is_enabled);
             const guestAllowed = Boolean(page.allow_guest);
@@ -143,6 +147,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
                 isEnabled,
                 roleAllowed: guestAllowed,
                 storeAllowed: true,
+                tierAllowed: true,
                 page
             };
         }
@@ -154,13 +159,14 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
                 isEnabled: true,
                 roleAllowed: isAdmin,
                 storeAllowed: true,
+                tierAllowed: isAdmin,
                 page
             };
         }
 
         if (!page) {
             // Route không nằm trong danh mục (ví dụ /bc-thang chuyển hướng sang /bc-thang/tong-quan)
-            return { allowed: true, isEnabled: true, roleAllowed: true, storeAllowed: true };
+            return { allowed: true, isEnabled: true, roleAllowed: true, storeAllowed: true, tierAllowed: true };
         }
 
         const isEnabled = Boolean(page.is_enabled);
@@ -183,9 +189,18 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
             );
         }
 
-        const allowed = isEnabled && roleAllowed && storeAllowed;
+        // 3. Phân quyền theo Hạng tài khoản (Account Tier: BASIC / VIP / PREMIUM)
+        const effectiveTier = getEffectiveAccountTier(currentUser);
+        const tierAllowed = Boolean(
+            isAdmin ||
+            !page.allowed_tiers ||
+            page.allowed_tiers.length === 0 ||
+            page.allowed_tiers.includes(effectiveTier)
+        );
 
-        return { allowed, isEnabled, roleAllowed, storeAllowed, page };
+        const allowed = isEnabled && roleAllowed && storeAllowed && tierAllowed;
+
+        return { allowed, isEnabled, roleAllowed, storeAllowed, tierAllowed, page };
     };
 
     const routeAudit = auditRouteCoverage(permissions);

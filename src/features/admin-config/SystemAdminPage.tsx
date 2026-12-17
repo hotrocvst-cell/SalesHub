@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '../../shared/contexts/PermissionContext';
-import { type UserRole } from '../../shared/contexts/AuthContext';
+import { type UserRole, type AccountTier } from '../../shared/contexts/AuthContext';
 import {
     SYSTEM_PAGE_PERMISSIONS_SQL,
     BADGE_MIGRATION_SQL,
@@ -55,7 +55,12 @@ import {
     ChevronDown,
     Edit3,
     FileSpreadsheet,
-    Lock
+    Lock,
+    Crown,
+    Star,
+    User,
+    Gift,
+    X
 } from 'lucide-react';
 
 export default function SystemAdminPage() {
@@ -321,6 +326,29 @@ export default function SystemAdminPage() {
         setHasChanges(true);
     };
 
+    // Bật / Tắt quyền truy cập theo Hạng tài khoản (Basic / VIP / Premium)
+    const handleToggleTier = (path: string, tier: AccountTier) => {
+        if (path === '/quan-tri-he-thong') return;
+        setPageList(prev => prev.map(p => {
+            if (p.path !== path) return p;
+            const currentTiers: AccountTier[] = (p.allowed_tiers && p.allowed_tiers.length > 0)
+                ? p.allowed_tiers
+                : ['BASIC', 'VIP', 'PREMIUM'];
+            const hasTier = currentTiers.includes(tier);
+            const nextTiers = hasTier
+                ? currentTiers.filter(t => t !== tier)
+                : [...currentTiers, tier];
+            // Nếu bỏ hết thì giữ nguyên hoặc nếu đủ cả 3 hạng thì đưa về undefined (tất cả hạng)
+            if (nextTiers.length === 0) {
+                showToast('⚠️ Mỗi trang cần ít nhất 1 hạng tài khoản được phép truy cập.');
+                return p;
+            }
+            const normalizedTiers = nextTiers.length === 3 ? undefined : nextTiers;
+            return { ...p, allowed_tiers: normalizedTiers };
+        }));
+        setHasChanges(true);
+    };
+
     // Bật / Tắt quyền truy cập cho Tài khoản Trải nghiệm (Guest Trial)
     const handleToggleGuest = (path: string) => {
         if (isGuestPathRestricted(path)) return;
@@ -461,80 +489,100 @@ export default function SystemAdminPage() {
     const disabledCount = pageList.length - activeCount;
 
     return (
-        <div className="p-4 sm:p-6 space-y-5 max-w-[1300px] mx-auto w-full">
+        <div className="p-3 sm:p-5 space-y-4 max-w-[1360px] mx-auto w-full min-w-0">
             {toastMessage && (
-                <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl text-xs font-bold flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200">
+                <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-[calc(100vw-2.5rem)]">
                     <span>{toastMessage}</span>
                 </div>
             )}
 
-            {/* Header Phân hệ */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-2xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
-                            <ShieldCheck className="w-5 h-5 text-amber-300" />
+            {/* Header & Thanh tác vụ điều hành */}
+            <header className="space-y-3 border-b border-slate-200 pb-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-xs shrink-0">
+                            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                         </div>
-                        <div>
-                            <h1 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                                <span>Quản Trị Hệ Thống & Phân Quyền Tính Năng</span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 font-extrabold tracking-wider uppercase">
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                                    Quản Trị Hệ Thống &amp; Phân Quyền
+                                </h1>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold tracking-wider uppercase shrink-0">
                                     Admin Only
                                 </span>
-                            </h1>
+                            </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                                Bật / Tạm ẩn và phân quyền truy cập từng trang.
+                                Bật/ẩn phân hệ, phân quyền vai trò, ST, hạng tài khoản và cấu hình sidebar.
                             </p>
                         </div>
                     </div>
+
+                    {/* Nhóm CTA chính */}
+                    <div className="flex items-center gap-2 flex-wrap shrink-0">
+                        {hasChanges && (
+                            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>Chưa lưu</span>
+                            </span>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={() => setIsApprovalModalOpen(true)}
+                            className="px-3 py-2 bg-white hover:bg-indigo-50 border border-slate-300 hover:border-indigo-300 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                            title="Xét duyệt các yêu cầu đăng ký tài khoản & khai báo ST mới"
+                        >
+                            <UserCheck className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                            <span>Xét Duyệt TK &amp; ST</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setIsAddPageModalOpen(true)}
+                            className="px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                            title="Đăng ký thêm trang hoặc phân hệ mới vào hệ thống"
+                        >
+                            <Plus className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                            <span>Thêm Trang</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleSave}
+                            disabled={isSaving}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-50 ${hasChanges
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                }`}
+                        >
+                            {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />}
+                            <span>{isSaving ? 'Đang lưu...' : 'Lưu lên Cloud'}</span>
+                        </button>
+                    </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                    {hasChanges && (
-                        <span className="text-[11px] font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5 animate-pulse">
-                            <AlertCircle className="w-3.5 h-3.5" /> Có thay đổi chưa lưu!
-                        </span>
-                    )}
-
+                {/* Thanh công cụ phụ trợ gọn */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
                     <button
                         type="button"
                         onClick={handleCheckCloud}
                         disabled={isCheckingCloud}
-                        className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 text-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                         title="Kiểm tra trạng thái kết nối tới bảng trên Cloud"
                     >
-                        <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isCheckingCloud ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isCheckingCloud ? 'animate-spin' : ''}`} aria-hidden="true" />
                         <span>{isCheckingCloud ? 'Đang kiểm tra...' : 'Kiểm tra Cloud'}</span>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => navigate('/quan-ly-tai-khoan')}
-                        className="px-3.5 py-2 bg-white hover:bg-blue-50 border border-slate-300 hover:border-blue-300 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 text-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
                         title="Quản lý danh sách tài khoản người dùng & Đặt lại mật khẩu"
                     >
-                        <Users className="w-3.5 h-3.5 text-blue-600" />
+                        <Users className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                         <span>Quản Lý Tài Khoản</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setIsApprovalModalOpen(true)}
-                        className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                        title="Xét duyệt các yêu cầu đăng ký tài khoản & khai báo ST mới"
-                    >
-                        <UserCheck className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Xét Duyệt Tài Khoản &amp; ST</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setIsAddPageModalOpen(true)}
-                        className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                        title="Đăng ký thêm trang hoặc phân hệ mới vào hệ thống"
-                    >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Thêm Trang Mới</span>
                     </button>
 
                     <button
@@ -543,30 +591,30 @@ export default function SystemAdminPage() {
                             setReorderModalTab('GROUPS');
                             setIsReorderModalOpen(true);
                         }}
-                        className="px-3.5 py-2 bg-white hover:bg-indigo-50 border border-slate-300 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 text-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
                         title="Sắp xếp lại thứ tự hiển thị các nhóm chức năng và các trang trên Sidebar"
                     >
-                        <MoveVertical className="w-3.5 h-3.5 text-indigo-600" />
+                        <MoveVertical className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
                         <span>Sắp Xếp Sidebar</span>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => setIsThemeModalOpen(true)}
-                        className="px-3.5 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-700 hover:to-amber-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 text-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
                         title="Đổi chủ đề Giáng Sinh, Tết Âm Lịch và quản trị giao diện toàn hệ thống"
                     >
-                        <Palette className="w-3.5 h-3.5 text-yellow-300" />
-                        <span>Chủ Đề & Giao Diện</span>
+                        <Palette className="w-3.5 h-3.5 text-rose-600" aria-hidden="true" />
+                        <span>Chủ Đề &amp; Giao Diện</span>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => setIsSqlModalOpen(true)}
-                        className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-slate-200/80 text-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
                         title="Xem mã SQL để tạo bảng lưu trữ trên Cloud"
                     >
-                        <Code className="w-3.5 h-3.5 text-indigo-600" />
+                        <Code className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
                         <span>Mã SQL</span>
                     </button>
 
@@ -574,163 +622,91 @@ export default function SystemAdminPage() {
                         type="button"
                         onClick={handleReset}
                         disabled={isSaving}
-                        className="px-3.5 py-2 bg-white hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-slate-700 hover:text-rose-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                        className="px-2.5 py-1.5 bg-slate-100/80 hover:bg-rose-50 text-slate-600 hover:text-rose-700 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                         title="Khôi phục ma trận về mặc định ban đầu"
                     >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Khôi phục mặc định</span>
                     </button>
-
-                    <button
-                        type="button"
-                        onClick={handleSave}
-                        disabled={isSaving}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50 ${hasChanges
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-400 animate-pulse'
-                            : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                            }`}
-                    >
-                        {isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
-                        <span>{isSaving ? 'ĐANG LƯU LÊN CLOUD...' : '☁️ LƯU LÊN CLOUD'}</span>
-                    </button>
                 </div>
-            </div>
+            </header>
 
-            {/* Banner trạng thái đồng bộ Cloud Supabase */}
-            {isSyncedWithSupabase ? (
-                <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-xs text-emerald-800 shadow-2xs">
-                    <div className="flex items-center gap-2.5">
-                        <span className="relative flex h-2.5 w-2.5 shrink-0">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                        </span>
-                        <span>
-                            <b>Cloud Realtime:</b> Dữ liệu được đồng bộ trực tuyến. Mọi thay đổi được lưu sẽ tự động cập nhật đến toàn bộ người dùng.
-                        </span>
-                    </div>
-                </div>
-            ) : (
-                <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-2xs">
-                    <div className="flex items-center gap-2.5">
-                        <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-                        <div>
-                            <span className="font-extrabold block">Đang lưu tạm tại bộ nhớ cục bộ (Local Cache)</span>
-                            <span className="text-amber-800 text-[11px]">
-                                Bảng <code className="bg-amber-100 px-1 py-0.2 rounded font-mono font-bold">system_page_permissions</code> chưa được tạo trên Cloud. Để lưu và đồng bộ ma trận phân quyền cho toàn hệ thống, vui lòng chạy lệnh SQL tạo bảng (chỉ mất 30 giây).
+            {/* Dải Trạng Thái Hợp Nhất: Cloud Sync + Route Audit + Thống Kê Nhanh */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs space-y-2.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                    {/* Cloud & Route Audit */}
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+                        {isSyncedWithSupabase ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                                <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                                <span>Cloud Realtime</span>
                             </span>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setIsSqlModalOpen(true)}
-                        className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
-                    >
-                        <Code className="w-3.5 h-3.5" />
-                        <span>Lấy Mã SQL Tạo Bảng</span>
-                    </button>
-                </div>
-            )}
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setIsSqlModalOpen(true)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold cursor-pointer transition"
+                                title="Bảng system_page_permissions chưa tạo trên Cloud. Nhấn để lấy mã SQL."
+                            >
+                                <Database className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                                <span>Local Cache (Chưa có bảng Cloud · Lấy SQL)</span>
+                            </button>
+                        )}
 
-            {/* Banner cảnh báo chưa có cột Badge Sidebar trên Cloud */}
-            {isSyncedWithSupabase && !hasBadgeColumnsOnCloud && (
-                <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-rose-500/10 border border-amber-300 rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-amber-950 shadow-sm animate-in fade-in duration-300">
-                    <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
-                            <Tag className="w-4 h-4 sm:w-5 sm:h-5" />
-                        </div>
-                        <div>
-                            <div className="font-extrabold text-amber-900 flex items-center gap-2 flex-wrap">
-                                <span>Cột Badge Sidebar Chưa Được Kích Hoạt Trên Cloud</span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-200/90 text-amber-900 font-black uppercase tracking-wider">
-                                    Cần Chạy 4 Dòng ALTER TABLE
-                                </span>
-                            </div>
-                            <p className="text-amber-800 text-[11px] mt-1 leading-relaxed">
-                                Dữ liệu huy hiệu Sidebar hiện tại đã được hệ thống lưu giữ an toàn trong trình duyệt máy này (F5 refresh không bị mất).
-                                Để huy hiệu tự động đồng bộ xuyên suốt sang điện thoại và các tài khoản khác, vui lòng chạy 4 dòng SQL vào <b>SQL Editor</b>.
-                            </p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                navigator.clipboard.writeText(BADGE_MIGRATION_SQL);
-                                showToast('📋 Đã sao chép 4 dòng SQL tạo cột Badge! Dán vào SQL Editor và nhấn RUN.');
-                            }}
-                            className="px-3 py-1.5 sm:px-3.5 sm:py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Copy 4 Dòng SQL Badge</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setSqlTab('BADGE');
-                                setIsSqlModalOpen(true);
-                            }}
-                            className="px-3 py-1.5 sm:px-3.5 sm:py-2 bg-white hover:bg-amber-50 border border-amber-300 text-amber-800 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                        >
-                            <Code className="w-3.5 h-3.5 text-amber-600" />
-                            <span>Xem Hướng Dẫn</span>
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {/* Khối Kiểm Soát Tính Toàn Vẹn Tuyến Đường (Route Audit & Registry Monitor) */}
-            <div className={`rounded-2xl p-4 border transition-all ${routeAudit.isFullyAudited
-                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900 shadow-2xs'
-                : 'bg-amber-50/90 border-amber-300 text-amber-950 shadow-sm'
-                }`}>
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${routeAudit.isFullyAudited ? 'bg-emerald-200/80 text-emerald-800' : 'bg-amber-200/90 text-amber-900'
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold ${routeAudit.isFullyAudited
+                            ? 'bg-slate-50 text-slate-700 border-slate-200'
+                            : 'bg-amber-50 text-amber-900 border-amber-300'
                             }`}>
-                            <ShieldCheck className="w-5 h-5 stroke-[2.5]" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-extrabold text-xs uppercase tracking-wider text-slate-500">
-                                    Kiểm Soát Tính Toàn Vẹn URL
-                                </span>
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${routeAudit.isFullyAudited
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-amber-500 text-white animate-pulse'
-                                    }`}>
-                                    {routeAudit.isFullyAudited
-                                        ? '✓ 100% HOÀN TOÀN ĐỒNG BỘ'
-                                        : `⚠️ CÒN ${routeAudit.unmanagedRoutes.length} TRANG CHƯA ĐĂNG KÝ`}
-                                </span>
-                            </div>
-                            <p className="text-xs mt-0.5 text-slate-700">
-                                Hệ thống có <b>{routeAudit.totalAppRoutes}</b> trang thực tế. Đã đăng ký quản trị:{' '}
-                                <b>{routeAudit.managedRoutesCount}/{routeAudit.totalAppRoutes}</b> ({routeAudit.coveragePercent}%).
-                            </p>
-                        </div>
+                            {routeAudit.isFullyAudited ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                            ) : (
+                                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="tabular-nums">
+                                Toàn vẹn URL: <b>{routeAudit.managedRoutesCount}/{routeAudit.totalAppRoutes}</b> ({routeAudit.coveragePercent}%)
+                            </span>
+                        </span>
+
+                        {!routeAudit.isFullyAudited && (
+                            <button
+                                type="button"
+                                onClick={handleSyncMissingRoutes}
+                                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition inline-flex items-center gap-1 cursor-pointer"
+                            >
+                                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Đồng bộ {routeAudit.unmanagedRoutes.length} trang thiếu</span>
+                            </button>
+                        )}
                     </div>
 
-                    {!routeAudit.isFullyAudited && (
-                        <button
-                            type="button"
-                            onClick={handleSyncMissingRoutes}
-                            className="px-3.5 py-1.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0 self-start md:self-auto cursor-pointer"
-                            title="Tự động bổ sung các trang còn thiếu vào danh sách phân quyền"
-                        >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>Đồng Bộ {routeAudit.unmanagedRoutes.length} Trang Thiếu</span>
-                        </button>
-                    )}
+                    {/* Chỉ số tóm tắt dạng inline gọn */}
+                    <div className="flex items-center gap-3 text-xs tabular-nums text-slate-600 shrink-0">
+                        <span className="inline-flex items-center gap-1">
+                            <Layers className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                            <span>Tổng: <b className="text-slate-900">{pageList.length}</b></span>
+                        </span>
+                        <span className="text-slate-300" aria-hidden="true">•</span>
+                        <span className="inline-flex items-center gap-1 text-emerald-700">
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Hiển thị: <b>{activeCount}</b></span>
+                        </span>
+                        <span className="text-slate-300" aria-hidden="true">•</span>
+                        <span className="inline-flex items-center gap-1 text-amber-700">
+                            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Tạm ẩn: <b>{disabledCount}</b></span>
+                        </span>
+                    </div>
                 </div>
 
-                {/* Danh sách các trang chưa được đăng ký vào Quản trị */}
+                {/* Danh sách trang thiếu nếu chưa đồng bộ 100% */}
                 {!routeAudit.isFullyAudited && (
-                    <div className="mt-3 pt-3 border-t border-amber-200/80 flex items-center gap-2 flex-wrap text-xs">
-                        <span className="font-bold text-[11px] text-amber-900 shrink-0">Các trang thiếu:</span>
+                    <div className="pt-2 border-t border-amber-200 flex items-center gap-1.5 flex-wrap text-xs">
+                        <span className="font-bold text-[11px] text-amber-900 shrink-0">Trang thiếu:</span>
                         {routeAudit.unmanagedRoutes.map(missing => (
                             <span
                                 key={missing.path}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold text-[11px] shadow-2xs"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-[11px]"
                             >
                                 <span>{missing.page_name}</span>
                                 <code className="text-[10px] text-amber-700 font-mono font-normal">({missing.path})</code>
@@ -738,90 +714,73 @@ export default function SystemAdminPage() {
                         ))}
                     </div>
                 )}
-            </div>
 
-            {/* Thống kê nhanh & Trạng thái đồng bộ */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
-                    <div>
-                        <div className="text-[11px] font-bold text-slate-400 uppercase">Kiểm soát trang</div>
-                        <div className="text-xl font-black text-slate-800">
-                            {pageList.length}/{routeAudit.totalAppRoutes} phân hệ
+                {/* Cảnh báo thiếu cột Badge Sidebar trên Cloud */}
+                {isSyncedWithSupabase && !hasBadgeColumnsOnCloud && (
+                    <div className="pt-2 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+                        <div className="flex items-center gap-2">
+                            <Tag className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                            <span>
+                                <b>Cột Badge Sidebar chưa kích hoạt trên Cloud.</b> Chạy 4 dòng <code className="font-mono bg-amber-100 px-1 rounded">ALTER TABLE</code> trong SQL Editor để đồng bộ đa thiết bị.
+                            </span>
                         </div>
-                        <div className={`text-[10px] font-bold ${routeAudit.isFullyAudited ? 'text-emerald-600' : 'text-amber-600'}`}>
-                            {routeAudit.coveragePercent}%
-                        </div>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-600">
-                        <Layers className="w-5 h-5" />
-                    </div>
-                </div>
-
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
-                    <div>
-                        <div className="text-[11px] font-bold text-emerald-600 uppercase">Đang mở hoạt động</div>
-                        <div className="text-xl font-black text-emerald-700">{activeCount} trang</div>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
-                        <Eye className="w-5 h-5" />
-                    </div>
-                </div>
-
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
-                    <div>
-                        <div className="text-[11px] font-bold text-amber-600 uppercase">Đang tạm ẩn / Bảo trì</div>
-                        <div className="text-xl font-black text-amber-700">{disabledCount} trang</div>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
-                        <EyeOff className="w-5 h-5" />
-                    </div>
-                </div>
-
-                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
-                    <div>
-                        <div className="text-[11px] font-bold text-slate-400 uppercase">Trạng thái dữ liệu</div>
-                        <div className="text-xs font-black flex items-center gap-1.5 mt-1">
-                            {isSyncedWithSupabase ? (
-                                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Đồng bộ Cloud
-                                </span>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => setIsSqlModalOpen(true)}
-                                    className="text-amber-700 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded-md border border-amber-200 flex items-center gap-1 transition cursor-pointer"
-                                    title="Nhấn để xem hướng dẫn tạo bảng trên Cloud"
-                                >
-                                    <Database className="w-3.5 h-3.5 text-amber-600" /> Lưu Local (Cần SQL)
-                                </button>
-                            )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    navigator.clipboard.writeText(BADGE_MIGRATION_SQL);
+                                    showToast('Đã sao chép 4 dòng SQL tạo cột Badge! Dán vào SQL Editor và nhấn RUN.');
+                                }}
+                                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                            >
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                <span>Copy SQL Badge</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSqlTab('BADGE');
+                                    setIsSqlModalOpen(true);
+                                }}
+                                className="px-2.5 py-1 bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer"
+                            >
+                                <Code className="w-3 h-3" aria-hidden="true" />
+                                <span>Hướng dẫn</span>
+                            </button>
                         </div>
                     </div>
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600">
-                        {isSyncedWithSupabase ? <Cloud className="w-5 h-5 text-emerald-600" /> : <Database className="w-5 h-5 text-amber-600" />}
-                    </div>
-                </div>
-            </div>
+                )}
+            </section>
 
             {/* Thanh Tìm kiếm & Lọc nhóm */}
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="relative w-full sm:max-w-xs">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+                <div className="relative w-full md:w-72 shrink-0">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" aria-hidden="true" />
                     <input
                         type="text"
-                        placeholder="Tìm theo tên trang hoặc URL..."
+                        placeholder="Tìm theo tên trang, nhóm hoặc URL..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full pl-9 pr-8 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
                     />
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            aria-label="Xóa từ khóa tìm kiếm"
+                        >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                    )}
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
+                <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                         type="button"
                         onClick={() => setSelectedGroup('ALL')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${selectedGroup === 'ALL'
-                            ? 'bg-indigo-600 text-white shadow-2xs'
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${selectedGroup === 'ALL'
+                            ? 'bg-indigo-600 text-white'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                     >
@@ -832,8 +791,8 @@ export default function SystemAdminPage() {
                             key={grp}
                             type="button"
                             onClick={() => setSelectedGroup(grp)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${selectedGroup === grp
-                                ? 'bg-indigo-600 text-white shadow-2xs'
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${selectedGroup === grp
+                                ? 'bg-indigo-600 text-white'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                 }`}
                         >
@@ -847,398 +806,390 @@ export default function SystemAdminPage() {
                             setReorderModalTab('GROUPS');
                             setIsReorderModalOpen(true);
                         }}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-indigo-50 border border-dashed border-indigo-300 text-indigo-700 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white hover:bg-indigo-50 border border-dashed border-indigo-300 text-indigo-700 transition cursor-pointer inline-flex items-center gap-1"
                         title="Sắp xếp lại thứ tự các nhóm chức năng"
                     >
-                        <MoveVertical className="w-3.5 h-3.5 text-indigo-600" />
+                        <MoveVertical className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
                         <span>Sắp xếp nhóm</span>
                     </button>
                 </div>
             </div>
 
-            {/* BẢNG MA TRẬN PHÂN QUYỀN */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-                <div className="overflow-x-auto no-scrollbar">
-                    <table className="w-full text-xs text-left min-w-[900px]">
-                        <thead className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black tracking-wider border-b border-slate-200">
-                            <tr>
-                                <th className="py-3 px-3 w-12 text-center">#</th>
-                                <th className="py-3 px-3 w-72">TÊN PHÂN HỆ / TRANG</th>
-                                <th className="py-3 px-3 w-40">NHÓM CHỨC NĂNG</th>
-                                <th className="py-3 px-3 w-28 text-center">TRẠNG THÁI</th>
-                                <th className="py-3 px-3 w-40 text-center bg-amber-50/80 text-amber-900 border-x border-amber-200/80">
-                                    🏷️ BADGE SIDEBAR
-                                </th>
-                                <th className="py-3 px-3 w-28 text-center bg-indigo-50/70 text-indigo-900 border-r border-indigo-100">
-                                    👑 QUẢN LÝ
-                                </th>
-                                <th className="py-3 px-3 w-28 text-center bg-blue-50/70 text-blue-900 border-r border-blue-100">
-                                    ⭐ TRƯỞNG CA
-                                </th>
-                                <th className="py-3 px-3 w-28 text-center bg-slate-50 text-slate-800 border-r border-slate-200">
-                                    👤 NHÂN VIÊN
-                                </th>
-                                <th className="py-3 px-3 w-32 text-center bg-amber-50/70 text-amber-900 border-r border-amber-100" title="Cấp quyền cho tài khoản trải nghiệm (Guest) truy cập trang này">
-                                    🎁 TRẢI NGHIỆM
-                                </th>
-                                <th className="py-3 px-3 w-36 text-center bg-violet-50/70 text-violet-900 border-r border-violet-100">
-                                    🏢 PHÂN QUYỀN ST
-                                </th>
-                                <th className="py-3 px-3 w-36 text-center bg-emerald-50/70 text-emerald-900 border-r border-emerald-100">
-                                    📥 XUẤT EXCEL
-                                </th>
-                                <th className="py-3 px-3 text-center">TÁC VỤ NHANH</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                            {filteredList.map((item, idx) => {
-                                const isAdminPage = item.path === '/quan-tri-he-thong';
-                                const hasQuanLy = item.allowed_roles.includes('QUAN_LY');
-                                const hasTruongCa = item.allowed_roles.includes('TRUONG_CA');
-                                const hasNhanVien = item.allowed_roles.includes('NHAN_VIEN');
+            {/* Trạng thái rỗng khi không có kết quả */}
+            {filteredList.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2.5">
+                    <Search className="w-7 h-7 text-slate-300 mx-auto" aria-hidden="true" />
+                    <div className="text-sm font-bold text-slate-700">
+                        Không tìm thấy phân hệ / trang nào phù hợp
+                    </div>
+                    <p className="text-xs text-slate-500">
+                        Thử thay đổi từ khóa tìm kiếm hoặc chọn lại nhóm chức năng.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setSearchQuery('');
+                            setSelectedGroup('ALL');
+                        }}
+                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                        Xóa bộ lọc
+                    </button>
+                </div>
+            ) : (
+                <>
+                    {/* BẢNG MA TRẬN PHÂN QUYỀN DESKTOP (XL+: Fit 100% chiều ngang, KHÔNG trượt ngang) */}
+                    <div className="hidden xl:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+                        <table className="w-full table-fixed text-xs text-left">
+                            <thead className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black tracking-wider border-b border-slate-200">
+                                <tr>
+                                    <th className="py-2.5 px-2 w-[54px] text-center">#</th>
+                                    <th className="py-2.5 px-3">PHÂN HỆ / TRANG &amp; NHÓM</th>
+                                    <th className="py-2.5 px-1 w-[46px] text-center bg-indigo-50/70 text-indigo-900 border-l border-indigo-100" title="Quyền Quản lý">
+                                        <span className="inline-flex flex-col items-center gap-0.5">
+                                            <Crown className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                                            <span>QL</span>
+                                        </span>
+                                    </th>
+                                    <th className="py-2.5 px-1 w-[46px] text-center bg-blue-50/70 text-blue-900 border-l border-blue-100" title="Quyền Trưởng ca">
+                                        <span className="inline-flex flex-col items-center gap-0.5">
+                                            <Star className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                                            <span>TC</span>
+                                        </span>
+                                    </th>
+                                    <th className="py-2.5 px-1 w-[46px] text-center bg-slate-50 text-slate-800 border-l border-slate-200" title="Quyền Nhân viên">
+                                        <span className="inline-flex flex-col items-center gap-0.5">
+                                            <User className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                                            <span>NV</span>
+                                        </span>
+                                    </th>
+                                    <th className="py-2.5 px-1 w-[52px] text-center bg-amber-50/70 text-amber-900 border-l border-amber-100" title="Tài khoản trải nghiệm (Guest)">
+                                        <span className="inline-flex flex-col items-center gap-0.5">
+                                            <Gift className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                                            <span>Guest</span>
+                                        </span>
+                                    </th>
+                                    <th className="py-2.5 px-2.5 w-[166px] text-center bg-violet-50/50 text-violet-900 border-l border-violet-100">
+                                        PHẠM VI ST &amp; HẠNG
+                                    </th>
+                                    <th className="py-2.5 px-2.5 w-[156px] text-center bg-emerald-50/50 text-emerald-900 border-l border-emerald-100">
+                                        BADGE &amp; EXCEL
+                                    </th>
+                                    <th className="py-2.5 px-2 w-[96px] text-center border-l border-slate-200">
+                                        TÁC VỤ
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                                {filteredList.map((item, idx) => {
+                                    const isAdminPage = item.path === '/quan-tri-he-thong';
+                                    const hasQuanLy = item.allowed_roles.includes('QUAN_LY');
+                                    const hasTruongCa = item.allowed_roles.includes('TRUONG_CA');
+                                    const hasNhanVien = item.allowed_roles.includes('NHAN_VIEN');
+                                    const isAllStores = !item.allowed_stores || item.allowed_stores.length === 0 || item.allowed_stores.includes('ALL');
+                                    const storeCount = item.allowed_stores?.length || 0;
+                                    const isBadgeEnabled = item.badge_enabled !== false;
+                                    const badgeIcon = item.badge_icon?.trim() || '';
+                                    const badgeText = item.badge_text?.trim() || '';
+                                    const hasBadgeContent = Boolean(badgeIcon || badgeText);
+                                    const fullBadgeStr = [badgeIcon, badgeText].filter(Boolean).join(' ');
+                                    const isExcelAllowed = Boolean(item.allow_excel_export);
+                                    const excelRoles = item.allowed_excel_roles || ['ADMIN'];
 
-                                return (
-                                    <tr
-                                        key={item.page_key || idx}
-                                        className={`hover:bg-indigo-50/30 transition ${!item.is_enabled ? 'bg-amber-50/40 opacity-75' : ''
-                                            }`}
-                                    >
-                                        {/* Số thứ tự & Di chuyển nhanh */}
-                                        <td className="py-2.5 px-1.5 text-center">
-                                            <div className="flex items-center justify-center gap-1">
-                                                <span className="font-mono font-bold text-xs text-slate-500 w-5 text-right">
-                                                    {item.order_index ?? idx + 1}
-                                                </span>
-                                                <div className="flex flex-col gap-0.5 ml-0.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleMovePage(item.path, 'UP')}
-                                                        disabled={idx === 0}
-                                                        title="Di chuyển lên trên 1 bậc"
-                                                        className="p-0.5 rounded hover:bg-indigo-100 text-slate-400 hover:text-indigo-600 disabled:opacity-20 disabled:pointer-events-none cursor-pointer transition"
-                                                    >
-                                                        <ChevronUp className="w-3 h-3" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleMovePage(item.path, 'DOWN')}
-                                                        disabled={idx === filteredList.length - 1}
-                                                        title="Di chuyển xuống dưới 1 bậc"
-                                                        className="p-0.5 rounded hover:bg-indigo-100 text-slate-400 hover:text-indigo-600 disabled:opacity-20 disabled:pointer-events-none cursor-pointer transition"
-                                                    >
-                                                        <ChevronDown className="w-3 h-3" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </td>
-
-                                        {/* Tên trang & URL */}
-                                        <td className="py-3 px-3">
-                                            <div className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5 flex-wrap">
-                                                <span>{item.page_name}</span>
-                                                {isAdminPage && (
-                                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 font-black">
-                                                        Admin
+                                    return (
+                                        <tr
+                                            key={item.page_key || idx}
+                                            className={`hover:bg-indigo-50/25 transition ${!item.is_enabled ? 'bg-amber-50/40 opacity-80' : ''}`}
+                                        >
+                                            {/* Số thứ tự & Di chuyển */}
+                                            <td className="py-2.5 px-1.5 text-center align-middle">
+                                                <div className="flex items-center justify-center gap-0.5">
+                                                    <span className="font-mono font-bold text-xs text-slate-500 w-5 text-right tabular-nums">
+                                                        {item.order_index ?? idx + 1}
                                                     </span>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedPageForEdit(item);
-                                                        setIsEditModalOpen(true);
-                                                    }}
-                                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
-                                                    title="Đổi tên hoặc mô tả phân hệ / trang này"
-                                                >
-                                                    <Edit3 className="w-3 h-3" />
-                                                </button>
-                                            </div>
-                                            <div className="font-mono text-[10px] text-indigo-600 mt-0.5">
-                                                {item.path}
-                                            </div>
-                                            {item.description && (
-                                                <div className="text-[11px] text-slate-400 truncate max-w-sm mt-0.5">
-                                                    {item.description}
-                                                </div>
-                                            )}
-                                        </td>
-
-                                        {/* Nhóm chức năng */}
-                                        <td className="py-3 px-3">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setSelectedPageForGroup(item);
-                                                    setIsGroupModalOpen(true);
-                                                }}
-                                                className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-300 transition cursor-pointer shadow-2xs"
-                                                title="Nhấn để đổi nhóm chức năng cho trang này"
-                                            >
-                                                <Layers className="w-3 h-3 text-slate-400 group-hover:text-indigo-600 transition" />
-                                                <span className="truncate max-w-[130px]">{item.group_title}</span>
-                                                <ChevronDown className="w-2.5 h-2.5 text-slate-400 group-hover:text-indigo-600 transition" />
-                                            </button>
-                                        </td>
-
-                                        {/* Bật / Tạm ẩn */}
-                                        <td className="py-3 px-3 text-center">
-                                            {isAdminPage ? (
-                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                                    ✓ Luôn Bật
-                                                </span>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleToggleStatus(item.path)}
-                                                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold transition cursor-pointer flex items-center gap-1 mx-auto ${item.is_enabled
-                                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
-                                                        : 'bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100'
-                                                        }`}
-                                                >
-                                                    {item.is_enabled ? (
-                                                        <>
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                                                            <span>Hiển thị</span>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
-                                                            <span>Tạm ẩn</span>
-                                                        </>
-                                                    )}
-                                                </button>
-                                            )}
-                                        </td>
-
-                                        {/* Cấu hình Badge Sidebar */}
-                                        <td className="py-3 px-3 text-center bg-amber-50/20 border-x border-amber-200/60">
-                                            {(() => {
-                                                const isEnabled = item.badge_enabled !== false;
-                                                const icon = item.badge_icon?.trim() || '';
-                                                const text = item.badge_text?.trim() || '';
-                                                const hasContent = Boolean(icon || text);
-                                                const fullBadgeStr = [icon, text].filter(Boolean).join(' ');
-
-                                                if (!hasContent) {
-                                                    return (
+                                                    <div className="flex flex-col">
                                                         <button
                                                             type="button"
-                                                            onClick={() => {
-                                                                setSelectedPageForBadge(item);
-                                                                setIsBadgeModalOpen(true);
-                                                            }}
-                                                            className="px-2 py-0.5 rounded text-[10px] font-bold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 border border-dashed border-indigo-300 transition cursor-pointer"
-                                                            title="Chưa cấu hình badge. Nhấn để thiết lập mới"
+                                                            onClick={() => handleMovePage(item.path, 'UP')}
+                                                            disabled={idx === 0}
+                                                            title="Di chuyển lên trên 1 bậc"
+                                                            aria-label="Di chuyển lên trên"
+                                                            className="p-0.5 rounded hover:bg-indigo-100 text-slate-400 hover:text-indigo-600 disabled:opacity-20 disabled:pointer-events-none cursor-pointer transition"
                                                         >
-                                                            + Thêm badge
+                                                            <ChevronUp className="w-3 h-3" aria-hidden="true" />
                                                         </button>
-                                                    );
-                                                }
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleMovePage(item.path, 'DOWN')}
+                                                            disabled={idx === filteredList.length - 1}
+                                                            title="Di chuyển xuống dưới 1 bậc"
+                                                            aria-label="Di chuyển xuống dưới"
+                                                            className="p-0.5 rounded hover:bg-indigo-100 text-slate-400 hover:text-indigo-600 disabled:opacity-20 disabled:pointer-events-none cursor-pointer transition"
+                                                        >
+                                                            <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </td>
 
-                                                if (!isEnabled) {
-                                                    return (
-                                                        <div className="inline-flex items-center gap-1 justify-center">
+                                            {/* Tên trang, URL, Nhóm & Trạng thái */}
+                                            <td className="py-2.5 px-3 align-middle min-w-0">
+                                                <div className="flex items-start justify-between gap-2 min-w-0">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+                                                            <span className="truncate">{item.page_name}</span>
+                                                            {isAdminPage && (
+                                                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 font-black shrink-0">
+                                                                    Admin
+                                                                </span>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onClick={() => {
-                                                                    setSelectedPageForBadge(item);
-                                                                    setIsBadgeModalOpen(true);
+                                                                    setSelectedPageForEdit(item);
+                                                                    setIsEditModalOpen(true);
                                                                 }}
-                                                                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-600 border border-slate-200 transition cursor-pointer inline-flex items-center gap-1"
-                                                                title="Badge đang bị ẩn trên Sidebar. Nhấn để chỉnh sửa / bật lại"
+                                                                className="p-0.5 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer shrink-0"
+                                                                title="Đổi tên hoặc mô tả phân hệ / trang này"
+                                                                aria-label={`Đổi tên ${item.page_name}`}
                                                             >
-                                                                <span>🚫 Đã ẩn</span>
-                                                                <span className="text-[9px] opacity-60">✏️</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleToggleBadgeEnabled(item.path)}
-                                                                className="p-1 rounded text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
-                                                                title="Bật lại hiển thị badge này"
-                                                            >
-                                                                <EyeOff className="w-3.5 h-3.5" />
+                                                                <Edit3 className="w-3 h-3" aria-hidden="true" />
                                                             </button>
                                                         </div>
-                                                    );
-                                                }
-
-                                                return (
-                                                    <div className="inline-flex items-center gap-1 justify-center">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setSelectedPageForBadge(item);
-                                                                setIsBadgeModalOpen(true);
-                                                            }}
-                                                            className={`px-2 py-0.5 rounded-md text-[10px] font-black tracking-tight transition cursor-pointer inline-flex items-center gap-1 shadow-2xs hover:scale-105 ${getBadgeStyles(item.badge_color, false)}`}
-                                                            title="Nhấn để tùy chỉnh badge, icon, text hoặc màu sắc"
-                                                        >
-                                                            <span>{fullBadgeStr}</span>
-                                                            <span className="text-[9px] opacity-60">✏️</span>
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleToggleBadgeEnabled(item.path)}
-                                                            className="p-1 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
-                                                            title="Tạm ẩn badge này trên sidebar"
-                                                        >
-                                                            <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                                                        </button>
+                                                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                                                            <code className="font-mono text-[10px] text-indigo-600 truncate max-w-[200px]">
+                                                                {item.path}
+                                                            </code>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedPageForGroup(item);
+                                                                    setIsGroupModalOpen(true);
+                                                                }}
+                                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 transition cursor-pointer"
+                                                                title="Nhấn để đổi nhóm chức năng"
+                                                            >
+                                                                <Layers className="w-2.5 h-2.5 text-slate-400 shrink-0" aria-hidden="true" />
+                                                                <span className="truncate max-w-[120px]">{item.group_title}</span>
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                );
-                                            })()}
-                                        </td>
 
-                                        {/* Quyền Quản Lý */}
-                                        <td className="py-3 px-3 text-center bg-indigo-50/30 border-x border-indigo-100">
-                                            {isAdminPage ? (
-                                                <span className="text-slate-300 text-xs font-bold">—</span>
-                                            ) : (
-                                                <input
-                                                    type="checkbox"
-                                                    checked={hasQuanLy}
-                                                    onChange={() => handleToggleRole(item.path, 'QUAN_LY')}
-                                                    className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
-                                                />
-                                            )}
-                                        </td>
+                                                    {/* Trạng thái Bật / Tạm ẩn */}
+                                                    <div className="shrink-0 pt-0.5">
+                                                        {isAdminPage ? (
+                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                                                                <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                                                                <span>Luôn bật</span>
+                                                            </span>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleStatus(item.path)}
+                                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 ${item.is_enabled
+                                                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100'
+                                                                    : 'bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100'
+                                                                    }`}
+                                                            >
+                                                                <span className={`w-1.5 h-1.5 rounded-full ${item.is_enabled ? 'bg-emerald-600' : 'bg-rose-600'}`} />
+                                                                <span>{item.is_enabled ? 'Hiển thị' : 'Tạm ẩn'}</span>
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </td>
 
-                                        {/* Quyền Trưởng Ca */}
-                                        <td className="py-3 px-3 text-center bg-blue-50/30 border-r border-blue-100">
-                                            {isAdminPage ? (
-                                                <span className="text-slate-300 text-xs font-bold">—</span>
-                                            ) : (
-                                                <input
-                                                    type="checkbox"
-                                                    checked={hasTruongCa}
-                                                    onChange={() => handleToggleRole(item.path, 'TRUONG_CA')}
-                                                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
-                                                />
-                                            )}
-                                        </td>
+                                            {/* Quyền Quản Lý */}
+                                            <td className="py-2.5 px-1 text-center align-middle bg-indigo-50/25 border-l border-indigo-100">
+                                                {isAdminPage ? (
+                                                    <span className="text-slate-300 font-bold">—</span>
+                                                ) : (
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasQuanLy}
+                                                        onChange={() => handleToggleRole(item.path, 'QUAN_LY')}
+                                                        aria-label={`Quyền Quản lý cho ${item.page_name}`}
+                                                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                                                    />
+                                                )}
+                                            </td>
 
-                                        {/* Quyền Nhân Viên */}
-                                        <td className="py-3 px-3 text-center bg-slate-50/50 border-r border-slate-200">
-                                            {isAdminPage ? (
-                                                <span className="text-slate-300 text-xs font-bold">—</span>
-                                            ) : (
-                                                <input
-                                                    type="checkbox"
-                                                    checked={hasNhanVien}
-                                                    onChange={() => handleToggleRole(item.path, 'NHAN_VIEN')}
-                                                    className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-500 cursor-pointer"
-                                                />
-                                            )}
-                                        </td>
+                                            {/* Quyền Trưởng Ca */}
+                                            <td className="py-2.5 px-1 text-center align-middle bg-blue-50/25 border-l border-blue-100">
+                                                {isAdminPage ? (
+                                                    <span className="text-slate-300 font-bold">—</span>
+                                                ) : (
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasTruongCa}
+                                                        onChange={() => handleToggleRole(item.path, 'TRUONG_CA')}
+                                                        aria-label={`Quyền Trưởng ca cho ${item.page_name}`}
+                                                        className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
+                                                    />
+                                                )}
+                                            </td>
 
-                                        {/* Quyền Tài Khoản Trải Nghiệm (Guest) */}
-                                        <td className="py-3 px-2 text-center bg-amber-50/20 border-r border-amber-100">
-                                            {isGuestPathRestricted(item.path) || isAdminPage ? (
-                                                <span className="text-slate-300 text-xs font-bold" title="Trang quản trị & cấu hình: Luôn khóa với tài khoản trải nghiệm">—</span>
-                                            ) : (
-                                                <label className="inline-flex items-center justify-center cursor-pointer">
+                                            {/* Quyền Nhân Viên */}
+                                            <td className="py-2.5 px-1 text-center align-middle bg-slate-50/50 border-l border-slate-200">
+                                                {isAdminPage ? (
+                                                    <span className="text-slate-300 font-bold">—</span>
+                                                ) : (
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasNhanVien}
+                                                        onChange={() => handleToggleRole(item.path, 'NHAN_VIEN')}
+                                                        aria-label={`Quyền Nhân viên cho ${item.page_name}`}
+                                                        className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-500 cursor-pointer"
+                                                    />
+                                                )}
+                                            </td>
+
+                                            {/* Quyền Guest */}
+                                            <td className="py-2.5 px-1 text-center align-middle bg-amber-50/20 border-l border-amber-100">
+                                                {isGuestPathRestricted(item.path) || isAdminPage ? (
+                                                    <span className="text-slate-300 font-bold" title="Trang quản trị & cấu hình: Luôn khóa với tài khoản trải nghiệm">—</span>
+                                                ) : (
                                                     <input
                                                         type="checkbox"
                                                         checked={Boolean(item.allow_guest)}
                                                         onChange={() => handleToggleGuest(item.path)}
+                                                        aria-label={`Quyền Trải nghiệm cho ${item.page_name}`}
+                                                        title={item.allow_guest ? 'Đang mở cho tài khoản trải nghiệm' : 'Đang khóa cho tài khoản trải nghiệm'}
                                                         className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500 cursor-pointer"
-                                                        title={item.allow_guest ? 'Đang mở cho tài khoản trải nghiệm (Nhấn để khóa)' : 'Đang khóa (Nhấn để cho phép tài khoản trải nghiệm xem)'}
                                                     />
-                                                </label>
-                                            )}
-                                        </td>
+                                                )}
+                                            </td>
 
-                                        {/* Phân Quyền Theo ST (Gói Chi Nhánh / Đơn Vị) */}
-                                        <td className="py-3 px-3 text-center bg-violet-50/20 border-r border-violet-100">
-                                            {isAdminPage ? (
-                                                <span className="text-slate-300 text-xs font-bold">—</span>
-                                            ) : (
-                                                (() => {
-                                                    const isAll = !item.allowed_stores || item.allowed_stores.length === 0 || item.allowed_stores.includes('ALL');
-                                                    const count = item.allowed_stores?.length || 0;
-                                                    return (
+                                            {/* Phạm vi ST & Hạng tài khoản */}
+                                            <td className="py-2.5 px-2 text-center align-middle bg-violet-50/15 border-l border-violet-100">
+                                                {isAdminPage ? (
+                                                    <span className="text-slate-300 font-bold">—</span>
+                                                ) : (
+                                                    <div className="flex flex-col items-center gap-1.5">
                                                         <button
                                                             type="button"
                                                             onClick={() => {
                                                                 setSelectedPageForStores(item);
                                                                 setIsStoreModalOpen(true);
                                                             }}
-                                                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold transition cursor-pointer inline-flex items-center gap-1 mx-auto ${isAll
-                                                                ? 'bg-slate-100 hover:bg-violet-100 text-slate-700 hover:text-violet-800 border border-slate-200 hover:border-violet-300'
-                                                                : 'bg-violet-600 hover:bg-violet-700 text-white shadow-2xs shadow-violet-200'
+                                                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 ${isAllStores
+                                                                ? 'bg-slate-100 hover:bg-violet-100 text-slate-700 hover:text-violet-800 border border-slate-200'
+                                                                : 'bg-violet-600 hover:bg-violet-700 text-white'
                                                                 }`}
-                                                            title={isAll ? 'Đang mở cho tất cả ST (Nhấn để giới hạn)' : `Chỉ định ${count} ST: ${item.allowed_stores?.join(', ')}`}
+                                                            title={isAllStores ? 'Đang mở cho tất cả ST (Nhấn để giới hạn)' : `Chỉ định ${storeCount} ST: ${item.allowed_stores?.join(', ')}`}
                                                         >
-                                                            <Building2 className="w-3 h-3" />
-                                                            <span>{isAll ? 'Tất cả ST' : `${count} ST`}</span>
+                                                            <Building2 className="w-2.5 h-2.5" aria-hidden="true" />
+                                                            <span>{isAllStores ? 'Tất cả ST' : `${storeCount} ST`}</span>
                                                         </button>
-                                                    );
-                                                })()
-                                            )}
-                                        </td>
+                                                        <div className="inline-flex items-center gap-0.5">
+                                                            {(['BASIC', 'VIP', 'PREMIUM'] as AccountTier[]).map(tier => {
+                                                                const isAllTiers = !item.allowed_tiers || item.allowed_tiers.length === 0;
+                                                                const active = isAllTiers || item.allowed_tiers!.includes(tier);
+                                                                const label = tier === 'BASIC' ? 'Basic' : tier === 'VIP' ? 'VIP' : 'Pro';
+                                                                const fullLabel = tier === 'BASIC' ? 'Basic' : tier === 'VIP' ? 'VIP' : 'Premium';
+                                                                return (
+                                                                    <button
+                                                                        key={tier}
+                                                                        type="button"
+                                                                        onClick={() => handleToggleTier(item.path, tier)}
+                                                                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border transition cursor-pointer ${active
+                                                                            ? tier === 'PREMIUM'
+                                                                                ? 'bg-purple-600 text-white border-purple-600'
+                                                                                : tier === 'VIP'
+                                                                                    ? 'bg-amber-500 text-white border-amber-500'
+                                                                                    : 'bg-slate-700 text-white border-slate-700'
+                                                                            : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
+                                                                            }`}
+                                                                        title={active ? `Đang mở hạng ${fullLabel} (Nhấn để tắt)` : `Đang khóa hạng ${fullLabel} (Nhấn để bật)`}
+                                                                    >
+                                                                        {label}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </td>
 
-                                        {/* Phân Quyền Xuất File Excel Theo Vai Trò */}
-                                        <td className="py-3 px-3 text-center bg-emerald-50/20 border-r border-emerald-100">
-                                            {(() => {
-                                                const isAllowed = Boolean(item.allow_excel_export);
-                                                const roles = item.allowed_excel_roles || ['ADMIN'];
-                                                const roleCount = roles.length;
-
-                                                if (!isAllowed) {
-                                                    return (
+                                            {/* Badge Sidebar & Xuất Excel */}
+                                            <td className="py-2.5 px-2 text-center align-middle bg-emerald-50/15 border-l border-emerald-100">
+                                                <div className="flex flex-col items-center gap-1.5">
+                                                    {/* Badge Sidebar */}
+                                                    {!hasBadgeContent ? (
                                                         <button
                                                             type="button"
                                                             onClick={() => {
-                                                                setSelectedPageForExcel(item);
-                                                                setIsExcelModalOpen(true);
+                                                                setSelectedPageForBadge(item);
+                                                                setIsBadgeModalOpen(true);
                                                             }}
-                                                            className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 hover:bg-emerald-50 text-slate-500 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                                                            title="Chức năng xuất Excel đang bị khóa. Nhấn để cấp quyền theo vai trò"
+                                                            className="px-2 py-0.5 rounded text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 border border-dashed border-indigo-300 transition cursor-pointer"
                                                         >
-                                                            <Lock className="w-3 h-3 text-slate-400" />
-                                                            <span>Đang khóa</span>
+                                                            + Thêm badge
                                                         </button>
-                                                    );
-                                                }
+                                                    ) : (
+                                                        <div className="inline-flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedPageForBadge(item);
+                                                                    setIsBadgeModalOpen(true);
+                                                                }}
+                                                                className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer truncate max-w-[104px] ${!isBadgeEnabled
+                                                                    ? 'bg-slate-100 text-slate-400 border border-slate-200 line-through'
+                                                                    : getBadgeStyles(item.badge_color, false)
+                                                                    }`}
+                                                                title={isBadgeEnabled ? `Badge: ${fullBadgeStr} (Nhấn để sửa)` : 'Badge đang ẩn (Nhấn để sửa)'}
+                                                            >
+                                                                {fullBadgeStr}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleBadgeEnabled(item.path)}
+                                                                className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                                                                title={isBadgeEnabled ? 'Tạm ẩn badge trên sidebar' : 'Bật lại badge'}
+                                                                aria-label={isBadgeEnabled ? 'Tạm ẩn badge' : 'Bật lại badge'}
+                                                            >
+                                                                {isBadgeEnabled ? <Eye className="w-3 h-3 text-emerald-600" aria-hidden="true" /> : <EyeOff className="w-3 h-3" aria-hidden="true" />}
+                                                            </button>
+                                                        </div>
+                                                    )}
 
-                                                return (
+                                                    {/* Xuất Excel */}
                                                     <button
                                                         type="button"
                                                         onClick={() => {
                                                             setSelectedPageForExcel(item);
                                                             setIsExcelModalOpen(true);
                                                         }}
-                                                        className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer inline-flex items-center gap-1 shadow-2xs shadow-emerald-200"
-                                                        title={`Đang mở xuất Excel cho ${roleCount} vai trò: ${roles.join(', ')}. Nhấn để chỉnh sửa.`}
+                                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 ${isExcelAllowed
+                                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                                            : 'bg-slate-100 hover:bg-emerald-50 text-slate-500 hover:text-emerald-700 border border-slate-200'
+                                                            }`}
+                                                        title={isExcelAllowed ? `Xuất Excel: ${excelRoles.join(', ')}` : 'Xuất Excel đang khóa'}
                                                     >
-                                                        <FileSpreadsheet className="w-3 h-3 text-emerald-100" />
-                                                        <span>{roleCount > 1 ? `${roleCount} vai trò` : 'Chỉ Admin'}</span>
+                                                        {isExcelAllowed ? (
+                                                            <>
+                                                                <FileSpreadsheet className="w-2.5 h-2.5" aria-hidden="true" />
+                                                                <span>{excelRoles.length > 1 ? `Excel (${excelRoles.length})` : 'Excel Admin'}</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                                                                <span>Khóa Excel</span>
+                                                            </>
+                                                        )}
                                                     </button>
-                                                );
-                                            })()}
-                                        </td>
+                                                </div>
+                                            </td>
 
-                                        {/* Tác vụ nhanh */}
-                                        <td className="py-3 px-3 text-center">
-                                            <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedPageForEdit(item);
-                                                        setIsEditModalOpen(true);
-                                                    }}
-                                                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                                                    title="Đổi tên hoặc mô tả phân hệ / trang này"
-                                                >
-                                                    <Edit3 className="w-2.5 h-2.5" />
-                                                    <span>Đổi tên</span>
-                                                </button>
+                                            {/* Tác vụ nhanh */}
+                                            <td className="py-2.5 px-1.5 text-center align-middle border-l border-slate-200">
                                                 {isAdminPage ? (
                                                     <span className="text-[10px] text-slate-400 font-semibold italic">
-                                                        Đặc quyền Admin
+                                                        Mặc định
                                                     </span>
                                                 ) : (
-                                                    <>
+                                                    <div className="flex flex-col gap-1">
                                                         <button
                                                             type="button"
                                                             onClick={() => handleGrantAll(item.path)}
@@ -1255,17 +1206,301 @@ export default function SystemAdminPage() {
                                                         >
                                                             Chỉ Quản lý
                                                         </button>
-                                                    </>
+                                                    </div>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {/* DANH SÁCH THẺ RESPONSIVE CHO MOBILE & TABLET (< XL, KHÔNG TRƯỢT NGANG) */}
+                    <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {filteredList.map((item, idx) => {
+                            const isAdminPage = item.path === '/quan-tri-he-thong';
+                            const hasQuanLy = item.allowed_roles.includes('QUAN_LY');
+                            const hasTruongCa = item.allowed_roles.includes('TRUONG_CA');
+                            const hasNhanVien = item.allowed_roles.includes('NHAN_VIEN');
+                            const isAllStores = !item.allowed_stores || item.allowed_stores.length === 0 || item.allowed_stores.includes('ALL');
+                            const storeCount = item.allowed_stores?.length || 0;
+                            const isBadgeEnabled = item.badge_enabled !== false;
+                            const badgeIcon = item.badge_icon?.trim() || '';
+                            const badgeText = item.badge_text?.trim() || '';
+                            const hasBadgeContent = Boolean(badgeIcon || badgeText);
+                            const fullBadgeStr = [badgeIcon, badgeText].filter(Boolean).join(' ');
+                            const isExcelAllowed = Boolean(item.allow_excel_export);
+                            const excelRoles = item.allowed_excel_roles || ['ADMIN'];
+
+                            return (
+                                <article
+                                    key={item.page_key || idx}
+                                    className={`bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs space-y-3 min-w-0 ${!item.is_enabled ? 'bg-amber-50/40 opacity-85' : ''}`}
+                                >
+                                    {/* Card Header: Thứ tự + Tên + Trạng thái */}
+                                    <div className="flex items-start justify-between gap-2 min-w-0">
+                                        <div className="flex items-start gap-2 min-w-0">
+                                            <div className="flex flex-col items-center shrink-0 pt-0.5">
+                                                <span className="font-mono font-bold text-xs text-slate-500 tabular-nums">
+                                                    #{item.order_index ?? idx + 1}
+                                                </span>
+                                                <div className="flex items-center gap-0.5 mt-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleMovePage(item.path, 'UP')}
+                                                        disabled={idx === 0}
+                                                        aria-label="Di chuyển lên"
+                                                        className="p-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-500 disabled:opacity-25 cursor-pointer"
+                                                    >
+                                                        <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleMovePage(item.path, 'DOWN')}
+                                                        disabled={idx === filteredList.length - 1}
+                                                        aria-label="Di chuyển xuống"
+                                                        className="p-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-500 disabled:opacity-25 cursor-pointer"
+                                                    >
+                                                        <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <h3 className="font-extrabold text-slate-900 text-sm leading-snug">
+                                                        {item.page_name}
+                                                    </h3>
+                                                    {isAdminPage && (
+                                                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 font-black">
+                                                            Admin
+                                                        </span>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSelectedPageForEdit(item);
+                                                            setIsEditModalOpen(true);
+                                                        }}
+                                                        className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                                                        aria-label={`Đổi tên ${item.page_name}`}
+                                                    >
+                                                        <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                                                    </button>
+                                                </div>
+                                                <code className="font-mono text-[11px] text-indigo-600 break-all block mt-0.5">
+                                                    {item.path}
+                                                </code>
+                                            </div>
+                                        </div>
+
+                                        <div className="shrink-0">
+                                            {isAdminPage ? (
+                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                                                    <Check className="w-3 h-3" aria-hidden="true" />
+                                                    <span>Luôn bật</span>
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleStatus(item.path)}
+                                                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 ${item.is_enabled
+                                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
+                                                        : 'bg-rose-50 text-rose-700 border border-rose-300'
+                                                        }`}
+                                                >
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${item.is_enabled ? 'bg-emerald-600' : 'bg-rose-600'}`} />
+                                                    <span>{item.is_enabled ? 'Hiển thị' : 'Tạm ẩn'}</span>
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Nhóm + Badge + Excel */}
+                                    <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedPageForGroup(item);
+                                                setIsGroupModalOpen(true);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold bg-slate-100 hover:bg-indigo-50 text-slate-700 border border-slate-200 cursor-pointer"
+                                        >
+                                            <Layers className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                                            <span>{item.group_title}</span>
+                                        </button>
+
+                                        {!hasBadgeContent ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedPageForBadge(item);
+                                                    setIsBadgeModalOpen(true);
+                                                }}
+                                                className="px-2 py-1 rounded-lg font-semibold text-indigo-600 border border-dashed border-indigo-300 cursor-pointer"
+                                            >
+                                                + Badge
+                                            </button>
+                                        ) : (
+                                            <div className="inline-flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedPageForBadge(item);
+                                                        setIsBadgeModalOpen(true);
+                                                    }}
+                                                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${!isBadgeEnabled
+                                                        ? 'bg-slate-100 text-slate-400 border border-slate-200 line-through'
+                                                        : getBadgeStyles(item.badge_color, false)
+                                                        }`}
+                                                >
+                                                    {fullBadgeStr}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleBadgeEnabled(item.path)}
+                                                    className="p-1 rounded-lg bg-slate-100 text-slate-500 cursor-pointer"
+                                                    aria-label={isBadgeEnabled ? 'Tạm ẩn badge' : 'Bật lại badge'}
+                                                >
+                                                    {isBadgeEnabled ? <Eye className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> : <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />}
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedPageForExcel(item);
+                                                setIsExcelModalOpen(true);
+                                            }}
+                                            className={`px-2 py-1 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer ${isExcelAllowed
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                                }`}
+                                        >
+                                            {isExcelAllowed ? <FileSpreadsheet className="w-3 h-3" aria-hidden="true" /> : <Lock className="w-3 h-3" aria-hidden="true" />}
+                                            <span>{isExcelAllowed ? (excelRoles.length > 1 ? `Excel (${excelRoles.length})` : 'Excel Admin') : 'Khóa Excel'}</span>
+                                        </button>
+                                    </div>
+
+                                    {/* Quyền vai trò: 4 ô đều nhau */}
+                                    {!isAdminPage && (
+                                        <>
+                                            <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
+                                                <label className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${hasQuanLy ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasQuanLy}
+                                                        onChange={() => handleToggleRole(item.path, 'QUAN_LY')}
+                                                        className="sr-only"
+                                                    />
+                                                    <span>Quản lý</span>
+                                                </label>
+                                                <label className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${hasTruongCa ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasTruongCa}
+                                                        onChange={() => handleToggleRole(item.path, 'TRUONG_CA')}
+                                                        className="sr-only"
+                                                    />
+                                                    <span>Trưởng ca</span>
+                                                </label>
+                                                <label className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${hasNhanVien ? 'bg-slate-200 border-slate-400 text-slate-900' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={hasNhanVien}
+                                                        onChange={() => handleToggleRole(item.path, 'NHAN_VIEN')}
+                                                        className="sr-only"
+                                                    />
+                                                    <span>Nhân viên</span>
+                                                </label>
+                                                {isGuestPathRestricted(item.path) ? (
+                                                    <div className="flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-400">
+                                                        <span>Guest: Khóa</span>
+                                                    </div>
+                                                ) : (
+                                                    <label className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${item.allow_guest ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={Boolean(item.allow_guest)}
+                                                            onChange={() => handleToggleGuest(item.path)}
+                                                            className="sr-only"
+                                                        />
+                                                        <span>Guest</span>
+                                                    </label>
                                                 )}
                                             </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+
+                                            {/* Phạm vi ST, Hạng TK & Tác vụ nhanh */}
+                                            <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSelectedPageForStores(item);
+                                                            setIsStoreModalOpen(true);
+                                                        }}
+                                                        className={`px-2 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${isAllStores
+                                                            ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                                            : 'bg-violet-600 text-white'
+                                                            }`}
+                                                    >
+                                                        <Building2 className="w-3 h-3" aria-hidden="true" />
+                                                        <span>{isAllStores ? 'Tất cả ST' : `${storeCount} ST`}</span>
+                                                    </button>
+
+                                                    <div className="inline-flex items-center gap-0.5">
+                                                        {(['BASIC', 'VIP', 'PREMIUM'] as AccountTier[]).map(tier => {
+                                                            const isAllTiers = !item.allowed_tiers || item.allowed_tiers.length === 0;
+                                                            const active = isAllTiers || item.allowed_tiers!.includes(tier);
+                                                            const label = tier === 'BASIC' ? 'Basic' : tier === 'VIP' ? 'VIP' : 'Pro';
+                                                            return (
+                                                                <button
+                                                                    key={tier}
+                                                                    type="button"
+                                                                    onClick={() => handleToggleTier(item.path, tier)}
+                                                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${active
+                                                                        ? tier === 'PREMIUM'
+                                                                            ? 'bg-purple-600 text-white border-purple-600'
+                                                                            : tier === 'VIP'
+                                                                                ? 'bg-amber-500 text-white border-amber-500'
+                                                                                : 'bg-slate-700 text-white border-slate-700'
+                                                                        : 'bg-white text-slate-400 border-slate-200'
+                                                                        }`}
+                                                                >
+                                                                    {label}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleGrantAll(item.path)}
+                                                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                                    >
+                                                        Cấp tất cả
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRestrictToManagers(item.path)}
+                                                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 cursor-pointer"
+                                                    >
+                                                        Chỉ QL
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                </article>
+                            );
+                        })}
+                    </div>
+                </>
+            )}
 
             {/* Modal Lệnh SQL Supabase */}
             {isSqlModalOpen && (

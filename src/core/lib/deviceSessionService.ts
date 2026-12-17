@@ -248,16 +248,40 @@ export async function registerDeviceSession(params: {
 
         // 3. Cập nhật lên Supabase Cloud
         if (targetId) {
+            const nowIso = newDeviceInfo.logged_in_at;
             const { error: updateErr } = await supabase
                 .from('user_profiles')
                 .update({
                     active_sessions: updatedSessions,
-                    updated_at: new Date().toISOString()
+                    updated_at: nowIso
                 })
                 .eq('id', targetId);
 
             if (updateErr) {
                 console.warn('Lỗi cập nhật active_sessions lên Supabase:', updateErr.message);
+            }
+
+            // 4. Ghi nhận lịch sử đăng nhập (last_login_at & login_count) - fallback an toàn nếu DB chưa thêm cột
+            try {
+                const { data: countRow } = await supabase
+                    .from('user_profiles')
+                    .select('login_count')
+                    .eq('id', targetId)
+                    .maybeSingle();
+
+                const currentCount = typeof countRow?.login_count === 'number'
+                    ? countRow.login_count
+                    : (Number(countRow?.login_count) || 0);
+
+                await supabase
+                    .from('user_profiles')
+                    .update({
+                        last_login_at: nowIso,
+                        login_count: currentCount + 1
+                    })
+                    .eq('id', targetId);
+            } catch {
+                // Bỏ qua nếu bảng user_profiles chưa chạy migration cột last_login_at / login_count
             }
         }
 
@@ -368,5 +392,85 @@ export async function terminateRemoteSession(params: {
         return !error;
     } catch {
         return false;
+    }
+}
+
+/**
+ * Cập nhật dấu thời gian truy cập gần nhất cho người dùng giữ phiên đăng nhập sẵn (localStorage / Supabase Auth)
+ * Chỉ ghi DB khi chưa có last_login_at hoặc đã qua ngày mới / quá 4 giờ để tránh spam request.
+ */
+export async function touchUserLoginTracking(params: {
+    userId: string;
+    deviceClass: DeviceClass;
+    activeSessions?: UserActiveSessions;
+}): Promise<void> {
+    const { userId, deviceClass, activeSessions } = params;
+    if (!userId) return;
+
+    try {
+        const now = new Date();
+        const nowIso = now.toISOString();
+
+        const { data: row, error: selErr } = await supabase
+            .from('user_profiles')
+            .select('last_login_at, login_count')
+            .eq('id', userId)
+            .maybeSingle();
+
+        // Nếu cột chưa tồn tại trên Supabase, bỏ qua nhẹ nhàng
+        if (selErr) return;
+
+        const prevIso = row?.last_login_at as string | null | undefined;
+        let shouldUpdate = !prevIso;
+        let isNewDay = !prevIso;
+
+        if (prevIso) {
+            const prevDate = new Date(prevIso);
+            if (!Number.isNaN(prevDate.getTime())) {
+                const diffHours = (now.getTime() - prevDate.getTime()) / (1000 * 60 * 60);
+                isNewDay =
+                    prevDate.getFullYear() !== now.getFullYear() ||
+                    prevDate.getMonth() !== now.getMonth() ||
+                    prevDate.getDate() !== now.getDate();
+                shouldUpdate = isNewDay || diffHours >= 4;
+            } else {
+                shouldUpdate = true;
+                isNewDay = true;
+            }
+        }
+
+        if (!shouldUpdate) return;
+
+        const currentCount = typeof row?.login_count === 'number'
+            ? row.login_count
+            : (Number(row?.login_count) || 0);
+
+        const updatePayload: Record<string, unknown> = {
+            last_login_at: nowIso,
+            login_count: isNewDay ? currentCount + 1 : Math.max(1, currentCount),
+            updated_at: nowIso
+        };
+
+        // Cập nhật kèm last_active_at trong active_sessions nếu thiết bị đang có slot
+        if (activeSessions && typeof activeSessions === 'object') {
+            const slotKey = deviceClass === 'MOBILE' ? 'mobile' : 'desktop';
+            const currentSlot = activeSessions[slotKey];
+            if (currentSlot) {
+                updatePayload.active_sessions = {
+                    ...activeSessions,
+                    [slotKey]: {
+                        ...currentSlot,
+                        last_active_at: nowIso
+                    }
+                };
+            }
+        }
+
+        await supabase
+            .from('user_profiles')
+            .update(updatePayload)
+            .eq('id', userId);
+    } catch {
+        // Bỏ qua lỗi mạng/offline
     }
 }

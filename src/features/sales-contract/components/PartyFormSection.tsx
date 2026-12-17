@@ -316,16 +316,6 @@ export default function PartyFormSection({
                                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 />
                             </div>
-                            <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">SwiftCode</label>
-                                <input
-                                    type="text"
-                                    value={value.swiftCode}
-                                    onChange={e => updateField('swiftCode', e.target.value)}
-                                    placeholder="VD: BFTVVNVX"
-                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
                         </>
                     )}
 

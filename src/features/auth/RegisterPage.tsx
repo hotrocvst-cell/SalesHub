@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth, type UserRole } from '../../shared/contexts/AuthContext';
 import { fetchStores, fetchEmployees, type StoreItem, type EmployeeItem, parseEmployeeRoleAndDept } from '../../core/lib/storage';
-import { ROLE_LABELS } from '../../core/lib/authService';
+import { ROLE_LABELS, checkEmployeeIdAlreadyRegistered } from '../../core/lib/authService';
 import { formatCapitalizeWords } from '../../core/lib/formatters';
 import SearchableStoreSelect from '../../shared/components/common/SearchableStoreSelect';
 import AccountStatusLookupModal from './components/AccountStatusLookupModal';
@@ -70,6 +70,7 @@ export default function RegisterPage() {
 
     const [errorMsg, setErrorMsg] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isCheckingEmpId, setIsCheckingEmpId] = useState(false);
     const [isLookupModalOpen, setIsLookupModalOpen] = useState(false);
 
     // Tải danh sách ST & nhân sự đã khai báo trong hệ thống
@@ -114,12 +115,13 @@ export default function RegisterPage() {
     }, [matchedEmployee]);
 
     // Chuyển sang bước 2
-    const handleProceedToStep2 = (e: React.FormEvent) => {
+    const handleProceedToStep2 = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMsg('');
 
         const formattedName = formatCapitalizeWords(fullName);
         setFullName(formattedName);
+        const cleanEmpId = employeeId.trim();
 
         if (!formattedName.trim()) {
             setErrorMsg('Vui lòng nhập Họ và tên của bạn!');
@@ -135,6 +137,21 @@ export default function RegisterPage() {
         }
         if (password !== confirmPassword) {
             setErrorMsg('Mật khẩu xác nhận không khớp!');
+            return;
+        }
+        if (!cleanEmpId) {
+            setErrorMsg('Vui lòng nhập Mã nhân viên!');
+            return;
+        }
+
+        setIsCheckingEmpId(true);
+        const dupCheck = await checkEmployeeIdAlreadyRegistered(cleanEmpId);
+        setIsCheckingEmpId(false);
+
+        if (dupCheck.exists) {
+            setErrorMsg(
+                `Mã nhân viên "${cleanEmpId}" đã được đăng ký tài khoản trước đó${dupCheck.existingProfile?.full_name ? ` (${dupCheck.existingProfile.full_name})` : ''}. Vui lòng đăng nhập hoặc dùng nút "Tra cứu" nếu quên thông tin!`
+            );
             return;
         }
 
@@ -347,15 +364,16 @@ export default function RegisterPage() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                        Mã nhân viên:
+                                        Mã nhân viên: <span className="text-rose-500">*</span>
                                     </label>
                                     <div className="relative">
                                         <BadgeHelp className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                                         <input
                                             type="text"
+                                            required
                                             value={employeeId}
                                             onChange={(e) => setEmployeeId(e.target.value)}
-                                            placeholder="ví dụ: 260732"
+                                            placeholder="ví dụ: 260732 (Bắt buộc)"
                                             className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition"
                                         />
                                     </div>
@@ -380,9 +398,10 @@ export default function RegisterPage() {
 
                             <button
                                 type="submit"
-                                className="w-full mt-3 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-blue-500/25 transition flex items-center justify-center gap-2 cursor-pointer"
+                                disabled={isCheckingEmpId}
+                                className="w-full mt-3 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-blue-500/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                             >
-                                <span>Tiếp Tục: Chọn ST &amp; Vai Trò</span>
+                                <span>{isCheckingEmpId ? 'Đang kiểm tra mã NV...' : 'Tiếp Tục: Chọn ST & Vai Trò'}</span>
                                 <ChevronRight className="w-4 h-4" />
                             </button>
                         </form>

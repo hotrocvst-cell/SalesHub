@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Outlet, useLocation, Navigate, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { ACCOUNT_TIER_LABELS, getEffectiveAccountTier } from '../../../core/lib/authService';
 import { useSystemTheme } from '../../contexts/ThemeContext';
 import RolePermissionModal from '../../../features/store-management/components/RolePermissionModal';
 import NotificationBell from '../../../features/auth/components/NotificationBell';
@@ -26,7 +27,9 @@ import {
     RotateCcw,
     Palette,
     Smartphone,
-    Monitor
+    Monitor,
+    Crown,
+    Sparkles
 } from 'lucide-react';
 import GuestTrialNoticeBanner from './GuestTrialNoticeBanner';
 
@@ -383,9 +386,33 @@ export default function MainLayout() {
                                         <span className="text-[10px] leading-tight opacity-75 font-semibold hidden sm:inline">
                                             {currentUser.role_title}
                                         </span>
-                                        <span className="text-xs font-black truncate max-w-[120px]">
-                                            {currentUser.full_name}
-                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-xs font-black truncate max-w-[110px]">
+                                                {currentUser.full_name}
+                                            </span>
+                                            {(() => {
+                                                const tier = getEffectiveAccountTier(currentUser);
+                                                const expText = tier !== 'BASIC' && currentUser.tier_expires_at
+                                                    ? ` (HSD: ${new Date(currentUser.tier_expires_at).toLocaleDateString('vi-VN')})`
+                                                    : '';
+                                                return (
+                                                    <span
+                                                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide inline-flex items-center gap-0.5 shrink-0 ${
+                                                            tier === 'PREMIUM'
+                                                                ? 'bg-purple-600 text-white'
+                                                                : tier === 'VIP'
+                                                                    ? 'bg-amber-500 text-white'
+                                                                    : 'bg-slate-200 text-slate-700'
+                                                        }`}
+                                                        title={`Hạng tài khoản: ${ACCOUNT_TIER_LABELS[tier]}${expText}`}
+                                                    >
+                                                        {tier === 'PREMIUM' && <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                        {tier === 'VIP' && <Crown className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                        <span>{ACCOUNT_TIER_LABELS[tier]}</span>
+                                                    </span>
+                                                );
+                                            })()}
+                                        </div>
                                     </div>
                                 </button>
                             ) : (
@@ -398,7 +425,11 @@ export default function MainLayout() {
                                             ? 'bg-blue-50 border-blue-300 text-blue-900'
                                             : 'bg-slate-100 border-slate-300 text-slate-700'
                                     }`}
-                                    title={`${currentUser.role_title}: ${currentUser.full_name}`}
+                                    title={`${currentUser.role_title}: ${currentUser.full_name} • Hạng ${ACCOUNT_TIER_LABELS[getEffectiveAccountTier(currentUser)]}${
+                                        getEffectiveAccountTier(currentUser) !== 'BASIC' && currentUser.tier_expires_at
+                                            ? ` (HSD: ${new Date(currentUser.tier_expires_at).toLocaleDateString('vi-VN')})`
+                                            : ''
+                                    }`}
                                 >
                                     <span className="text-sm">
                                         {currentUser.role === 'QUAN_LY' ? '👑' : currentUser.role === 'TRUONG_CA' ? '⭐' : '👤'}
@@ -407,9 +438,29 @@ export default function MainLayout() {
                                         <span className="text-[10px] leading-tight opacity-75 font-semibold hidden sm:inline">
                                             {currentUser.role_title}
                                         </span>
-                                        <span className="text-xs font-black truncate max-w-[120px]">
-                                            {currentUser.full_name}
-                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-xs font-black truncate max-w-[110px]">
+                                                {currentUser.full_name}
+                                            </span>
+                                            {(() => {
+                                                const tier = getEffectiveAccountTier(currentUser);
+                                                return (
+                                                    <span
+                                                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wide inline-flex items-center gap-0.5 shrink-0 ${
+                                                            tier === 'PREMIUM'
+                                                                ? 'bg-purple-600 text-white'
+                                                                : tier === 'VIP'
+                                                                    ? 'bg-amber-500 text-white'
+                                                                    : 'bg-slate-200 text-slate-700'
+                                                        }`}
+                                                    >
+                                                        {tier === 'PREMIUM' && <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                        {tier === 'VIP' && <Crown className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                        <span>{ACCOUNT_TIER_LABELS[tier]}</span>
+                                                    </span>
+                                                );
+                                            })()}
+                                        </div>
                                     </div>
                                 </div>
                             )}

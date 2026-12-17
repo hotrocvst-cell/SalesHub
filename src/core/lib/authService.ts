@@ -5,6 +5,36 @@ export { SQL_ADD_ACTIVE_SESSIONS_COLUMN } from './deviceSessionService';
 
 export type UserRole = 'ADMIN' | 'QUAN_LY' | 'TRUONG_CA' | 'NHAN_VIEN';
 export type UserAccountStatus = 'PENDING_ONBOARDING' | 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED';
+export type AccountTier = 'BASIC' | 'VIP' | 'PREMIUM';
+
+export const ACCOUNT_TIER_LABELS: Record<AccountTier, string> = {
+    BASIC: 'Basic',
+    VIP: 'VIP',
+    PREMIUM: 'Premium'
+};
+
+export function normalizeAccountTier(tier?: string | null): AccountTier {
+    const upper = String(tier || '').trim().toUpperCase();
+    if (upper === 'VIP' || upper === 'PREMIUM') return upper;
+    return 'BASIC';
+}
+
+export function isAccountTierExpired(tier?: AccountTier | string | null, expiresAt?: string | null): boolean {
+    const normalized = normalizeAccountTier(tier);
+    if (normalized === 'BASIC' || !expiresAt) return false;
+    const expTime = new Date(expiresAt).getTime();
+    if (Number.isNaN(expTime)) return false;
+    return expTime <= Date.now();
+}
+
+export function getEffectiveAccountTier(user?: { account_tier?: AccountTier | string | null; tier_expires_at?: string | null } | null): AccountTier {
+    if (!user) return 'BASIC';
+    const normalized = normalizeAccountTier(user.account_tier);
+    if (isAccountTierExpired(normalized, user.tier_expires_at)) {
+        return 'BASIC';
+    }
+    return normalized;
+}
 
 export interface UserProfile {
     id: string;
@@ -23,7 +53,11 @@ export interface UserProfile {
     rejection_reason?: string;
     is_guest?: boolean;
     guest_expires_at?: string;
+    account_tier?: AccountTier;
+    tier_expires_at?: string | null;
     active_sessions?: UserActiveSessions;
+    last_login_at?: string | null;
+    login_count?: number;
     created_at: string;
     updated_at: string;
 }
@@ -98,7 +132,11 @@ ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS accessible_stores JSON
 ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS department TEXT;
 ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS is_guest BOOLEAN DEFAULT false;
 ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS guest_expires_at TIMESTAMPTZ;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS account_tier TEXT NOT NULL DEFAULT 'BASIC';
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS tier_expires_at TIMESTAMPTZ DEFAULT NULL;
 ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS active_sessions JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS login_count INTEGER DEFAULT 0;
 ALTER TABLE public.user_approval_requests ADD COLUMN IF NOT EXISTS department TEXT;
 ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS department TEXT;
 
@@ -154,6 +192,10 @@ CREATE POLICY "Allow all system_notifications" ON public.system_notifications FO
 `;
 
 export const SQL_ADD_ACCESSIBLE_STORES_COLUMN = `ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS accessible_stores JSONB DEFAULT '[]'::jsonb;`;
+
+export const SQL_ADD_ACCOUNT_TIER_COLUMNS = `-- Thêm cột phân hạng tài khoản (Basic / VIP / Premium) & thời hạn hết hạn
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS account_tier TEXT NOT NULL DEFAULT 'BASIC';
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS tier_expires_at TIMESTAMPTZ DEFAULT NULL;`;
 
 /**
  * Kiểm tra xem bảng user_profiles trên Supabase đã có cột accessible_stores (JSONB) chưa
@@ -235,6 +277,10 @@ export function parseRawUserProfile(item: any): UserProfile {
         }
     }
 
+    const rawTier = normalizeAccountTier(item.account_tier);
+    const tierExpired = isAccountTierExpired(rawTier, item.tier_expires_at);
+    const effectiveTier: AccountTier = tierExpired ? 'BASIC' : rawTier;
+
     return {
         id: item.id,
         auth_user_id: item.auth_user_id,
@@ -252,7 +298,11 @@ export function parseRawUserProfile(item: any): UserProfile {
         rejection_reason: cleanRejection,
         is_guest: item.is_guest,
         guest_expires_at: item.guest_expires_at,
+        account_tier: effectiveTier,
+        tier_expires_at: tierExpired ? null : (item.tier_expires_at || null),
         active_sessions: activeSessions,
+        last_login_at: item.last_login_at || null,
+        login_count: typeof item.login_count === 'number' ? item.login_count : (Number(item.login_count) || 0),
         created_at: item.created_at || new Date().toISOString(),
         updated_at: item.updated_at || new Date().toISOString()
     };
@@ -430,6 +480,41 @@ export async function getUserProfile(userIdOrEmail: string): Promise<UserProfile
     }
 
     return null;
+}
+
+/**
+ * Kiểm tra xem Mã nhân viên đã được đăng ký tài khoản trong hệ thống (user_profiles) trước đó chưa.
+ * Lưu ý: Chỉ kiểm tra trong user_profiles (tài khoản đã đăng ký), không chặn bảng employees (danh sách nhân sự ST để auto-fill).
+ */
+export async function checkEmployeeIdAlreadyRegistered(
+    employeeId: string
+): Promise<{ exists: boolean; existingProfile?: UserProfile }> {
+    const cleanId = (employeeId || '').trim();
+    if (!cleanId) return { exists: false };
+
+    try {
+        const { data, error } = await supabase
+            .from('user_profiles')
+            .select('*')
+            .ilike('employee_id', cleanId)
+            .limit(1);
+
+        if (!error && data && data.length > 0) {
+            return { exists: true, existingProfile: parseRawUserProfile(data[0]) };
+        }
+    } catch {
+        // Fallback sang local cache nếu offline
+    }
+
+    const locals = getLocalProfiles();
+    const localMatch = locals.find(
+        (u) => (u.employee_id || '').trim().toLowerCase() === cleanId.toLowerCase()
+    );
+    if (localMatch) {
+        return { exists: true, existingProfile: localMatch };
+    }
+
+    return { exists: false };
 }
 
 // ==========================================
@@ -1265,7 +1350,11 @@ export async function sendPasswordResetEmail(
 ): Promise<{ success: boolean; error?: string }> {
     try {
         const cleanEmail = email.trim().toLowerCase();
-        const targetUrl = redirectTo || (typeof window !== 'undefined' ? `${window.location.origin}/dat-lai-mat-khau` : 'http://localhost:5173/dat-lai-mat-khau');
+        const envPublicUrl = (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined)?.trim().replace(/\/+$/, '');
+        const runtimeOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+        const isLocalOrigin = !runtimeOrigin || runtimeOrigin.includes('localhost') || runtimeOrigin.includes('127.0.0.1');
+        const resolvedBaseUrl = (isLocalOrigin && envPublicUrl) ? envPublicUrl : (runtimeOrigin || 'http://localhost:5173');
+        const targetUrl = redirectTo || `${resolvedBaseUrl}/dat-lai-mat-khau`;
 
         const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
             redirectTo: targetUrl
@@ -1485,6 +1574,12 @@ export async function adminUpdateUserProfile(
             if (updated.guest_expires_at !== undefined) {
                 updatePayload.guest_expires_at = updated.guest_expires_at;
             }
+            if (updated.account_tier !== undefined) {
+                updatePayload.account_tier = normalizeAccountTier(updated.account_tier);
+            }
+            if (updated.tier_expires_at !== undefined) {
+                updatePayload.tier_expires_at = updated.tier_expires_at;
+            }
 
             const { error: updateErr } = await supabase
                 .from('user_profiles')
@@ -1497,6 +1592,8 @@ export async function adminUpdateUserProfile(
                 delete updatePayload.accessible_stores;
                 delete updatePayload.is_guest;
                 delete updatePayload.guest_expires_at;
+                delete updatePayload.account_tier;
+                delete updatePayload.tier_expires_at;
                 storageMode = 'FALLBACK';
 
                 if (updated.status !== 'REJECTED' && updated.accessible_stores !== undefined) {

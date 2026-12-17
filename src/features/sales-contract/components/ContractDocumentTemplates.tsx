@@ -806,13 +806,12 @@ export function PaymentRequestTemplate({ meta, seller, buyer, items }: DocumentR
                 <div>✓ &nbsp; Chủ tài khoản : <b>{displayOrBlank(seller.companyName)}</b></div>
                 <div>✓ &nbsp; Số tài khoản : {displayOrBlank(seller.bankAccount, '...')}</div>
                 <div>✓ &nbsp; Ngân hàng : {displayOrBlank(seller.bankName, '..........')}</div>
-                <div>✓ &nbsp; SwiftCode : {displayOrBlank(seller.swiftCode, '......')}</div>
             </div>
 
             <p className="mb-2">
                 {displayOrBlank(seller.companyName, 'Công ty Cổ Phần ...........')} rất mong nhận được sự hợp tác và hân hạnh phục vụ Quý Công ty.
             </p>
-            <p className="mb-4">Trân trọng kính chào ./.</p>
+            <p className="mb-4">Trân trọng kính chào.</p>
 
             <div className="flex justify-end avoid-break pb-16">
                 <div className="text-center min-w-[260px]">

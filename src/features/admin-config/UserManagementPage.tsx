@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth, type UserRole, type UserAccountStatus } from '../../shared/contexts/AuthContext';
+import { useAuth, type UserRole, type UserAccountStatus, type AccountTier } from '../../shared/contexts/AuthContext';
 import {
     fetchAllUserProfiles,
     adminResetPassword,
@@ -14,7 +14,9 @@ import {
     syncLocalProfilesToCloud,
     AUTH_SYSTEM_SQL,
     type UserProfile,
-    ROLE_LABELS
+    ROLE_LABELS,
+    ACCOUNT_TIER_LABELS,
+    getEffectiveAccountTier
 } from '../../core/lib/authService';
 import {
     fetchStores,
@@ -61,8 +63,97 @@ import {
     Sparkles,
     Smartphone,
     Monitor,
-    LogOut
+    LogOut,
+    Activity,
+    ArrowUpDown
 } from 'lucide-react';
+
+type LoginFrequencyTier = 'TODAY' | 'RECENT' | 'OCCASIONAL' | 'INACTIVE' | 'NEVER';
+
+interface UserLoginTrackingInfo {
+    lastLoginAt: string | null;
+    lastLoginMs: number | null;
+    daysSince: number | null;
+    relativeLabel: string;
+    formattedDateTime: string | null;
+    tier: LoginFrequencyTier;
+    loginCount: number;
+}
+
+function getUserLoginTrackingInfo(u: UserProfile): UserLoginTrackingInfo {
+    const candidates: string[] = [];
+    if (u.last_login_at) candidates.push(u.last_login_at);
+    if (u.active_sessions?.mobile?.last_active_at) candidates.push(u.active_sessions.mobile.last_active_at);
+    if (u.active_sessions?.mobile?.logged_in_at) candidates.push(u.active_sessions.mobile.logged_in_at);
+    if (u.active_sessions?.desktop?.last_active_at) candidates.push(u.active_sessions.desktop.last_active_at);
+    if (u.active_sessions?.desktop?.logged_in_at) candidates.push(u.active_sessions.desktop.logged_in_at);
+
+    let latestIso: string | null = null;
+    let latestMs: number | null = null;
+
+    for (const iso of candidates) {
+        const ms = new Date(iso).getTime();
+        if (!Number.isNaN(ms) && (latestMs === null || ms > latestMs)) {
+            latestMs = ms;
+            latestIso = iso;
+        }
+    }
+
+    const loginCount = typeof u.login_count === 'number' ? u.login_count : (Number(u.login_count) || 0);
+
+    if (latestMs === null || !latestIso) {
+        return {
+            lastLoginAt: null,
+            lastLoginMs: null,
+            daysSince: null,
+            relativeLabel: 'Chưa đăng nhập',
+            formattedDateTime: null,
+            tier: 'NEVER',
+            loginCount
+        };
+    }
+
+    const now = new Date();
+    const lastDate = new Date(latestMs);
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const lastDayStart = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate()).getTime();
+    const daysSince = Math.max(0, Math.round((todayStart - lastDayStart) / 86400000));
+
+    let relativeLabel = '';
+    let tier: LoginFrequencyTier = 'TODAY';
+
+    if (daysSince === 0) {
+        const diffMins = Math.max(0, Math.floor((now.getTime() - latestMs) / 60000));
+        if (diffMins < 5) relativeLabel = 'Vừa xong (0 ngày)';
+        else if (diffMins < 60) relativeLabel = `${diffMins} phút trước (0 ngày)`;
+        else relativeLabel = 'Hôm nay (0 ngày)';
+        tier = 'TODAY';
+    } else if (daysSince === 1) {
+        relativeLabel = 'Cách 1 ngày (Hôm qua)';
+        tier = 'RECENT';
+    } else {
+        relativeLabel = `Cách ${daysSince} ngày`;
+        if (daysSince <= 3) tier = 'RECENT';
+        else if (daysSince <= 7) tier = 'OCCASIONAL';
+        else tier = 'INACTIVE';
+    }
+
+    const dd = String(lastDate.getDate()).padStart(2, '0');
+    const mm = String(lastDate.getMonth() + 1).padStart(2, '0');
+    const yyyy = lastDate.getFullYear();
+    const hh = String(lastDate.getHours()).padStart(2, '0');
+    const min = String(lastDate.getMinutes()).padStart(2, '0');
+
+    return {
+        lastLoginAt: latestIso,
+        lastLoginMs: latestMs,
+        daysSince,
+        relativeLabel,
+        formattedDateTime: `${dd}/${mm}/${yyyy} • ${hh}:${min}`,
+        tier,
+        loginCount
+    };
+}
 
 export default function UserManagementPage() {
     const { currentUser } = useAuth();
@@ -76,6 +167,9 @@ export default function UserManagementPage() {
     const [roleFilter, setRoleFilter] = useState<string>('ALL');
     const [statusFilter, setStatusFilter] = useState<string>('ALL');
     const [storeFilter, setStoreFilter] = useState<string>('ALL');
+    const [tierFilter, setTierFilter] = useState<string>('ALL');
+    const [activityFilter, setActivityFilter] = useState<string>('ALL');
+    const [sortBy, setSortBy] = useState<string>('DEFAULT');
 
     // Modals
     const [resetUser, setResetUser] = useState<UserProfile | null>(null);
@@ -155,9 +249,17 @@ export default function UserManagementPage() {
         setTimeout(() => setActionMsg(null), 4000);
     };
 
+    const trackingMap = useMemo(() => {
+        const map = new Map<string, UserLoginTrackingInfo>();
+        users.forEach(u => {
+            map.set(u.id, getUserLoginTrackingInfo(u));
+        });
+        return map;
+    }, [users]);
+
     // Lọc danh sách người dùng
     const filteredUsers = useMemo(() => {
-        return users.filter(u => {
+        const list = users.filter(u => {
             const q = searchQuery.toLowerCase();
             const matchesSearch = !q ||
                 u.full_name.toLowerCase().includes(q) ||
@@ -169,10 +271,48 @@ export default function UserManagementPage() {
             const matchesRole = roleFilter === 'ALL' || u.role === roleFilter;
             const matchesStatus = statusFilter === 'ALL' || u.status === statusFilter;
             const matchesStore = storeFilter === 'ALL' || u.store_name === storeFilter;
+            const effectiveTier = getEffectiveAccountTier(u);
+            const matchesTier = tierFilter === 'ALL' ||
+                effectiveTier === tierFilter ||
+                (tierFilter === 'EXPIRING_SOON' && effectiveTier !== 'BASIC' && Boolean(u.tier_expires_at) &&
+                    (new Date(u.tier_expires_at!).getTime() - Date.now()) <= 7 * 86400000);
 
-            return matchesSearch && matchesRole && matchesStatus && matchesStore;
+            const track = trackingMap.get(u.id);
+            const days = track?.daysSince ?? null;
+            const matchesActivity =
+                activityFilter === 'ALL' ||
+                (activityFilter === 'TODAY' && days === 0) ||
+                (activityFilter === 'LAST_7_DAYS' && days !== null && days <= 7) ||
+                (activityFilter === 'INACTIVE_7_DAYS' && days !== null && days > 7) ||
+                (activityFilter === 'INACTIVE_30_DAYS' && days !== null && days > 30) ||
+                (activityFilter === 'NEVER' && days === null);
+
+            return matchesSearch && matchesRole && matchesStatus && matchesStore && matchesTier && matchesActivity;
         });
-    }, [users, searchQuery, roleFilter, statusFilter, storeFilter]);
+
+        if (sortBy === 'LAST_LOGIN_DESC') {
+            return [...list].sort((a, b) => {
+                const msA = trackingMap.get(a.id)?.lastLoginMs ?? -1;
+                const msB = trackingMap.get(b.id)?.lastLoginMs ?? -1;
+                return msB - msA;
+            });
+        }
+        if (sortBy === 'LAST_LOGIN_ASC') {
+            return [...list].sort((a, b) => {
+                const msA = trackingMap.get(a.id)?.lastLoginMs ?? Number.MAX_SAFE_INTEGER;
+                const msB = trackingMap.get(b.id)?.lastLoginMs ?? Number.MAX_SAFE_INTEGER;
+                return msA - msB;
+            });
+        }
+        if (sortBy === 'LOGIN_COUNT_DESC') {
+            return [...list].sort((a, b) => {
+                const cA = trackingMap.get(a.id)?.loginCount ?? 0;
+                const cB = trackingMap.get(b.id)?.loginCount ?? 0;
+                return cB - cA;
+            });
+        }
+        return list;
+    }, [users, trackingMap, searchQuery, roleFilter, statusFilter, storeFilter, tierFilter, activityFilter, sortBy]);
 
     // Thống kê nhanh
     const stats = useMemo(() => {
@@ -181,8 +321,13 @@ export default function UserManagementPage() {
         const pending = users.filter(u => u.status === 'PENDING_APPROVAL' || u.status === 'PENDING_ONBOARDING').length;
         const managers = users.filter(u => u.role === 'QUAN_LY').length;
         const staff = users.filter(u => u.role === 'NHAN_VIEN' || u.role === 'TRUONG_CA').length;
-        return { total, active, pending, managers, staff };
-    }, [users]);
+        const loggedInToday = users.filter(u => trackingMap.get(u.id)?.daysSince === 0).length;
+        const inactiveOver7Days = users.filter(u => {
+            const d = trackingMap.get(u.id)?.daysSince;
+            return d !== null && d !== undefined && d > 7;
+        }).length;
+        return { total, active, pending, managers, staff, loggedInToday, inactiveOver7Days };
+    }, [users, trackingMap]);
 
     // Tạo mật khẩu ngẫu nhiên
     const generateRandomPassword = () => {
@@ -437,6 +582,15 @@ export default function UserManagementPage() {
                         <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
                     </button>
 
+                    <button
+                        type="button"
+                        onClick={() => setIsSqlModalOpen(true)}
+                        className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition cursor-pointer"
+                        title="Xem mã SQL cấu trúc bảng & cập nhật cột theo dõi đăng nhập (Admin Only)"
+                    >
+                        <Code className="w-4 h-4" />
+                    </button>
+
                     {stats.pending > 0 && (
                         <button
                             type="button"
@@ -575,22 +729,47 @@ export default function UserManagementPage() {
             )}
 
             {/* Thống kê nhanh */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
                     <div className="text-[11px] font-bold text-slate-400 uppercase">Tổng tài khoản</div>
-                    <div className="text-xl font-black text-slate-800 mt-0.5">{stats.total}</div>
+                    <div className="text-xl font-black text-slate-800 mt-0.5 tabular-nums">{stats.total}</div>
                 </div>
                 <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
                     <div className="text-[11px] font-bold text-emerald-600 uppercase">Đang hoạt động</div>
-                    <div className="text-xl font-black text-emerald-700 mt-0.5">{stats.active}</div>
+                    <div className="text-xl font-black text-emerald-700 mt-0.5 tabular-nums">{stats.active}</div>
                 </div>
                 <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
                     <div className="text-[11px] font-bold text-amber-600 uppercase">Quản lý ST (QL)</div>
-                    <div className="text-xl font-black text-amber-700 mt-0.5">{stats.managers}</div>
+                    <div className="text-xl font-black text-amber-700 mt-0.5 tabular-nums">{stats.managers}</div>
                 </div>
                 <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
                     <div className="text-[11px] font-bold text-blue-600 uppercase">Trưởng ca &amp; Nhân viên</div>
-                    <div className="text-xl font-black text-blue-700 mt-0.5">{stats.staff}</div>
+                    <div className="text-xl font-black text-blue-700 mt-0.5 tabular-nums">{stats.staff}</div>
+                </div>
+                <div className="col-span-2 sm:col-span-1 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
+                    <div className="text-[11px] font-bold text-indigo-600 uppercase flex items-center gap-1">
+                        <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Tần suất truy cập</span>
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-2 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={() => setActivityFilter(activityFilter === 'TODAY' ? 'ALL' : 'TODAY')}
+                            className="text-sm font-black text-emerald-700 hover:underline cursor-pointer tabular-nums"
+                            title="Lọc tài khoản đăng nhập hôm nay"
+                        >
+                            Hôm nay: {stats.loggedInToday}
+                        </button>
+                        <span className="text-slate-300">•</span>
+                        <button
+                            type="button"
+                            onClick={() => setActivityFilter(activityFilter === 'INACTIVE_7_DAYS' ? 'ALL' : 'INACTIVE_7_DAYS')}
+                            className="text-xs font-bold text-rose-600 hover:underline cursor-pointer tabular-nums"
+                            title="Lọc tài khoản > 7 ngày chưa đăng nhập"
+                        >
+                            &gt;7N: {stats.inactiveOver7Days}
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -633,6 +812,19 @@ export default function UserManagementPage() {
                         <option value="REJECTED">Bị khóa / Từ chối</option>
                     </select>
 
+                    {/* Lọc Hạng tài khoản */}
+                    <select
+                        value={tierFilter}
+                        onChange={(e) => setTierFilter(e.target.value)}
+                        className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                        <option value="ALL">Tất cả hạng</option>
+                        <option value="BASIC">Basic</option>
+                        <option value="VIP">VIP</option>
+                        <option value="PREMIUM">Premium</option>
+                        <option value="EXPIRING_SOON">Sắp hết hạn (&le; 7 ngày)</option>
+                    </select>
+
                     {/* Lọc ST */}
                     <select
                         value={storeFilter}
@@ -644,6 +836,37 @@ export default function UserManagementPage() {
                             <option key={st.id || st.code} value={st.name}>{st.name}</option>
                         ))}
                     </select>
+
+                    {/* Lọc Tần suất đăng nhập */}
+                    <select
+                        value={activityFilter}
+                        onChange={(e) => setActivityFilter(e.target.value)}
+                        className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                        title="Lọc theo lần đăng nhập gần nhất"
+                    >
+                        <option value="ALL">Tất cả tần suất</option>
+                        <option value="TODAY">Đăng nhập hôm nay</option>
+                        <option value="LAST_7_DAYS">Trong 7 ngày qua</option>
+                        <option value="INACTIVE_7_DAYS">Chưa vào &gt; 7 ngày</option>
+                        <option value="INACTIVE_30_DAYS">Chưa vào &gt; 30 ngày</option>
+                        <option value="NEVER">Chưa từng đăng nhập</option>
+                    </select>
+
+                    {/* Sắp xếp */}
+                    <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                        <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <select
+                            value={sortBy}
+                            onChange={(e) => setSortBy(e.target.value)}
+                            className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
+                            title="Sắp xếp danh sách"
+                        >
+                            <option value="DEFAULT">Mặc định</option>
+                            <option value="LAST_LOGIN_DESC">Đăng nhập gần nhất</option>
+                            <option value="LAST_LOGIN_ASC">Lâu chưa đăng nhập</option>
+                            <option value="LOGIN_COUNT_DESC">Tần suất cao nhất</option>
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -657,6 +880,7 @@ export default function UserManagementPage() {
                                 <th className="py-3.5 px-3">Vai trò</th>
                                 <th className="py-3.5 px-3">ST công tác</th>
                                 <th className="py-3.5 px-3">Trạng thái</th>
+                                <th className="py-3.5 px-3">Đăng nhập &amp; Tần suất</th>
                                 <th className="py-3.5 px-3">Bảo mật &amp; Thiết bị</th>
                                 <th className="py-3.5 px-4 text-right">Thao tác Admin</th>
                             </tr>
@@ -664,13 +888,13 @@ export default function UserManagementPage() {
                         <tbody className="divide-y divide-slate-100">
                             {isLoading ? (
                                 <tr>
-                                    <td colSpan={6} className="py-12 text-center text-xs font-bold text-slate-400">
+                                    <td colSpan={7} className="py-12 text-center text-xs font-bold text-slate-400">
                                         Đang tải danh sách tài khoản...
                                     </td>
                                 </tr>
                             ) : filteredUsers.length === 0 ? (
                                 <tr>
-                                    <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                                    <td colSpan={7} className="py-12 text-center text-xs text-slate-400">
                                         Không tìm thấy tài khoản nào phù hợp với bộ lọc.
                                     </td>
                                 </tr>
@@ -707,19 +931,44 @@ export default function UserManagementPage() {
                                             </div>
                                         </td>
 
-                                        {/* VAI TRÒ */}
+                                        {/* VAI TRÒ & HẠNG TÀI KHOẢN */}
                                         <td className="py-3 px-3">
-                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${u.role === 'ADMIN'
-                                                    ? 'bg-rose-50 text-rose-800 border border-rose-200'
-                                                    : u.role === 'QUAN_LY'
-                                                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                                        : u.role === 'TRUONG_CA'
-                                                            ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                                                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                                }`}>
-                                                <span>{u.role === 'ADMIN' ? '🛡️' : u.role === 'QUAN_LY' ? '👑' : u.role === 'TRUONG_CA' ? '⭐' : '👤'}</span>
-                                                <span>{ROLE_LABELS[u.role] || u.role}</span>
-                                            </span>
+                                            <div className="flex flex-col items-start gap-1">
+                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${u.role === 'ADMIN'
+                                                        ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                                                        : u.role === 'QUAN_LY'
+                                                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                                            : u.role === 'TRUONG_CA'
+                                                                ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                                                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                                    }`}>
+                                                    <span>{u.role === 'ADMIN' ? '🛡️' : u.role === 'QUAN_LY' ? '👑' : u.role === 'TRUONG_CA' ? '⭐' : '👤'}</span>
+                                                    <span>{ROLE_LABELS[u.role] || u.role}</span>
+                                                </span>
+                                                {(() => {
+                                                    const tier = getEffectiveAccountTier(u);
+                                                    const expLabel = tier !== 'BASIC' && u.tier_expires_at
+                                                        ? new Date(u.tier_expires_at).toLocaleDateString('vi-VN')
+                                                        : null;
+                                                    return (
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold inline-flex items-center gap-1 ${
+                                                                tier === 'PREMIUM'
+                                                                    ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                                                                    : tier === 'VIP'
+                                                                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                                                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                                            }`}
+                                                            title={expLabel ? `Hết hạn: ${expLabel}` : 'Không giới hạn thời gian'}
+                                                        >
+                                                            {tier === 'PREMIUM' && <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                            {tier === 'VIP' && <Crown className="w-2.5 h-2.5" aria-hidden="true" />}
+                                                            <span>{ACCOUNT_TIER_LABELS[tier]}</span>
+                                                            {expLabel && <span className="font-semibold opacity-80">• {expLabel}</span>}
+                                                        </span>
+                                                    );
+                                                })()}
+                                            </div>
                                         </td>
 
                                         {/* ST CÔNG TÁC & PHẠM VI XEM */}
@@ -763,6 +1012,45 @@ export default function UserManagementPage() {
                                                             ? '📝 Chưa Onboard'
                                                             : '✕ Bị khóa / Từ chối'}
                                             </span>
+                                        </td>
+
+                                        {/* ĐĂNG NHẬP GẦN NHẤT & TẦN SUẤT SỬ DỤNG */}
+                                        <td className="py-3 px-3">
+                                            {(() => {
+                                                const track = trackingMap.get(u.id) || getUserLoginTrackingInfo(u);
+                                                const badgeStyle =
+                                                    track.tier === 'TODAY'
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : track.tier === 'RECENT'
+                                                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                                            : track.tier === 'OCCASIONAL'
+                                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                : track.tier === 'INACTIVE'
+                                                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                    : 'bg-slate-100 text-slate-500 border-slate-200';
+                                                return (
+                                                    <div className="space-y-1">
+                                                        <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border inline-flex items-center gap-1 tabular-nums ${badgeStyle}`}>
+                                                            <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                            <span>{track.relativeLabel}</span>
+                                                        </span>
+                                                        {track.formattedDateTime ? (
+                                                            <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 tabular-nums">
+                                                                <span>{track.formattedDateTime}</span>
+                                                                {track.loginCount > 0 && (
+                                                                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200">
+                                                                        {track.loginCount} lượt
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-[10px] text-slate-400 italic">
+                                                                Chưa có dữ liệu truy cập
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
                                         </td>
 
                                         {/* BẢO MẬT & THIẾT BỊ HOẠT ĐỘNG */}
@@ -1226,6 +1514,85 @@ export default function UserManagementPage() {
                                         </option>
                                     ))}
                                 </select>
+                            </div>
+
+                            {/* Hạng tài khoản & Thời hạn */}
+                            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                                            Hạng tài khoản:
+                                        </label>
+                                        <select
+                                            value={getEffectiveAccountTier(editUser)}
+                                            onChange={(e) => {
+                                                const nextTier = e.target.value as AccountTier;
+                                                setEditUser({
+                                                    ...editUser,
+                                                    account_tier: nextTier,
+                                                    tier_expires_at: nextTier === 'BASIC' ? null : (editUser.tier_expires_at || null)
+                                                });
+                                            }}
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                            <option value="BASIC">Basic (Mặc định)</option>
+                                            <option value="VIP">VIP</option>
+                                            <option value="PREMIUM">Premium</option>
+                                        </select>
+                                    </div>
+
+                                    {getEffectiveAccountTier(editUser) !== 'BASIC' && (
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                                                Ngày hết hạn (trống = vĩnh viễn):
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={editUser.tier_expires_at ? editUser.tier_expires_at.slice(0, 10) : ''}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setEditUser({
+                                                        ...editUser,
+                                                        tier_expires_at: val ? `${val}T23:59:59.999Z` : null
+                                                    });
+                                                }}
+                                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                {getEffectiveAccountTier(editUser) !== 'BASIC' && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[11px] font-semibold text-slate-500 mr-1">Chọn nhanh:</span>
+                                        {[
+                                            { label: 'Vĩnh viễn', days: 0 },
+                                            { label: '7 ngày', days: 7 },
+                                            { label: '30 ngày', days: 30 },
+                                            { label: '90 ngày', days: 90 },
+                                            { label: '365 ngày', days: 365 }
+                                        ].map(preset => (
+                                            <button
+                                                key={preset.label}
+                                                type="button"
+                                                onClick={() => {
+                                                    if (preset.days === 0) {
+                                                        setEditUser({ ...editUser, tier_expires_at: null });
+                                                    } else {
+                                                        const dt = new Date(Date.now() + preset.days * 86400000);
+                                                        const yyyy = dt.getFullYear();
+                                                        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+                                                        const dd = String(dt.getDate()).padStart(2, '0');
+                                                        setEditUser({ ...editUser, tier_expires_at: `${yyyy}-${mm}-${dd}T23:59:59.999Z` });
+                                                    }
+                                                }}
+                                                className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+                                            >
+                                                {preset.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

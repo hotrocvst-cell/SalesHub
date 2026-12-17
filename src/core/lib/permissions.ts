@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import type { UserRole } from '../../shared/contexts/AuthContext';
+import type { UserRole, AccountTier } from './authService';
 import type { BadgeColorTheme } from './badgeConfig';
 import { CLUSTER_290_TCD_STORES } from '../config/constants';
 
@@ -13,6 +13,7 @@ export interface SystemPagePermission {
     is_enabled: boolean;
     allowed_roles: UserRole[];
     allowed_stores?: string[]; // MỚI: Danh sách ST được phép sử dụng (trống hoặc có 'ALL' = Tất cả ST)
+    allowed_tiers?: AccountTier[]; // MỚI: Danh sách hạng tài khoản được phép (trống = Tất cả hạng)
     order_index: number;
     updated_at?: string;
     // Cấu hình Badge hiển thị trên Sidebar
@@ -969,6 +970,7 @@ CREATE TABLE IF NOT EXISTS public.system_page_permissions (
     is_enabled BOOLEAN NOT NULL DEFAULT true,
     allowed_roles TEXT[] NOT NULL DEFAULT '{"ADMIN"}',
     allowed_stores TEXT[] DEFAULT NULL,
+    allowed_tiers TEXT[] DEFAULT NULL,
     order_index INTEGER NOT NULL DEFAULT 1,
     badge_enabled BOOLEAN DEFAULT true,
     badge_text TEXT DEFAULT NULL,
@@ -982,6 +984,7 @@ CREATE TABLE IF NOT EXISTS public.system_page_permissions (
 
 -- Bổ sung các cột nếu bảng đã tồn tại từ trước
 ALTER TABLE public.system_page_permissions ADD COLUMN IF NOT EXISTS allowed_stores TEXT[] DEFAULT NULL;
+ALTER TABLE public.system_page_permissions ADD COLUMN IF NOT EXISTS allowed_tiers TEXT[] DEFAULT NULL;
 ALTER TABLE public.system_page_permissions ADD COLUMN IF NOT EXISTS badge_enabled BOOLEAN DEFAULT true;
 ALTER TABLE public.system_page_permissions ADD COLUMN IF NOT EXISTS badge_text TEXT DEFAULT NULL;
 ALTER TABLE public.system_page_permissions ADD COLUMN IF NOT EXISTS badge_icon TEXT DEFAULT NULL;
@@ -1097,6 +1100,7 @@ export async function fetchSystemPagePermissions(): Promise<{ success: boolean; 
                     is_enabled: Boolean(item.is_enabled),
                     allowed_roles: (item.allowed_roles || []) as UserRole[],
                     allowed_stores: Array.isArray(item.allowed_stores) ? item.allowed_stores : undefined,
+                    allowed_tiers: Array.isArray(item.allowed_tiers) ? (item.allowed_tiers as AccountTier[]) : defaultDef?.allowed_tiers,
                     order_index: Number(item.order_index) || 1,
                     updated_at: item.updated_at,
                     badge_enabled,
@@ -1198,6 +1202,7 @@ export async function saveSystemPagePermissions(permissions: SystemPagePermissio
             is_enabled: Boolean(p.is_enabled),
             allowed_roles: p.allowed_roles,
             allowed_stores: (p.allowed_stores && p.allowed_stores.length > 0) ? p.allowed_stores : null,
+            allowed_tiers: (p.allowed_tiers && p.allowed_tiers.length > 0) ? p.allowed_tiers : null,
             order_index: Math.round(Number(p.order_index) || 1),
             badge_enabled: p.badge_enabled !== undefined ? Boolean(p.badge_enabled) : true,
             badge_text: p.badge_text ? p.badge_text.trim() : null,
@@ -1215,10 +1220,10 @@ export async function saveSystemPagePermissions(permissions: SystemPagePermissio
 
         if (error) {
             console.warn('Cảnh báo khi lưu Supabase system_page_permissions:', error.message);
-            // Nếu lỗi do cột badge, excel hoặc allow_guest chưa được tạo trên Supabase
-            if (error.message && (error.message.includes('badge_') || error.message.includes('excel') || error.message.includes('guest') || error.message.includes('column'))) {
+            // Nếu lỗi do cột badge, excel, allow_guest hoặc allowed_tiers chưa được tạo trên Supabase
+            if (error.message && (error.message.includes('badge_') || error.message.includes('excel') || error.message.includes('guest') || error.message.includes('allowed_tiers') || error.message.includes('column'))) {
                 try {
-                    const fallbackPayloads = payloads.map(({ badge_enabled, badge_text, badge_icon, badge_color, allow_excel_export, allowed_excel_roles, allow_guest, ...rest }: any) => rest);
+                    const fallbackPayloads = payloads.map(({ badge_enabled, badge_text, badge_icon, badge_color, allow_excel_export, allowed_excel_roles, allow_guest, allowed_tiers, ...rest }: any) => rest);
                     const { error: fallbackError } = await supabase
                         .from('system_page_permissions')
                         .upsert(fallbackPayloads, { onConflict: 'page_key' });

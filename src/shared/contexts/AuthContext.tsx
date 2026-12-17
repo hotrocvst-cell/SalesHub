@@ -7,10 +7,13 @@ import {
     type UserProfile,
     type UserRole,
     type UserAccountStatus,
+    type AccountTier,
     ROLE_LABELS,
     getUserProfile,
     createUserProfile,
-    submitOnboardingRequest
+    submitOnboardingRequest,
+    getEffectiveAccountTier,
+    checkEmployeeIdAlreadyRegistered
 } from '../../core/lib/authService';
 import {
     type DeviceClass,
@@ -21,11 +24,12 @@ import {
     clearLocalSession,
     registerDeviceSession,
     evaluateSessionStatus,
-    terminateRemoteSession
+    terminateRemoteSession,
+    touchUserLoginTracking
 } from '../../core/lib/deviceSessionService';
 import { SessionKickOutModal } from '../../features/auth/components/SessionKickOutModal';
 
-export type { UserRole, UserAccountStatus };
+export type { UserRole, UserAccountStatus, AccountTier };
 
 export interface ImpersonationState {
     isActive: boolean;
@@ -51,6 +55,8 @@ export interface CurrentUser {
     rejection_reason?: string;
     is_guest?: boolean;
     guest_expires_at?: string;
+    account_tier?: AccountTier;
+    tier_expires_at?: string | null;
     active_sessions?: UserActiveSessions;
 }
 
@@ -152,6 +158,8 @@ function profileToCurrentUser(profile: UserProfile, authUserId?: string, actualR
         rejection_reason: profile.rejection_reason,
         is_guest: profile.is_guest,
         guest_expires_at: profile.guest_expires_at,
+        account_tier: getEffectiveAccountTier(profile),
+        tier_expires_at: getEffectiveAccountTier(profile) === 'BASIC' ? null : (profile.tier_expires_at || null),
         active_sessions: profile.active_sessions
     };
 }
@@ -426,6 +434,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         setRawUser(ANONYMOUS_USER);
                         return;
                     }
+
+                    // Phiên hợp lệ -> Ghi nhận dấu thời gian truy cập gần nhất (nếu qua ngày mới hoặc > 4h)
+                    void touchUserLoginTracking({
+                        userId: rawUser.id,
+                        deviceClass: currentDeviceClass,
+                        activeSessions: parsedSessions
+                    });
                 } else if (!localSid && rawUser.id) {
                     // Chưa có session_id ở local (vừa vào hoặc mới nâng cấp) -> Đăng ký phiên mới
                     await syncDeviceSession(rawUser.id, rawUser.role, rawUser.email);
@@ -731,6 +746,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             let resolvedDept = params.department?.trim();
             const cleanEmpId = (params.employee_id || '').trim();
 
+            if (!cleanEmpId) {
+                setIsLoading(false);
+                return {
+                    success: false,
+                    error: 'Vui lòng nhập Mã nhân viên!'
+                };
+            }
+
+            const duplicateCheck = await checkEmployeeIdAlreadyRegistered(cleanEmpId);
+            if (duplicateCheck.exists) {
+                setIsLoading(false);
+                return {
+                    success: false,
+                    error: `Mã nhân viên "${cleanEmpId}" đã được đăng ký tài khoản trước đó${duplicateCheck.existingProfile?.full_name ? ` (${duplicateCheck.existingProfile.full_name})` : ''}. Vui lòng đăng nhập hoặc liên hệ Quản trị viên!`
+                };
+            }
+
             if (cleanEmpId) {
                 try {
                     const { data: matchedEmp } = await supabase
@@ -887,7 +919,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     phone: profile.phone,
                     rejection_reason: profile.rejection_reason,
                     is_guest: profile.is_guest,
-                    guest_expires_at: profile.guest_expires_at
+                    guest_expires_at: profile.guest_expires_at,
+                    account_tier: getEffectiveAccountTier(profile),
+                    tier_expires_at: getEffectiveAccountTier(profile) === 'BASIC' ? null : (profile.tier_expires_at || null)
                 }));
             }
         } catch (e) {

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePermissions } from '../../contexts/PermissionContext';
+import { ACCOUNT_TIER_LABELS, getEffectiveAccountTier } from '../../../core/lib/authService';
 import RolePermissionModal from '../../../features/store-management/components/RolePermissionModal';
 import UnauthorizedAccessView from './UnauthorizedAccessView';
 
@@ -137,6 +138,27 @@ export default function ProtectedRoute({ path, children }: Props) {
                 pageName={pageName}
                 path={path}
                 message={`Tính năng [${pageName}] hiện chưa được mở quyền sử dụng cho đơn vị [${userStore}]. Vui lòng liên hệ Quản trị viên (Admin) để kích hoạt gói tính năng này cho ST.`}
+                countdownSeconds={5}
+                homePath="/"
+            />
+        );
+    }
+
+    // 5c. Nếu hạng tài khoản của người dùng chưa đủ điều kiện truy cập
+    if (!access.tierAllowed) {
+        const pageName = access.page?.page_name || 'Phân hệ này';
+        const currentTier = getEffectiveAccountTier(currentUser);
+        const currentTierLabel = ACCOUNT_TIER_LABELS[currentTier];
+        const requiredTierLabels = (access.page?.allowed_tiers || [])
+            .map(t => ACCOUNT_TIER_LABELS[t] || t)
+            .join(', ');
+        return (
+            <UnauthorizedAccessView
+                title="Tính Năng Giới Hạn Theo Hạng Tài Khoản"
+                badgeText={`Hạng Hiện Tại: ${currentTierLabel}`}
+                pageName={pageName}
+                path={path}
+                message={`Phân hệ [${pageName}] chỉ dành cho tài khoản hạng [${requiredTierLabels || 'VIP / Premium'}]. Tài khoản của bạn hiện đang ở hạng [${currentTierLabel}]. Vui lòng liên hệ Quản trị viên (Admin) để được cấp quyền nâng hạng.`}
                 countdownSeconds={5}
                 homePath="/"
             />
