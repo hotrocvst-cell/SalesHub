@@ -52,6 +52,7 @@ const SampleDataPage = lazy(() => import('./features/sample-data/SampleDataPage'
 const FocusCampaignPage = lazy(() => import('./features/focus-campaign/FocusCampaignPage'));
 const LuckyDrawHubPage = lazy(() => import('./features/sales-utilities/LuckyDrawHubPage'));
 const PrintStickerPage = lazy(() => import('./features/print-hub/PrintStickerPage'));
+const StickerStudioPage = lazy(() => import('./features/print-hub/StickerStudioPage'));
 const PrintPopupPage = lazy(() => import('./features/print-hub/PrintPopupPage'));
 const PrintSalesPage = lazy(() => import('./features/print-hub/PrintSalesPage'));
 const PrintWorkPage = lazy(() => import('./features/print-hub/PrintWorkPage'));
@@ -65,6 +66,7 @@ const PromoProgramPage = lazy(() => import('./features/promo-program/PromoProgra
 const EmployeeUnitPricePage = lazy(() => import('./features/employee-health/EmployeeUnitPricePage'));
 const SalesContractPage = lazy(() => import('./features/sales-contract/SalesContractPage'));
 const TransferExportPage = lazy(() => import('./features/transfer-export/TransferExportPage'));
+const SsgHealthPage = lazy(() => import('./features/ssg-health/SsgHealthPage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -115,6 +117,13 @@ export default function App() {
                                 <Route path="/bc-thang/tong-quan" element={
                                     <ProtectedRoute path="/bc-thang/tong-quan">
                                         <MonthlyReportPage />
+                                    </ProtectedRoute>
+                                } />
+
+                                {/* Phân hệ Sức khỏe SSG (Pilot: ADMIN & TRUONG_CA cụm 290 TCD) */}
+                                <Route path="/suc-khoe-ssg" element={
+                                    <ProtectedRoute path="/suc-khoe-ssg">
+                                        <SsgHealthPage />
                                     </ProtectedRoute>
                                 } />
 
@@ -303,6 +312,11 @@ export default function App() {
                                 <Route path="/in-an/sticker" element={
                                     <ProtectedRoute path="/in-an/sticker">
                                         <PrintStickerPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/in-an/sticker-studio" element={
+                                    <ProtectedRoute path="/in-an/sticker-studio">
+                                        <StickerStudioPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/in-an/popup" element={

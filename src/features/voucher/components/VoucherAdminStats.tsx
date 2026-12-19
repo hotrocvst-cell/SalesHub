@@ -15,21 +15,21 @@ export default function VoucherAdminStats({ vouchers, hoardingAlerts, campaignSt
     const todayStr = new Date().toISOString().slice(0, 10);
     const total = vouchers.length;
 
-    const isArchived = (cName: string, denom?: number) => {
-        return isCampaignEndedOrHidden(campaignStatuses, cName, denom);
+    const isArchived = (cName: string, denom?: number, programCode?: string) => {
+        return isCampaignEndedOrHidden(campaignStatuses, cName, denom, programCode);
     };
 
     // Mã khả dụng (chưa cấp và chưa quá hạn của các chương trình đang hoạt động)
-    const available = vouchers.filter(v => v.status === 'AVAILABLE' && (!v.expires_at || v.expires_at >= todayStr) && !isArchived(v.campaign_name, v.denomination)).length;
+    const available = vouchers.filter(v => v.status === 'AVAILABLE' && (!v.expires_at || v.expires_at >= todayStr) && !isArchived(v.campaign_name, v.denomination, v.program_code)).length;
     const claimed = vouchers.filter(v => v.status === 'CLAIMED').length;
 
     // Mã đã quá hạn trong các chương trình ĐANG HOẠT ĐỘNG (cần xử lý)
-    const activeExpiredVouchers = vouchers.filter(v => Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED') && !isArchived(v.campaign_name, v.denomination));
+    const activeExpiredVouchers = vouchers.filter(v => Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED') && !isArchived(v.campaign_name, v.denomination, v.program_code));
     const expiredCount = activeExpiredVouchers.length;
     const expiredValue = activeExpiredVouchers.reduce((sum, v) => sum + (Number(v.denomination) || 0), 0);
 
     // Mã quá hạn đã được ẩn hoặc kết thúc an toàn trong các chương trình lưu trữ
-    const hiddenExpiredCount = vouchers.filter(v => Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED') && isArchived(v.campaign_name, v.denomination)).length;
+    const hiddenExpiredCount = vouchers.filter(v => Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED') && isArchived(v.campaign_name, v.denomination, v.program_code)).length;
 
     const criticalAlerts = hoardingAlerts.filter(a => a.risk_level === 'CRITICAL').length;
     const warningAlerts = hoardingAlerts.filter(a => a.risk_level === 'WARNING').length;

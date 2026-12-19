@@ -62,6 +62,7 @@ export interface VoucherStockForecast {
     available: number;
     claimed: number;
     used: number;
+    expired: number;
     avgDailyUsage: number;             // Trung bình sử dụng / ngày
     daysRemaining: number;             // Số ngày còn lại dự kiến
     alertLevel: 'OUT_OF_STOCK' | 'CRITICAL' | 'WARNING' | 'SAFE' | 'INACTIVE' | 'ENDED';

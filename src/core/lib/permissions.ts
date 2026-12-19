@@ -134,6 +134,22 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_color: 'amber'
     },
     {
+        page_key: 'suc_khoe_ssg',
+        page_name: 'Sức khỏe SSG',
+        path: '/suc-khoe-ssg',
+        group_title: 'BÁO CÁO KINH DOANH',
+        description: 'Hệ thống hóa tin nhắn SSG hằng ngày, theo dõi biên an toàn Bottom 3T, HQQĐ và tỷ trọng trả chậm',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 3,
+        allow_excel_export: false,
+        badge_enabled: true,
+        badge_icon: '✨',
+        badge_text: 'Mới',
+        badge_color: 'emerald'
+    },
+    {
         page_key: 'hieu_qua_nv',
         page_name: 'Hiệu quả NV lũy kế',
         path: '/bao-cao-hieu-qua-nhan-vien',
@@ -582,6 +598,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_icon: '🏷️',
         badge_text: '9 mẫu',
         badge_color: 'emerald',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
+    {
+        page_key: 'sticker_studio',
+        page_name: 'Sticker Studio',
+        path: '/in-an/sticker-studio',
+        group_title: 'IN ẤN',
+        description: 'Thiết kế & in Vector SVG 20 mẫu Sticker Giá Sốc, Giờ Vàng, Triển Khai, Event & Bán Chạy chuẩn A4/A5',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 14.715,
+        badge_enabled: true,
+        badge_icon: '✨',
+        badge_text: '20 mẫu',
+        badge_color: 'blue',
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },

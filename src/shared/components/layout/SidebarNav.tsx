@@ -111,6 +111,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 badge: '🔥 3-in-1'
             },
             {
+                name: 'Sức khỏe SSG',
+                path: '/suc-khoe-ssg',
+                icon: HeartPulse,
+                badge: '✨ Mới'
+            },
+            {
                 name: 'Xuất Báo Cáo ST',
                 path: '/trung-tam-xuat-anh-bao-cao',
                 icon: Layers,
@@ -340,6 +346,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/in-an/sticker',
                 icon: Tag,
                 badge: '🏷️ 9 mẫu'
+            },
+            {
+                name: 'Sticker Studio',
+                path: '/in-an/sticker-studio',
+                icon: Sparkles,
+                badge: '✨ 20 mẫu'
             },
             {
                 name: 'In Pop-up',

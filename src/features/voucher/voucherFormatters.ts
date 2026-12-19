@@ -168,6 +168,7 @@ export function calculateStockForecasts(
         available: number;
         claimed: number;
         used: number;
+        expired: number;
         claimTimestamps: number[];
     }>();
 
@@ -187,6 +188,7 @@ export function calculateStockForecasts(
                 available: 0,
                 claimed: 0,
                 used: 0,
+                expired: 0,
                 claimTimestamps: []
             });
         }
@@ -199,6 +201,9 @@ export function calculateStockForecasts(
         }
 
         const isExpired = Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED');
+        if (isExpired) {
+            g.expired++;
+        }
         if (v.status === 'AVAILABLE' && !isExpired) {
             g.available++;
         } else if (v.status === 'CLAIMED') {
@@ -336,6 +341,7 @@ export function calculateStockForecasts(
             available: g.available,
             claimed: g.claimed,
             used: g.used,
+            expired: g.expired,
             avgDailyUsage,
             daysRemaining,
             alertLevel,

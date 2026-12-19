@@ -3,14 +3,21 @@ import { createPortal } from 'react-dom';
 import { X, Eye, EyeOff, Search, Ban, CheckCircle2, AlertTriangle, ShieldCheck, Sparkles, Layers, Trash2, Edit3 } from 'lucide-react';
 import type { VoucherItem, VoucherCampaignStatusConfig } from '../types';
 import { isCampaignHidden, isCampaignOrDenomEnded } from '../services/voucherService';
+import { formatCurrency } from '../voucherFormatters';
+
+export interface VoucherHideVariantTarget {
+    campaign_name: string;
+    denomination?: number;
+    program_code?: string;
+}
 
 interface Props {
     isOpen: boolean;
     onClose: () => void;
     vouchers: VoucherItem[];
     campaignStatuses: Record<string, VoucherCampaignStatusConfig>;
-    onToggleHideCampaign: (campaignName: string, currentIsHidden: boolean) => Promise<void>;
-    onBulkHideEndedCampaigns?: (campaignNames: string[]) => Promise<void>;
+    onToggleHideCampaign: (campaignName: string, currentIsHidden: boolean, denomination?: number, programCode?: string) => Promise<void>;
+    onBulkHideEndedCampaigns?: (items: VoucherHideVariantTarget[]) => Promise<void>;
     onOpenDeleteCampaignModal?: () => void;
     onDeleteCampaign?: (campaignName: string) => Promise<void>;
     onOpenRenameCampaignModal?: (campaignName: string) => void;
@@ -43,8 +50,21 @@ export default function VoucherHideCampaignModal({
 
     const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
-    // Tổng hợp thông tin của từng chương trình
+    // Tổng hợp thông tin của từng chương trình và các biến thể (mệnh giá / mã định danh)
     const campaignList = useMemo(() => {
+        type VariantItem = {
+            key: string;
+            program_code?: string;
+            denomination: number;
+            total: number;
+            available: number;
+            claimed: number;
+            used: number;
+            expired: number;
+            is_ended: boolean;
+            is_hidden: boolean;
+        };
+
         const map = new Map<string, {
             campaign_name: string;
             total: number;
@@ -54,10 +74,15 @@ export default function VoucherHideCampaignModal({
             expired: number;
             is_ended: boolean;
             is_hidden: boolean;
+            variantsMap: Map<string, VariantItem>;
         }>();
 
         vouchers.forEach(v => {
             const cName = v.campaign_name.trim();
+            const pCode = (v.program_code || '').trim().toUpperCase();
+            const denom = Number(v.denomination) || 0;
+            const vKey = `${pCode}___${denom}`;
+
             if (!map.has(cName)) {
                 const isEnded = isCampaignOrDenomEnded(campaignStatuses, cName);
                 const isHidden = isCampaignHidden(campaignStatuses, cName);
@@ -69,38 +94,92 @@ export default function VoucherHideCampaignModal({
                     used: 0,
                     expired: 0,
                     is_ended: isEnded,
-                    is_hidden: isHidden
+                    is_hidden: isHidden,
+                    variantsMap: new Map()
                 });
             }
 
             const item = map.get(cName)!;
+            if (!item.variantsMap.has(vKey)) {
+                item.variantsMap.set(vKey, {
+                    key: vKey,
+                    program_code: pCode || undefined,
+                    denomination: denom,
+                    total: 0,
+                    available: 0,
+                    claimed: 0,
+                    used: 0,
+                    expired: 0,
+                    is_ended: isCampaignOrDenomEnded(campaignStatuses, cName, denom, pCode || undefined),
+                    is_hidden: isCampaignHidden(campaignStatuses, cName, denom, pCode || undefined)
+                });
+            }
+
+            const variant = item.variantsMap.get(vKey)!;
             item.total++;
+            variant.total++;
 
             const isExpired = Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED');
             if (isExpired) {
                 item.expired++;
+                variant.expired++;
             }
 
             if (v.status === 'AVAILABLE' && !isExpired) {
                 item.available++;
+                variant.available++;
             } else if (v.status === 'CLAIMED') {
                 item.claimed++;
+                variant.claimed++;
             } else if (v.status === 'USED') {
                 item.used++;
+                variant.used++;
             }
         });
 
-        return Array.from(map.values()).sort((a, b) => {
-            // Đưa các chương trình có mã hết hạn và chưa ẩn lên trước để tiện xử lý
-            if (a.is_hidden !== b.is_hidden) return a.is_hidden ? 1 : -1;
-            if (a.expired !== b.expired) return b.expired - a.expired;
-            return a.campaign_name.localeCompare(b.campaign_name, 'vi');
-        });
+        return Array.from(map.values())
+            .map(item => {
+                const variants = Array.from(item.variantsMap.values()).sort((a, b) => {
+                    if (a.is_hidden !== b.is_hidden) return a.is_hidden ? 1 : -1;
+                    if (a.expired !== b.expired) return b.expired - a.expired;
+                    return a.denomination - b.denomination;
+                });
+                const allVariantsHidden = variants.length > 0 && variants.every(v => v.is_hidden);
+                return {
+                    campaign_name: item.campaign_name,
+                    total: item.total,
+                    available: item.available,
+                    claimed: item.claimed,
+                    used: item.used,
+                    expired: item.expired,
+                    is_ended: item.is_ended,
+                    is_hidden: item.is_hidden || allVariantsHidden,
+                    variants
+                };
+            })
+            .sort((a, b) => {
+                // Đưa các chương trình có mã hết hạn và chưa ẩn lên trước để tiện xử lý
+                if (a.is_hidden !== b.is_hidden) return a.is_hidden ? 1 : -1;
+                if (a.expired !== b.expired) return b.expired - a.expired;
+                return a.campaign_name.localeCompare(b.campaign_name, 'vi');
+            });
     }, [vouchers, campaignStatuses, todayStr]);
 
-    // Các chương trình đang có mã hết hạn nhưng CHƯA ĐƯỢC ẨN
-    const unhiddenExpiredCampaigns = useMemo(() => {
-        return campaignList.filter(c => !c.is_hidden && (c.expired > 0 || c.is_ended));
+    // Các biến thể (mệnh giá / mã định danh) đang có mã hết hạn hoặc đã kết thúc nhưng CHƯA ĐƯỢC ẨN
+    const unhiddenExpiredVariants = useMemo<VoucherHideVariantTarget[]>(() => {
+        const list: VoucherHideVariantTarget[] = [];
+        campaignList.forEach(c => {
+            c.variants.forEach(v => {
+                if (!v.is_hidden && (v.expired > 0 || v.is_ended)) {
+                    list.push({
+                        campaign_name: c.campaign_name,
+                        denomination: v.denomination,
+                        program_code: v.program_code
+                    });
+                }
+            });
+        });
+        return list;
     }, [campaignList]);
 
     // Lọc danh sách hiển thị trong modal
@@ -110,14 +189,20 @@ export default function VoucherHideCampaignModal({
         if (filterTab === 'ACTIVE') {
             list = list.filter(c => !c.is_hidden);
         } else if (filterTab === 'HIDDEN') {
-            list = list.filter(c => c.is_hidden);
+            list = list.filter(c => c.is_hidden || c.variants.some(v => v.is_hidden));
         } else if (filterTab === 'EXPIRED_HAS') {
             list = list.filter(c => c.expired > 0);
         }
 
         if (searchQuery.trim()) {
             const q = searchQuery.trim().toLowerCase();
-            list = list.filter(c => c.campaign_name.toLowerCase().includes(q));
+            list = list.filter(c =>
+                c.campaign_name.toLowerCase().includes(q) ||
+                c.variants.some(v =>
+                    (v.program_code && v.program_code.toLowerCase().includes(q)) ||
+                    String(v.denomination).includes(q)
+                )
+            );
         }
 
         return list;
@@ -125,24 +210,24 @@ export default function VoucherHideCampaignModal({
 
     if (!isOpen) return null;
 
-    const handleToggle = async (cName: string, currentIsHidden: boolean) => {
-        setProcessingCampaign(cName);
+    const handleToggle = async (cName: string, currentIsHidden: boolean, denom?: number, pCode?: string) => {
+        const targetKey = `${cName}:::${pCode || ''}:::${denom || 0}`;
+        setProcessingCampaign(targetKey);
         try {
-            await onToggleHideCampaign(cName, currentIsHidden);
+            await onToggleHideCampaign(cName, currentIsHidden, denom, pCode);
         } finally {
             setProcessingCampaign(null);
         }
     };
 
     const handleBulkHide = async () => {
-        if (!onBulkHideEndedCampaigns || unhiddenExpiredCampaigns.length === 0) return;
-        const confirmMsg = `Xác nhận ẩn ${unhiddenExpiredCampaigns.length} chương trình đang có mã hết hạn/đã kết thúc?\n\nDữ liệu các chương trình này sẽ được bảo toàn lưu trữ 100% trong kho, không bị mất dữ liệu và hệ thống sẽ không cảnh báo mã hết hạn nữa.`;
+        if (!onBulkHideEndedCampaigns || unhiddenExpiredVariants.length === 0) return;
+        const confirmMsg = `Xác nhận ẩn riêng ${unhiddenExpiredVariants.length} loại PMH (theo mệnh giá / mã định danh) đang có mã hết hạn hoặc đã kết thúc?\n\n• Các mệnh giá / mã định danh khác còn hạn trong cùng chương trình VẪN HIỂN THỊ BÌNH THƯỜNG.\n• Dữ liệu lịch sử được bảo toàn 100% trong kho và hệ thống sẽ tắt cảnh báo quá hạn cho các loại PMH này.`;
         if (!window.confirm(confirmMsg)) return;
 
         setIsBulkProcessing(true);
         try {
-            const names = unhiddenExpiredCampaigns.map(c => c.campaign_name);
-            await onBulkHideEndedCampaigns(names);
+            await onBulkHideEndedCampaigns(unhiddenExpiredVariants);
         } finally {
             setIsBulkProcessing(false);
         }
@@ -198,16 +283,16 @@ export default function VoucherHideCampaignModal({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        {unhiddenExpiredCampaigns.length > 0 && onBulkHideEndedCampaigns && (
+                        {unhiddenExpiredVariants.length > 0 && onBulkHideEndedCampaigns && (
                             <button
                                 type="button"
                                 onClick={handleBulkHide}
                                 disabled={isBulkProcessing}
                                 className="px-3 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.98] text-white font-black text-xs transition cursor-pointer shadow-sm inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
-                                title="Ẩn tất cả các chương trình đã hết hạn chỉ bằng 1 cú nhấp chuột"
+                                title="Ẩn riêng từng loại PMH (mệnh giá / mã định danh) đã hết hạn chỉ bằng 1 cú nhấp chuột, giữ nguyên các loại PMH còn hạn"
                             >
                                 <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                                <span>{isBulkProcessing ? 'Đang xử lý...' : `Ẩn nhanh ${unhiddenExpiredCampaigns.length} CT`}</span>
+                                <span>{isBulkProcessing ? 'Đang xử lý...' : `Ẩn nhanh ${unhiddenExpiredVariants.length} loại PMH hết hạn`}</span>
                             </button>
                         )}
 
@@ -278,7 +363,7 @@ export default function VoucherHideCampaignModal({
                                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                             }`}
                         >
-                            Đã ẩn ({campaignList.filter(c => c.is_hidden).length})
+                            Đã ẩn ({campaignList.filter(c => c.is_hidden || c.variants.some(v => v.is_hidden)).length})
                         </button>
 
                         <button
@@ -304,103 +389,175 @@ export default function VoucherHideCampaignModal({
                         </div>
                     ) : (
                         filteredCampaigns.map(c => {
-                            const isProcessing = processingCampaign === c.campaign_name;
+                            const isCampaignProcessing = processingCampaign === `${c.campaign_name}::::::0`;
 
                             return (
                                 <div
                                     key={c.campaign_name}
-                                    className={`p-3 rounded-2xl border transition flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap ${
+                                    className={`p-3 rounded-2xl border transition space-y-2.5 ${
                                         c.is_hidden
-                                            ? 'bg-slate-50/80 border-slate-200 opacity-80'
+                                            ? 'bg-slate-50/80 border-slate-200 opacity-85'
                                             : c.expired > 0
                                             ? 'bg-rose-50/30 border-rose-200'
                                             : 'bg-white border-slate-200'
                                     }`}
                                 >
-                                    <div className="space-y-1 min-w-[200px]">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="font-black text-slate-900 text-xs">
-                                                {c.campaign_name}
-                                            </span>
-                                            {c.is_hidden && (
-                                                <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 border border-slate-300 inline-flex items-center gap-1">
-                                                    <EyeOff className="w-3 h-3 text-slate-500" />
-                                                    <span>Đã Ẩn (Lưu trữ)</span>
+                                    <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
+                                        <div className="space-y-1 min-w-[200px]">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span className="font-black text-slate-900 text-xs">
+                                                    {c.campaign_name}
                                                 </span>
-                                            )}
-                                            {c.is_ended && !c.is_hidden && (
-                                                <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
-                                                    <Ban className="w-3 h-3 text-rose-600" />
-                                                    <span>Đã Kết Thúc</span>
-                                                </span>
-                                            )}
+                                                {c.is_hidden && (
+                                                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 border border-slate-300 inline-flex items-center gap-1">
+                                                        <EyeOff className="w-3 h-3 text-slate-500" />
+                                                        <span>Đã Ẩn Cả CT</span>
+                                                    </span>
+                                                )}
+                                                {c.is_ended && !c.is_hidden && (
+                                                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
+                                                        <Ban className="w-3 h-3 text-rose-600" />
+                                                        <span>Đã Kết Thúc</span>
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="flex items-center gap-3 text-[11px] text-slate-600 font-mono flex-wrap">
+                                                <span>Tổng: <strong>{c.total}</strong></span>
+                                                <span className="text-emerald-800">Khả dụng: <strong>{c.available}</strong></span>
+                                                <span className="text-blue-800">Đã cấp/dùng: <strong>{c.claimed + c.used}</strong></span>
+                                                {c.expired > 0 && (
+                                                    <span className="text-rose-800 font-bold bg-rose-100/70 px-1.5 py-0.5 rounded border border-rose-200">
+                                                        ⚠️ Quá hạn: {c.expired} mã
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
 
-                                        <div className="flex items-center gap-3 text-[11px] text-slate-600 font-mono flex-wrap">
-                                            <span>Tổng: <strong>{c.total}</strong></span>
-                                            <span className="text-emerald-800">Khả dụng: <strong>{c.available}</strong></span>
-                                            <span className="text-blue-800">Đã cấp/dùng: <strong>{c.claimed + c.used}</strong></span>
-                                            {c.expired > 0 && (
-                                                <span className="text-rose-800 font-bold bg-rose-100/70 px-1.5 py-0.5 rounded border border-rose-200">
-                                                    ⚠️ Quá hạn: {c.expired} mã
-                                                </span>
+                                        {/* Nút hành động Ẩn / Hiện toàn chương trình & Xóa */}
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {c.is_hidden ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggle(c.campaign_name, true)}
+                                                    disabled={isCampaignProcessing}
+                                                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+                                                    title="Mở lại hiển thị cho toàn bộ chương trình này"
+                                                >
+                                                    <Eye className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                                    <span>{isCampaignProcessing ? 'Đang lưu...' : 'Mở Cả CT'}</span>
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggle(c.campaign_name, false)}
+                                                    disabled={isCampaignProcessing}
+                                                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 border border-slate-300 hover:border-amber-400 text-xs font-black transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+                                                    title="Ẩn toàn bộ chương trình này để lưu trữ kho"
+                                                >
+                                                    <EyeOff className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                                                    <span>{isCampaignProcessing ? 'Đang lưu...' : 'Ẩn Cả CT'}</span>
+                                                </button>
+                                            )}
+
+                                            {onOpenRenameCampaignModal && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        onClose();
+                                                        onOpenRenameCampaignModal(c.campaign_name);
+                                                    }}
+                                                    aria-label={`Đổi tên chương trình ${c.campaign_name}`}
+                                                    className="p-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-300 transition cursor-pointer shadow-sm active:scale-95"
+                                                    title={`Đổi / Chỉnh sửa tên chương trình "${c.campaign_name}"`}
+                                                >
+                                                    <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </button>
+                                            )}
+
+                                            {onDeleteCampaign && (c.is_ended || c.expired > 0 || c.is_hidden) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onDeleteCampaign(c.campaign_name)}
+                                                    aria-label={`Xóa chương trình ${c.campaign_name}`}
+                                                    className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 border border-rose-200 hover:border-rose-300 transition cursor-pointer shadow-sm active:scale-95"
+                                                    title={`Xóa vĩnh viễn chương trình "${c.campaign_name}" khỏi kho`}
+                                                >
+                                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                                </button>
                                             )}
                                         </div>
                                     </div>
 
-                                    {/* Nút hành động Ẩn / Hiện & Xóa */}
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                        {c.is_hidden ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleToggle(c.campaign_name, true)}
-                                                disabled={isProcessing}
-                                                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
-                                                title="Mở lại hiển thị cho chương trình này"
-                                            >
-                                                <Eye className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                                                <span>{isProcessing ? 'Đang lưu...' : 'Mở Hiển Thị Lại'}</span>
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleToggle(c.campaign_name, false)}
-                                                disabled={isProcessing}
-                                                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 border border-slate-300 hover:border-amber-400 text-xs font-black transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
-                                                title="Ẩn chương trình này để lưu trữ kho và tắt cảnh báo hết hạn"
-                                            >
-                                                <EyeOff className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
-                                                <span>{isProcessing ? 'Đang lưu...' : 'Ẩn Chương Trình'}</span>
-                                            </button>
-                                        )}
+                                    {/* Danh sách chi tiết theo Mệnh giá / Mã định danh để ẩn riêng từng loại PMH */}
+                                    {c.variants.length > 0 && (
+                                        <div className="pl-2 sm:pl-3 border-l-2 border-slate-200 space-y-1.5">
+                                            {c.variants.map((v) => {
+                                                const vTargetKey = `${c.campaign_name}:::${v.program_code || ''}:::${v.denomination || 0}`;
+                                                const isVariantProcessing = processingCampaign === vTargetKey;
+                                                return (
+                                                    <div
+                                                        key={v.key}
+                                                        className={`px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 flex-wrap ${
+                                                            v.is_hidden
+                                                                ? 'bg-slate-100/80 border-slate-200 text-slate-600'
+                                                                : v.expired > 0
+                                                                ? 'bg-rose-50/70 border-rose-200'
+                                                                : 'bg-slate-50/70 border-slate-200/80'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                                                            {v.program_code && (
+                                                                <span className="font-mono font-black text-[10px] px-1.5 py-0.5 rounded bg-white text-slate-800 border border-slate-300">
+                                                                    {v.program_code}
+                                                                </span>
+                                                            )}
+                                                            <span className="font-mono font-black text-slate-900">
+                                                                {formatCurrency(v.denomination)}
+                                                            </span>
+                                                            <span className="text-slate-500 font-mono">
+                                                                (Còn: <strong className="text-emerald-700">{v.available}</strong>/{v.total})
+                                                            </span>
+                                                            {v.expired > 0 && (
+                                                                <span className="text-[10px] font-black text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200">
+                                                                    Quá hạn: {v.expired}
+                                                                </span>
+                                                            )}
+                                                            {v.is_hidden && (
+                                                                <span className="text-[10px] font-bold text-slate-700 bg-slate-200 px-1.5 py-0.5 rounded">
+                                                                    Đã ẩn
+                                                                </span>
+                                                            )}
+                                                        </div>
 
-                                        {onOpenRenameCampaignModal && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    onClose();
-                                                    onOpenRenameCampaignModal(c.campaign_name);
-                                                }}
-                                                aria-label={`Đổi tên chương trình ${c.campaign_name}`}
-                                                className="p-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-300 transition cursor-pointer shadow-sm active:scale-95"
-                                                title={`Đổi / Chỉnh sửa tên chương trình "${c.campaign_name}"`}
-                                            >
-                                                <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                                            </button>
-                                        )}
-
-                                        {onDeleteCampaign && (c.is_ended || c.expired > 0 || c.is_hidden) && (
-                                            <button
-                                                type="button"
-                                                onClick={() => onDeleteCampaign(c.campaign_name)}
-                                                aria-label={`Xóa chương trình ${c.campaign_name}`}
-                                                className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 hover:text-rose-700 border border-rose-200 hover:border-rose-300 transition cursor-pointer shadow-sm active:scale-95"
-                                                title={`Xóa vĩnh viễn chương trình "${c.campaign_name}" khỏi kho`}
-                                            >
-                                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                            </button>
-                                        )}
-                                    </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleToggle(c.campaign_name, v.is_hidden, v.denomination, v.program_code)}
+                                                            disabled={isVariantProcessing}
+                                                            className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shrink-0 disabled:opacity-50 ${
+                                                                v.is_hidden
+                                                                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                                                    : 'bg-white hover:bg-amber-100 text-slate-800 hover:text-amber-900 border border-slate-300 hover:border-amber-400'
+                                                            }`}
+                                                            title={v.is_hidden ? 'Mở lại hiển thị cho riêng loại PMH này' : 'Ẩn riêng loại PMH này (mệnh giá / mã định danh), giữ nguyên các loại khác'}
+                                                        >
+                                                            {v.is_hidden ? (
+                                                                <>
+                                                                    <Eye className="w-3 h-3 text-emerald-700" aria-hidden="true" />
+                                                                    <span>{isVariantProcessing ? 'Đang lưu...' : 'Hiện PMH'}</span>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <EyeOff className="w-3 h-3 text-slate-600" aria-hidden="true" />
+                                                                    <span>{isVariantProcessing ? 'Đang lưu...' : 'Ẩn PMH'}</span>
+                                                                </>
+                                                            )}
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })

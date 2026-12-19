@@ -914,8 +914,8 @@ export default function VoucherListTable({
                                                         {item.program_code}
                                                     </span>
                                                 )}
-                                                {isCampaignHidden(campaignStatuses, item.campaign_name) && (
-                                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 border border-slate-300 inline-flex items-center gap-0.5 shrink-0" title="Chương trình này đã được ẩn">
+                                                {isCampaignHidden(campaignStatuses, item.campaign_name, item.denomination, item.program_code) && (
+                                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 border border-slate-300 inline-flex items-center gap-0.5 shrink-0" title="Loại PMH / Chương trình này đã được ẩn">
                                                         <EyeOff className="w-2.5 h-2.5 text-slate-600" aria-hidden="true" />
                                                         <span>Đã ẩn</span>
                                                     </span>

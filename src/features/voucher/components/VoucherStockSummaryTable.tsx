@@ -30,7 +30,7 @@ interface Props {
     campaignStatuses?: Record<string, VoucherCampaignStatusConfig>;
     onOpenImportModalWithPreset?: (campaignName: string, denomination: number, description?: string, programCode?: string) => void;
     onToggleCampaignEndStatus?: (campaignName: string, denomination: number, currentIsEnded: boolean, programCode?: string) => void;
-    onToggleCampaignHiddenStatus?: (campaignName: string, currentIsHidden: boolean) => void;
+    onToggleCampaignHiddenStatus?: (campaignName: string, currentIsHidden: boolean, denomination?: number, programCode?: string) => void;
     onOpenDeleteCampaignModal?: () => void;
     onDeleteCampaign?: (campaignName: string) => Promise<void>;
     onOpenRenameCampaignModal?: (campaignName: string) => void;
@@ -55,7 +55,7 @@ export default function VoucherStockSummaryTable({
     // Bộ lọc xem theo chương trình
     const [selectedCampaign, setSelectedCampaign] = useState<string>('ALL');
     // Bộ lọc trạng thái: mặc định hiển thị Cần nạp gấp và Sắp hết (NEED_ATTENTION)
-    const [filterAlert, setFilterAlert] = useState<'NEED_ATTENTION' | 'SAFE' | 'ENDED' | 'ALL'>('NEED_ATTENTION');
+    const [filterAlert, setFilterAlert] = useState<'NEED_ATTENTION' | 'SAFE' | 'ENDED' | 'EXPIRED' | 'ALL'>('NEED_ATTENTION');
     const [searchKeyword, setSearchKeyword] = useState<string>('');
 
     // Tính toán số liệu dự báo tồn kho và tốc độ tiêu thụ
@@ -100,6 +100,10 @@ export default function VoucherStockSummaryTable({
         return activeForecasts.filter(f => f.alertLevel === 'WARNING').length;
     }, [activeForecasts]);
 
+    const activeExpiredForecastCount = useMemo(() => {
+        return activeForecasts.filter(f => (f.expired || 0) > 0).length;
+    }, [activeForecasts]);
+
     // Dữ liệu theo chương trình đang chọn (nếu có) để tính số lượng badge trên các nút lọc trạng thái
     const campaignScopedForecasts = useMemo(() => {
         let base = forecasts;
@@ -120,6 +124,10 @@ export default function VoucherStockSummaryTable({
 
     const endedCount = useMemo(() => {
         return campaignScopedForecasts.filter(f => f.alertLevel === 'ENDED').length;
+    }, [campaignScopedForecasts]);
+
+    const expiredForecastCount = useMemo(() => {
+        return campaignScopedForecasts.filter(f => (f.expired || 0) > 0).length;
     }, [campaignScopedForecasts]);
 
     // Lọc theo chương trình, trạng thái cảnh báo, ẩn/hiện và từ khóa
@@ -143,6 +151,8 @@ export default function VoucherStockSummaryTable({
             list = list.filter(f => f.alertLevel === 'SAFE' || f.alertLevel === 'INACTIVE');
         } else if (filterAlert === 'ENDED') {
             list = list.filter(f => f.alertLevel === 'ENDED');
+        } else if (filterAlert === 'EXPIRED') {
+            list = list.filter(f => (f.expired || 0) > 0);
         }
         // filterAlert === 'ALL' => không lọc bỏ theo trạng thái
 
@@ -207,6 +217,11 @@ export default function VoucherStockSummaryTable({
                             {warningCount > 0 && (
                                 <span className="bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-200">
                                     ⚠️ {warningCount} loại sắp hết
+                                </span>
+                            )}
+                            {activeExpiredForecastCount > 0 && (
+                                <span className="bg-rose-900 text-rose-100 text-[10px] font-black px-2 py-0.5 rounded-full border border-rose-400/60">
+                                    ⏰ {activeExpiredForecastCount} loại có mã quá hạn
                                 </span>
                             )}
                             {urgentCount === 0 && warningCount === 0 && (
@@ -337,6 +352,20 @@ export default function VoucherStockSummaryTable({
                             >
                                 <Ban className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
                                 <span>Đã Kết Thúc ({endedCount})</span>
+                            </button>
+
+                            {/* 5. PMH có mã quá hạn sử dụng */}
+                            <button
+                                type="button"
+                                onClick={() => setFilterAlert('EXPIRED')}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${filterAlert === 'EXPIRED'
+                                    ? 'bg-rose-700 text-white shadow-sm'
+                                    : 'bg-slate-800/80 text-rose-300 hover:bg-rose-950/50'
+                                    }`}
+                                title="Lọc các loại PMH đang có mã quá hạn sử dụng"
+                            >
+                                <Clock className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                                <span>Quá Hạn ({expiredForecastCount})</span>
                             </button>
 
                             {/* 5. Nút bật/tắt hiển thị các chương trình đã ẩn */}
@@ -471,6 +500,12 @@ export default function VoucherStockSummaryTable({
                                                         {isEnded && !item.is_hidden && (
                                                             <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
                                                                 Đã đóng
+                                                            </span>
+                                                        )}
+                                                        {(item.expired || 0) > 0 && (
+                                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-0.5">
+                                                                <Clock className="w-2.5 h-2.5 text-rose-700" aria-hidden="true" />
+                                                                <span>{item.expired} quá hạn</span>
                                                             </span>
                                                         )}
                                                     </div>
@@ -633,22 +668,22 @@ export default function VoucherStockSummaryTable({
                                                             item.is_hidden ? (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, true)}
+                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, true, item.denomination, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap"
-                                                                    title={`Hiện lại chương trình "${item.campaign_name}" trên hệ thống`}
+                                                                    title={`Hiện lại PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${formatCurrency(item.denomination)}) trên hệ thống`}
                                                                 >
                                                                     <Eye className="w-3 h-3 text-amber-700" aria-hidden="true" />
-                                                                    <span>Hiện CT</span>
+                                                                    <span>Hiện PMH</span>
                                                                 </button>
                                                             ) : (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, false)}
+                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, false, item.denomination, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 hover:border-amber-300 whitespace-nowrap"
-                                                                    title={`Ẩn chương trình "${item.campaign_name}" để lưu trữ và rút gọn danh sách`}
+                                                                    title={`Ẩn riêng PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${formatCurrency(item.denomination)}) để lưu trữ`}
                                                                 >
                                                                     <EyeOff className="w-3 h-3 text-slate-600" aria-hidden="true" />
-                                                                    <span>Ẩn CT</span>
+                                                                    <span>Ẩn PMH</span>
                                                                 </button>
                                                             )
                                                         )}

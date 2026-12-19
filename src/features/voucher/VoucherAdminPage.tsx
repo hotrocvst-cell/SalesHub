@@ -72,7 +72,7 @@ import VoucherCleanModal from './components/VoucherCleanModal';
 import VoucherEditModal from './components/VoucherEditModal';
 import VoucherBatchEditModal from './components/VoucherBatchEditModal';
 import VoucherRuleConfigModal from './components/VoucherRuleConfigModal';
-import VoucherHideCampaignModal from './components/VoucherHideCampaignModal';
+import VoucherHideCampaignModal, { type VoucherHideVariantTarget } from './components/VoucherHideCampaignModal';
 import VoucherDeleteCampaignModal from './components/VoucherDeleteCampaignModal';
 import VoucherRenameCampaignModal from './components/VoucherRenameCampaignModal';
 
@@ -203,37 +203,54 @@ export default function VoucherAdminPage() {
         }
     };
 
-    const handleToggleCampaignHiddenStatus = async (campaignName: string, currentIsHidden: boolean) => {
+    const handleToggleCampaignHiddenStatus = async (
+        campaignName: string,
+        currentIsHidden: boolean,
+        denomination?: number,
+        programCode?: string
+    ) => {
+        const cleanPCode = (programCode || '').trim().toUpperCase();
+        const cleanDenom = Number(denomination) || 0;
+        const isVariantScoped = cleanDenom > 0 || Boolean(cleanPCode);
+        const variantLabel = isVariantScoped
+            ? `"${campaignName}"${cleanPCode ? ` [${cleanPCode}]` : ''}${cleanDenom > 0 ? ` (${cleanDenom.toLocaleString('vi-VN')}đ)` : ''}`
+            : `chương trình "${campaignName}"`;
+
         if (!currentIsHidden) {
-            const confirm = window.confirm(
-                `Xác nhận ẨN CHƯƠNG TRÌNH "${campaignName}"?\n\n• Dữ liệu toàn bộ mã voucher của chương trình này vẫn được BẢO TOÀN LƯU TRỮ 100% trong kho.\n• Hệ thống sẽ TẮT CẢNH BÁO MÃ HẾT HẠN của chương trình này.\n• Chương trình sẽ được ẩn khỏi danh sách lấy mã của nhân viên để rút gọn giao diện.\n\nBạn có thể mở lại hiển thị bất kỳ lúc nào!`
-            );
+            const confirmMsg = isVariantScoped
+                ? `Xác nhận ẨN RIÊNG loại PMH ${variantLabel}?\n\n• Các mệnh giá / mã định danh khác trong cùng chương trình VẪN HIỂN THỊ BÌNH THƯỜNG.\n• Dữ liệu mã voucher của loại PMH này được BẢO TOÀN LƯU TRỮ 100% trong kho.\n• Hệ thống sẽ TẮT CẢNH BÁO MÃ HẾT HẠN cho loại PMH này.\n\nBạn có thể mở lại hiển thị bất kỳ lúc nào!`
+                : `Xác nhận ẨN CHƯƠNG TRÌNH "${campaignName}"?\n\n• Dữ liệu toàn bộ mã voucher của chương trình này vẫn được BẢO TOÀN LƯU TRỮ 100% trong kho.\n• Hệ thống sẽ TẮT CẢNH BÁO MÃ HẾT HẠN của chương trình này.\n• Chương trình sẽ được ẩn khỏi danh sách lấy mã của nhân viên để rút gọn giao diện.\n\nBạn có thể mở lại hiển thị bất kỳ lúc nào!`;
+            const confirm = window.confirm(confirmMsg);
             if (!confirm) return;
 
             const res = await saveVoucherCampaignHiddenStatus(
                 campaignName,
                 true,
-                currentUser.full_name || currentUser.employee_id || 'Quản lý'
+                currentUser.full_name || currentUser.employee_id || 'Quản lý',
+                cleanDenom || undefined,
+                cleanPCode || undefined
             );
             if (res.success) {
-                showToast(`👁️‍🗨️ Đã ẩn & lưu trữ chương trình "${campaignName}"!`);
+                showToast(`👁️‍🗨️ Đã ẩn & lưu trữ ${variantLabel}!`);
                 await loadData();
             } else {
                 showToast(`❌ Lỗi cập nhật: ${res.error}`);
             }
         } else {
             const confirm = window.confirm(
-                `Mở lại hiển thị cho chương trình "${campaignName}" trên hệ thống và danh sách lấy mã?`
+                `Mở lại hiển thị cho ${variantLabel} trên hệ thống và danh sách lấy mã?`
             );
             if (!confirm) return;
 
             const res = await saveVoucherCampaignHiddenStatus(
                 campaignName,
                 false,
-                currentUser.full_name || currentUser.employee_id || 'Quản lý'
+                currentUser.full_name || currentUser.employee_id || 'Quản lý',
+                cleanDenom || undefined,
+                cleanPCode || undefined
             );
             if (res.success) {
-                showToast(`🟢 Đã mở lại hiển thị cho chương trình "${campaignName}"!`);
+                showToast(`🟢 Đã mở lại hiển thị cho ${variantLabel}!`);
                 await loadData();
             } else {
                 showToast(`❌ Lỗi cập nhật: ${res.error}`);
@@ -241,17 +258,20 @@ export default function VoucherAdminPage() {
         }
     };
 
-    const handleBulkHideEndedCampaigns = async (campaignNames: string[]) => {
+    const handleBulkHideEndedCampaigns = async (items: VoucherHideVariantTarget[]) => {
         let count = 0;
-        for (const name of campaignNames) {
+        const updatedBy = currentUser.full_name || currentUser.employee_id || 'Quản lý';
+        for (const item of items) {
             const res = await saveVoucherCampaignHiddenStatus(
-                name,
+                item.campaign_name,
                 true,
-                currentUser.full_name || currentUser.employee_id || 'Quản lý'
+                updatedBy,
+                item.denomination,
+                item.program_code
             );
             if (res.success) count++;
         }
-        showToast(`🎉 Đã ẩn thành công ${count} chương trình để lưu trữ kho an toàn!`);
+        showToast(`🎉 Đã ẩn thành công ${count} loại PMH để lưu trữ kho an toàn!`);
         await loadData();
     };
 
@@ -370,13 +390,13 @@ export default function VoucherAdminPage() {
         return vouchers.filter(v => Boolean(v.expires_at && v.expires_at < todayStr && v.status !== 'USED'));
     }, [vouchers, todayStr]);
 
-    // Phân tách: Mã quá hạn của chương trình ĐANG HOẠT ĐỘNG (cần cảnh báo) vs ĐÃ ẨN HOẶC ĐÃ KẾT THÚC (được bảo toàn lưu trữ an toàn, không cảnh báo)
+    // Phân tách: Mã quá hạn của chương trình/biến thể ĐANG HOẠT ĐỘNG (cần cảnh báo) vs ĐÃ ẨN HOẶC ĐÃ KẾT THÚC (được bảo toàn lưu trữ an toàn, không cảnh báo)
     const activeExpiredVouchers = useMemo(() => {
-        return allExpiredVouchers.filter(v => !isCampaignEndedOrHidden(campaignStatuses, v.campaign_name, v.denomination));
+        return allExpiredVouchers.filter(v => !isCampaignEndedOrHidden(campaignStatuses, v.campaign_name, v.denomination, v.program_code));
     }, [allExpiredVouchers, campaignStatuses]);
 
     const hiddenExpiredVouchers = useMemo(() => {
-        return allExpiredVouchers.filter(v => isCampaignEndedOrHidden(campaignStatuses, v.campaign_name, v.denomination));
+        return allExpiredVouchers.filter(v => isCampaignEndedOrHidden(campaignStatuses, v.campaign_name, v.denomination, v.program_code));
     }, [allExpiredVouchers, campaignStatuses]);
 
     const expiredCount = activeExpiredVouchers.length;
@@ -788,7 +808,7 @@ export default function VoucherAdminPage() {
                                     </span>
                                 </div>
                                 <p className="text-xs text-rose-900 leading-relaxed">
-                                    Các mã này đã hết hạn trước ngày <strong>{formatDate(todayStr)}</strong> nhưng vẫn đang chiếm chỗ trong kho. Bạn có thể chọn <strong>Ẩn Chương Trình</strong> để lưu trữ an toàn mà không bị mất dữ liệu, hoặc <strong>Làm Sạch Kho</strong> nếu muốn xóa dọn.
+                                    Các mã này đã hết hạn trước ngày <strong>{formatDate(todayStr)}</strong> nhưng vẫn đang chiếm chỗ trong kho. Bạn có thể chọn <strong>Ẩn PMH Hết Hạn</strong> để ẩn riêng theo từng mệnh giá/mã định danh (hoặc cả chương trình) mà không mất dữ liệu, hoặc <strong>Làm Sạch Kho</strong> nếu muốn xóa dọn.
                                 </p>
                             </div>
                         </div>
@@ -805,10 +825,10 @@ export default function VoucherAdminPage() {
                                 type="button"
                                 onClick={() => setIsHideCampaignModalOpen(true)}
                                 className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-500 active:scale-[0.99] text-slate-950 border border-amber-500 rounded-xl text-xs font-black transition cursor-pointer shadow-sm flex items-center gap-1.5"
-                                title="Ẩn các chương trình hết hạn để lưu trữ mà không mất dữ liệu"
+                                title="Ẩn riêng từng loại PMH (mệnh giá / mã định danh) hoặc cả chương trình hết hạn để lưu trữ mà không mất dữ liệu"
                             >
                                 <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Ẩn Chương Trình</span>
+                                <span>Ẩn PMH Hết Hạn</span>
                             </button>
                             <button
                                 type="button"

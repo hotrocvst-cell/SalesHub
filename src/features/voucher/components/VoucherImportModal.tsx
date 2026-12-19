@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Sparkles, Copy, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Copy, ChevronDown, ChevronUp } from 'lucide-react';
 import { importVouchers, getDefaultExpiryDate } from '../services/voucherService';
 import { formatDate, getShortStoreName } from '../../../core/lib/formatters';
 import { getDenominationHotStyle, formatCurrency, parseCurrencyInput } from '../voucherFormatters';
@@ -56,73 +56,36 @@ export default function VoucherImportModal({
     const [showDuplicateDetails, setShowDuplicateDetails] = useState<boolean>(false);
     const [isDuplicateCopied, setIsDuplicateCopied] = useState<boolean>(false);
 
-    // Xây dựng bản đồ cấu hình diễn giải đã có từ lịch sử voucher đã cấu hình trước đó
-    const { configByAll, configByCampaignAndDenom, configByCampaignOnly } = useMemo(() => {
-        const byAll = new Map<string, string>();
-        const byBoth = new Map<string, string>();
-        const byCamp = new Map<string, string>();
-
-        if (existingVouchers && existingVouchers.length > 0) {
-            const sorted = [...existingVouchers].sort((a, b) => {
-                const tA = a.created_at ? new Date(a.created_at).getTime() : 0;
-                const tB = b.created_at ? new Date(b.created_at).getTime() : 0;
-                return tB - tA;
-            });
-
-            sorted.forEach(v => {
-                const desc = v.description?.trim();
-                if (!desc) return;
-
-                const cName = v.campaign_name.trim().toLowerCase();
-                const pCode = (v.program_code || '').trim().toUpperCase();
-                const denom = Number(v.denomination) || 0;
-                const allKey = `${cName}___${pCode}___${denom}`;
-                const bothKey = `${cName}___${denom}`;
-
-                if (pCode && !byAll.has(allKey)) {
-                    byAll.set(allKey, desc);
-                }
-                if (!byBoth.has(bothKey)) {
-                    byBoth.set(bothKey, desc);
-                }
-                if (!byCamp.has(cName)) {
-                    byCamp.set(cName, desc);
-                }
-            });
-        }
-
-        return { configByAll: byAll, configByCampaignAndDenom: byBoth, configByCampaignOnly: byCamp };
+    // Bản đồ tra cứu Mã Định Danh PMH đã tồn tại trong kho để tránh tạo trùng
+    const existingProgramCodeMap = useMemo(() => {
+        const map = new Map<string, { programCode: string; campaignName: string; denomination: number; count: number }>();
+        existingVouchers.forEach(v => {
+            const pCode = (v.program_code || '').trim().toUpperCase();
+            if (!pCode) return;
+            const existing = map.get(pCode);
+            if (existing) {
+                existing.count += 1;
+            } else {
+                map.set(pCode, {
+                    programCode: pCode,
+                    campaignName: v.campaign_name.trim(),
+                    denomination: Number(v.denomination) || 0,
+                    count: 1
+                });
+            }
+        });
+        return map;
     }, [existingVouchers]);
-
-    // Tự động tìm kiếm và cập nhật diễn giải theo chương trình, mã định danh và mệnh giá đã cấu hình trước đó
-    const autoFillDescription = React.useCallback((targetCamp: string, targetDenom: number, targetProgramCode?: string) => {
-        const cleanCamp = targetCamp.trim().toLowerCase();
-        if (!cleanCamp) return;
-
-        const cleanPCode = (targetProgramCode || '').trim().toUpperCase();
-        const matched =
-            (cleanPCode ? configByAll.get(`${cleanCamp}___${cleanPCode}___${targetDenom}`) : undefined) ||
-            configByCampaignAndDenom.get(`${cleanCamp}___${targetDenom}`) ||
-            configByCampaignOnly.get(cleanCamp);
-        if (matched) {
-            setDescription(matched);
-        }
-    }, [configByAll, configByCampaignAndDenom, configByCampaignOnly]);
 
     React.useEffect(() => {
         if (isOpen) {
-            let initialCamp = '';
-            let initialDenom = presetDenomination && presetDenomination > 0 ? presetDenomination : denomination;
-
             if (presetCampaignName) {
                 if (existingCampaigns.includes(presetCampaignName)) {
                     setCampaignName(presetCampaignName);
                     setCustomCampaign('');
-                    initialCamp = presetCampaignName;
                 } else {
                     setCampaignName('NEW');
                     setCustomCampaign(presetCampaignName);
-                    initialCamp = presetCampaignName;
                 }
             }
             if (presetDenomination && presetDenomination > 0) {
@@ -132,16 +95,15 @@ export default function VoucherImportModal({
 
             if (presetDescription) {
                 setDescription(presetDescription);
-            } else if (initialCamp) {
-                // Tự động tìm và điền diễn giải theo cấu hình trước đó
-                autoFillDescription(initialCamp, initialDenom, presetProgramCode);
+            } else if (!presetCampaignName) {
+                setDescription('');
             }
 
             if (presetCodes && presetCodes.length > 0) {
                 setRawCodesText(presetCodes.join('\n'));
             }
         }
-    }, [isOpen, presetCampaignName, presetProgramCode, presetDenomination, presetDescription, presetCodes, existingCampaigns, autoFillDescription]);
+    }, [isOpen, presetCampaignName, presetProgramCode, presetDenomination, presetDescription, presetCodes, existingCampaigns]);
 
     // Danh sách ST trong cụm của người dùng
     const clusterStoreNames = useMemo(() => {
@@ -191,13 +153,14 @@ export default function VoucherImportModal({
         return { duplicateCodes: dups, validCodes: valids };
     }, [parsedCodes, existingCodeMap]);
 
-    const currentActiveCampaign = (campaignName === 'NEW' ? customCampaign : campaignName).trim().toLowerCase();
-    const isAutoMatchedConfig = useMemo(() => {
-        if (!currentActiveCampaign || !description.trim()) return false;
-        const bothKey = `${currentActiveCampaign}___${denomination}`;
-        const prev = configByCampaignAndDenom.get(bothKey) || configByCampaignOnly.get(currentActiveCampaign);
-        return Boolean(prev && prev === description.trim());
-    }, [currentActiveCampaign, denomination, description, configByCampaignAndDenom, configByCampaignOnly]);
+    const cleanProgramCode = programCode.trim().toUpperCase();
+    const cleanPresetProgramCode = (presetProgramCode || '').trim().toUpperCase();
+    const duplicateProgramCodeInfo = useMemo(() => {
+        if (!cleanProgramCode) return null;
+        // Nếu đang mở từ nút "Nạp Thêm" của chính mã định danh này thì cho phép nạp tiếp
+        if (cleanPresetProgramCode && cleanProgramCode === cleanPresetProgramCode) return null;
+        return existingProgramCodeMap.get(cleanProgramCode) || null;
+    }, [cleanProgramCode, cleanPresetProgramCode, existingProgramCodeMap]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -221,8 +184,15 @@ export default function VoucherImportModal({
             return;
         }
 
-        if (!programCode.trim()) {
+        if (!cleanProgramCode) {
             setErrorMsg('Vui lòng nhập Mã Định Danh PMH (VD: ICT100, OPPO100)!');
+            return;
+        }
+
+        if (duplicateProgramCodeInfo) {
+            setErrorMsg(
+                `Mã định danh "${cleanProgramCode}" đã tồn tại trong kho (CT: ${duplicateProgramCodeInfo.campaignName} • ${formatCurrency(duplicateProgramCodeInfo.denomination)}). Vui lòng đặt mã định danh khác!`
+            );
             return;
         }
 
@@ -393,11 +363,7 @@ export default function VoucherImportModal({
                             name="voucher_import_campaign"
                             value={campaignName}
                             onChange={(e) => {
-                                const val = e.target.value;
-                                setCampaignName(val);
-                                if (val && val !== 'NEW') {
-                                    autoFillDescription(val, denomination);
-                                }
+                                setCampaignName(e.target.value);
                             }}
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-bold text-slate-800 focus:outline-emerald-600 cursor-pointer"
                         >
@@ -416,11 +382,7 @@ export default function VoucherImportModal({
                                 aria-label="Tên chương trình mới"
                                 value={customCampaign}
                                 onChange={(e) => {
-                                    const val = e.target.value;
-                                    setCustomCampaign(val);
-                                    if (val.trim()) {
-                                        autoFillDescription(val, denomination);
-                                    }
+                                    setCustomCampaign(e.target.value);
                                 }}
                                 placeholder="Nhập tên chương trình mới (vd: Đồng Hồ Thông Minh, Gia Dụng Sunhouse...)"
                                 className="mt-2 w-full bg-white border border-emerald-300 rounded-xl p-2.5 font-bold text-slate-900 focus:outline-emerald-600"
@@ -429,7 +391,7 @@ export default function VoucherImportModal({
                         )}
                     </div>
 
-                    {/* 1b. Mã định danh biến thể PMH (tùy chọn, dùng tách cùng CT + cùng mệnh giá nhưng khác điều kiện) */}
+                    {/* 1b. Mã định danh biến thể PMH (bắt buộc, double check chống trùng mã định danh) */}
                     <div>
                         <label htmlFor="voucher-import-program-code" className="block text-[11px] font-black uppercase text-slate-700 mb-1.5 cursor-pointer">
                             Mã Định Danh PMH <span className="text-rose-500">*</span> <span className="text-slate-500 font-semibold normal-case">(Bắt buộc • VD: ICT100, OPPO100)</span>
@@ -440,17 +402,26 @@ export default function VoucherImportModal({
                             type="text"
                             value={programCode}
                             onChange={(e) => {
-                                const val = e.target.value.toUpperCase();
-                                setProgramCode(val);
-                                const activeCamp = (campaignName === 'NEW' ? customCampaign : campaignName).trim();
-                                if (activeCamp) {
-                                    autoFillDescription(activeCamp, denomination, val);
-                                }
+                                setProgramCode(e.target.value.toUpperCase());
                             }}
                             placeholder="VD: ICT100 (All ICT) hoặc OPPO100 (Chỉ OPPO)..."
-                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono font-bold text-slate-900 uppercase focus:bg-white focus:outline-emerald-600"
+                            className={`w-full border rounded-xl p-2.5 font-mono font-bold text-slate-900 uppercase focus:bg-white ${
+                                duplicateProgramCodeInfo
+                                    ? 'bg-rose-50 border-rose-400 focus:outline-rose-600'
+                                    : 'bg-slate-50 border-slate-200 focus:outline-emerald-600'
+                            }`}
                             required
                         />
+                        {duplicateProgramCodeInfo && (
+                            <div className="mt-1.5 p-2.5 bg-rose-50 border border-rose-300 rounded-xl text-[11px] text-rose-900 flex items-start gap-2 font-bold">
+                                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>
+                                    Mã định danh <strong className="font-mono">{duplicateProgramCodeInfo.programCode}</strong> đã tồn tại trong kho
+                                    (CT: <strong>{duplicateProgramCodeInfo.campaignName}</strong> • Mệnh giá: <strong>{formatCurrency(duplicateProgramCodeInfo.denomination)}</strong> • {duplicateProgramCodeInfo.count} mã).
+                                    Vui lòng nhập mã định danh mới hoặc dùng nút <strong>Nạp Thêm</strong> trên bảng tồn kho để bổ sung mã!
+                                </span>
+                            </div>
+                        )}
                     </div>
 
                     {/* 2. Chọn Mệnh Giá */}
@@ -468,10 +439,6 @@ export default function VoucherImportModal({
                                         type="button"
                                         onClick={() => {
                                             setDenomination(d);
-                                            const activeCamp = (campaignName === 'NEW' ? customCampaign : campaignName).trim();
-                                            if (activeCamp) {
-                                                autoFillDescription(activeCamp, d);
-                                            }
                                         }}
                                         className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border flex items-center gap-1 ${isSelected
                                             ? hot.activeClass
@@ -498,10 +465,6 @@ export default function VoucherImportModal({
                                     onChange={(e) => {
                                         const parsed = parseCurrencyInput(e.target.value);
                                         setDenomination(parsed);
-                                        const activeCamp = (campaignName === 'NEW' ? customCampaign : campaignName).trim();
-                                        if (activeCamp && parsed > 0) {
-                                            autoFillDescription(activeCamp, parsed);
-                                        }
                                     }}
                                     placeholder="Nhập mệnh giá (VD: 50.000)..."
                                     className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-12 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-emerald-600"
@@ -520,12 +483,6 @@ export default function VoucherImportModal({
                                 3. Diễn Giải / Điều Kiện Sử Dụng (Nhiều dòng)
                             </label>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                                {isAutoMatchedConfig && (
-                                    <span className="text-[10px] text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                                        <Sparkles className="w-3 h-3 text-emerald-700" aria-hidden="true" />
-                                        <span>Tự động theo cấu hình đã có</span>
-                                    </span>
-                                )}
                                 <span className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-bold">
                                     Nhấn Enter để xuống dòng
                                 </span>
@@ -793,7 +750,7 @@ export default function VoucherImportModal({
                         </button>
                         <button
                             type="submit"
-                            disabled={isSubmitting || validCodes.length === 0}
+                            disabled={isSubmitting || validCodes.length === 0 || Boolean(duplicateProgramCodeInfo)}
                             className={`px-5 py-2.5 rounded-xl font-black transition cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 ${
                                 duplicateCodes.length > 0 && validCodes.length > 0
                                     ? 'bg-amber-400 hover:bg-amber-500 text-slate-950 border border-amber-500'

@@ -468,17 +468,24 @@ export async function saveVoucherCampaignStatus(
 }
 
 /**
- * Ẩn / Hiện chương trình áp dụng voucher (100% Cloud-Direct Supabase)
- * isHidden = true: Ẩn chương trình (Lưu trữ lịch sử, không xóa mã, loại trừ khỏi cảnh báo mã hết hạn)
- * isHidden = false: Mở hiển thị lại chương trình
+ * Ẩn / Hiện chương trình hoặc biến thể (mệnh giá / mã định danh) áp dụng voucher (100% Cloud-Direct Supabase)
+ * - Khi có denomination hoặc programCode: Chỉ ẩn/hiện đúng biến thể PMH đó, không ảnh hưởng các mệnh giá/mã định danh khác cùng chương trình.
+ * - Khi không có denomination và programCode: Ẩn/hiện toàn bộ chương trình và các mệnh giá con.
  */
 export async function saveVoucherCampaignHiddenStatus(
     campaignName: string,
     isHidden: boolean,
-    updatedBy: string
+    updatedBy: string,
+    denomination?: number,
+    programCode?: string
 ): Promise<{ success: boolean; config?: VoucherCampaignStatusConfig; error?: string }> {
     const cleanCamp = campaignName.trim();
-    const key = cleanCamp;
+    const cleanPCode = (programCode || '').trim().toUpperCase();
+    const cleanDenom = Number(denomination) || 0;
+    const isVariantScoped = cleanDenom > 0 || Boolean(cleanPCode);
+    const key = isVariantScoped
+        ? getCampaignStatusKey(cleanCamp, cleanDenom, cleanPCode || undefined)
+        : cleanCamp;
 
     try {
         const { data: existing } = await supabase
@@ -491,17 +498,28 @@ export async function saveVoucherCampaignHiddenStatus(
         const rootItem: any = {
             id: key,
             campaign_name: cleanCamp,
-            denomination: existing?.denomination || 0,
-            is_ended: existing?.is_ended ?? true,
+            denomination: isVariantScoped ? cleanDenom : (existing?.denomination || 0),
+            is_ended: isHidden ? true : (existing?.is_ended ?? false),
             is_hidden: isHidden,
             updated_by: updatedBy,
             updated_at: now
         };
+        if (cleanPCode) {
+            rootItem.program_code = cleanPCode;
+        }
 
-        // 1. Cập nhật cấp chương trình
-        const { error: rootErr } = await supabase
+        // 1. Cập nhật cấp biến thể hoặc cấp chương trình
+        let { error: rootErr } = await supabase
             .from('store_voucher_campaign_statuses')
             .upsert([rootItem], { onConflict: 'id' });
+
+        if (rootErr && (rootErr.code === 'PGRST204' || rootErr.message?.includes('program_code')) && !rootErr.message?.includes('is_hidden')) {
+            delete rootItem.program_code;
+            const retryRes = await supabase
+                .from('store_voucher_campaign_statuses')
+                .upsert([rootItem], { onConflict: 'id' });
+            rootErr = retryRes.error;
+        }
 
         if (rootErr) {
             if (rootErr.code === 'PGRST204' || rootErr.message?.includes('is_hidden')) {
@@ -513,19 +531,21 @@ export async function saveVoucherCampaignHiddenStatus(
             return { success: false, error: rootErr.message };
         }
 
-        // 2. Cập nhật tất cả mệnh giá con của chương trình này
-        try {
-            await supabase
-                .from('store_voucher_campaign_statuses')
-                .update({
-                    is_hidden: isHidden,
-                    is_ended: isHidden ? true : existing?.is_ended ?? false,
-                    updated_by: updatedBy,
-                    updated_at: now
-                })
-                .ilike('campaign_name', cleanCamp);
-        } catch {
-            // Không làm gián đoạn nếu cập nhật mệnh giá con gặp lỗi
+        // 2. Nếu thao tác ở cấp toàn chương trình -> cập nhật đồng bộ tất cả mệnh giá con của chương trình này
+        if (!isVariantScoped) {
+            try {
+                await supabase
+                    .from('store_voucher_campaign_statuses')
+                    .update({
+                        is_hidden: isHidden,
+                        is_ended: isHidden ? true : existing?.is_ended ?? false,
+                        updated_by: updatedBy,
+                        updated_at: now
+                    })
+                    .ilike('campaign_name', cleanCamp);
+            } catch {
+                // Không làm gián đoạn nếu cập nhật mệnh giá con gặp lỗi
+            }
         }
 
         return {
@@ -533,6 +553,7 @@ export async function saveVoucherCampaignHiddenStatus(
             config: {
                 id: key,
                 campaign_name: rootItem.campaign_name,
+                program_code: rootItem.program_code,
                 denomination: rootItem.denomination,
                 is_ended: rootItem.is_ended,
                 is_hidden: Boolean(rootItem.is_hidden),
