@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     CalendarDays,
     CheckSquare,
     Eye,
     EyeOff,
     FileCheck2,
+    FileDown,
     FilePlus2,
     FileText,
     FolderOpen,
@@ -50,10 +51,10 @@ import {
     calculateContractTotals,
     calculateProductItem,
     formatVnd,
-    numberToVietnameseWords,
-    printContractDocuments
+    numberToVietnameseWords
 } from './utils/contractHelpers';
 import { renderContractDocument } from './components/ContractDocumentTemplates';
+import ContractOutputModal, { type ContractOutputMode } from './components/ContractOutputModal';
 import PartyFormSection from './components/PartyFormSection';
 import PresetAndDirectoryTab from './components/PresetAndDirectoryTab';
 
@@ -106,11 +107,10 @@ export default function SalesContractPage() {
     // Preview & UI feedback
     const [showInlinePreview, setShowInlinePreview] = useState<boolean>(false);
     const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+    const [outputModalMode, setOutputModalMode] = useState<ContractOutputMode | null>(null);
     const [previewDocFilter, setPreviewDocFilter] = useState<ContractDocType | 'all'>('all');
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [isSavingRecord, setIsSavingRecord] = useState(false);
-
-    const previewContainerRef = useRef<HTMLDivElement | null>(null);
 
     const showToast = useCallback((type: 'success' | 'error', text: string) => {
         setFeedback({ type, text });
@@ -289,14 +289,6 @@ export default function SalesContractPage() {
         return selectedDocs.includes(previewDocFilter) ? [previewDocFilter] : selectedDocs;
     }, [previewDocFilter, selectedDocs]);
 
-    const handlePrintOrPdf = () => {
-        if (docsToRender.length === 0) return;
-        const fileTitle =
-            recordTitle.trim() ||
-            `Hop_Dong_${meta.contractNumber || 'Moi'}_${buyer.companyName || 'Khach_Hang'}`;
-        printContractDocuments(previewContainerRef.current, fileTitle);
-    };
-
     return (
         <div className="max-w-7xl mx-auto px-2 sm:px-4 py-3 space-y-3">
             {/* Tầng 1: Dải trạng thái Cloud */}
@@ -413,11 +405,19 @@ export default function SalesContractPage() {
                             </button>
                             <button
                                 type="button"
-                                onClick={handlePrintOrPdf}
+                                onClick={() => setOutputModalMode('print')}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
                             >
                                 <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                                In / Xuất PDF (A4)
+                                In ấn
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setOutputModalMode('pdf')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
+                            >
+                                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                Xuất PDF
                             </button>
                         </div>
                     </div>
@@ -1091,17 +1091,25 @@ export default function SalesContractPage() {
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={handlePrintOrPdf}
-                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
+                                        onClick={() => setOutputModalMode('print')}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
                                     >
                                         <Printer className="w-4 h-4" aria-hidden="true" />
-                                        In trực tiếp / Xuất PDF (A4)
+                                        In ấn
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOutputModalMode('pdf')}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
+                                    >
+                                        <FileDown className="w-4 h-4" aria-hidden="true" />
+                                        Xuất PDF
                                     </button>
                                 </div>
                             </div>
 
                             <div className="bg-slate-200/70 rounded-xl p-2 sm:p-4 overflow-auto h-[820px] max-h-[calc(100vh-170px)] border border-slate-300">
-                                <div ref={previewContainerRef} className="space-y-6">
+                                <div className="space-y-6">
                                     {docsToRender.map(docType => (
                                         <div key={docType}>
                                             {renderContractDocument(docType, {
@@ -1156,11 +1164,19 @@ export default function SalesContractPage() {
                                     <div className="flex items-center gap-2">
                                         <button
                                             type="button"
-                                            onClick={handlePrintOrPdf}
-                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700"
+                                            onClick={() => setOutputModalMode('print')}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700"
                                         >
                                             <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                                            In / Xuất PDF (A4)
+                                            In ấn
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOutputModalMode('pdf')}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700"
+                                        >
+                                            <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                            Xuất PDF
                                         </button>
                                         <button
                                             type="button"
@@ -1190,6 +1206,18 @@ export default function SalesContractPage() {
                             </div>
                         </div>
                     )}
+
+                    {/* Modal In ấn (có cảnh báo) & Xuất PDF (lẻ từng file / gộp bộ hồ sơ) */}
+                    <ContractOutputModal
+                        isOpen={outputModalMode !== null}
+                        mode={outputModalMode || 'print'}
+                        selectedDocs={selectedDocs}
+                        meta={meta}
+                        seller={seller}
+                        buyer={buyer}
+                        items={calculatedItems}
+                        onClose={() => setOutputModalMode(null)}
+                    />
                 </>
             )}
 

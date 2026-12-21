@@ -1,4 +1,10 @@
-import type { CalculatedProductItem, ContractMeta, ContractProductItem } from '../types';
+import type {
+    CalculatedProductItem,
+    ContractDocType,
+    ContractMeta,
+    ContractProductItem,
+    PartyInfo
+} from '../types';
 
 export function calculateProductItem(item: ContractProductItem): CalculatedProductItem {
     const qty = Math.max(0, Number(item.quantity) || 0);
@@ -157,6 +163,87 @@ export function formatContractCode(
     return `${num}-${yr}/${cleanPrefix}`;
 }
 
+const DOC_FILE_PREFIX_MAP: Record<ContractDocType, string> = {
+    contract: 'HDMB',
+    handover: 'BB_Ban_Giao',
+    acceptance: 'BBNT_Giao_Nhan',
+    liquidation: 'BB_Thanh_Ly',
+    payment_request: 'Giay_DNTT',
+    quotation: 'Bang_Bao_Gia'
+};
+
+function sanitizeFileNamePart(raw: string): string {
+    return (raw || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+}
+
+function escapeHtmlText(raw: string): string {
+    return raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+export function buildContractDocumentFileName(
+    docTypes: ContractDocType[],
+    meta: Pick<ContractMeta, 'contractNumber' | 'contractYear'>,
+    buyer: Pick<PartyInfo, 'companyName' | 'representative'>
+): string {
+    const prefix =
+        docTypes.length === 1
+            ? DOC_FILE_PREFIX_MAP[docTypes[0]] || 'Chung_Tu'
+            : `Bo_Ho_So_${docTypes.length}_TL`;
+
+    const numberPart = meta.contractNumber?.trim()
+        ? `So_${sanitizeFileNamePart(meta.contractNumber)}`
+        : 'Chua_So';
+    const buyerRaw = buyer.companyName?.trim() || buyer.representative?.trim() || '';
+    const buyerPart = buyerRaw ? sanitizeFileNamePart(buyerRaw) : '';
+    const now = new Date();
+    const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+
+    return [prefix, numberPart, buyerPart, dateStamp].filter(Boolean).join('_');
+}
+
+export function getContractOutputWarnings(
+    docTypes: ContractDocType[],
+    meta: ContractMeta,
+    buyer: PartyInfo,
+    items: CalculatedProductItem[]
+): string[] {
+    const warnings: string[] = [];
+
+    if (!meta.contractNumber?.trim() && docTypes.some(d => d !== 'quotation')) {
+        warnings.push('Chưa nhập Số hợp đồng (đang hiển thị chỗ trống).');
+    }
+    if (!buyer.companyName?.trim() && !buyer.representative?.trim()) {
+        warnings.push('Chưa nhập Tên công ty / Người đại diện Bên Mua.');
+    }
+    if (!buyer.taxCode?.trim() && docTypes.some(d => d !== 'quotation')) {
+        warnings.push('Chưa nhập Mã số thuế Bên Mua.');
+    }
+    const hasNamedItem = items.some(it => it.name.trim().length > 0);
+    if (!hasNamedItem) {
+        warnings.push('Danh sách hàng hóa chưa có tên sản phẩm.');
+    }
+    const hasZeroTotal = items.every(it => it.amountAfterVat <= 0);
+    if (hasZeroTotal) {
+        warnings.push('Tổng giá trị đơn hàng hiện bằng 0 đ.');
+    }
+    if (!meta.signDate && docTypes.includes('contract')) {
+        warnings.push('Ngày ký hợp đồng đang để trống (___/___/202_ để điền tay).');
+    }
+
+    return warnings;
+}
+
 export function printContractDocuments(containerEl: HTMLElement | null, documentTitle: string): void {
     if (!containerEl) return;
 
@@ -197,7 +284,7 @@ export function printContractDocuments(containerEl: HTMLElement | null, document
 <html lang="vi">
 <head>
     <meta charset="UTF-8" />
-    <title>${documentTitle}</title>
+    <title>${escapeHtmlText(documentTitle)}</title>
     ${headStylesHtml}
     <style>
         @page {
