@@ -7,6 +7,7 @@ import {
     FileCheck2,
     FileDown,
     FilePlus2,
+    FileSearch,
     FileText,
     FolderOpen,
     MapPin,
@@ -36,18 +37,23 @@ import { CONTRACT_DOC_OPTIONS, MAX_SAVED_CONTRACTS_PER_USER } from './types';
 import {
     SALES_CONTRACT_SQL_DDL,
     SALES_CONTRACT_TABLE_NAME,
+    STORE_NAME_RECORD_PREFIX,
+    type SavedStoreName,
     createDefaultContractMeta,
     createEmptyPartyInfo,
     deleteSavedContract,
     deleteSavedParty,
+    deleteSavedStoreName,
     deleteSellerPreset,
     getDefaultSellerPresets,
     loadAllContractData,
     upsertSavedContract,
     upsertSavedParty,
+    upsertSavedStoreName,
     upsertSellerPreset
 } from './services/salesContractService';
 import {
+    buildSellerStoreNameSuggestions,
     calculateContractTotals,
     calculateProductItem,
     formatVnd,
@@ -57,8 +63,14 @@ import { renderContractDocument } from './components/ContractDocumentTemplates';
 import ContractOutputModal, { type ContractOutputMode } from './components/ContractOutputModal';
 import PartyFormSection from './components/PartyFormSection';
 import PresetAndDirectoryTab from './components/PresetAndDirectoryTab';
+import ContractComplianceTab from './components/ContractComplianceTab';
+import {
+    canAccessContractCompliance,
+    type ExtractedContractFields
+} from './utils/contractComplianceChecker';
+import { canExportContractDocx } from './utils/contractDocxExporter';
 
-type MainTab = 'editor' | 'saved' | 'directory';
+type MainTab = 'editor' | 'saved' | 'directory' | 'compliance';
 type MobilePane = 'form' | 'preview';
 
 function createEmptyItem(): ContractProductItem {
@@ -78,6 +90,14 @@ export default function SalesContractPage() {
     const { currentUser, isAdmin } = useAuth();
     const ownerId = currentUser?.employee_id || 'guest';
     const ownerName = currentUser?.full_name || ownerId;
+    const canUseComplianceChecker = useMemo(
+        () => isAdmin || canAccessContractCompliance(currentUser),
+        [isAdmin, currentUser]
+    );
+    const canDownloadDocx = useMemo(
+        () => isAdmin || canExportContractDocx(currentUser),
+        [isAdmin, currentUser]
+    );
 
     // Cloud sync states
     const [storageType, setStorageType] = useState<'cloud' | 'local'>('cloud');
@@ -88,7 +108,13 @@ export default function SalesContractPage() {
     // Data states
     const [sellerPresets, setSellerPresets] = useState<SellerPreset[]>(getDefaultSellerPresets());
     const [savedParties, setSavedParties] = useState<SavedParty[]>([]);
+    const [savedStoreNames, setSavedStoreNames] = useState<SavedStoreName[]>([]);
     const [savedContracts, setSavedContracts] = useState<SavedContractRecord[]>([]);
+
+    const workingStoreSuggestions = useMemo(
+        () => buildSellerStoreNameSuggestions(currentUser?.store_name),
+        [currentUser?.store_name]
+    );
 
     // Active form states
     const [activeTab, setActiveTab] = useState<MainTab>('editor');
@@ -124,6 +150,7 @@ export default function SalesContractPage() {
         const res = await loadAllContractData(ownerId);
         setSellerPresets(res.presets);
         setSavedParties(res.savedParties);
+        setSavedStoreNames(res.savedStoreNames);
         setSavedContracts(res.savedContracts);
         setStorageType(res.storageType);
         setTableReady(res.tableReady);
@@ -189,6 +216,43 @@ export default function SalesContractPage() {
         setSavedParties(prev => [party, ...prev.filter(p => p.id !== party.id)]);
         if (!res.tableReady) setTableReady(false);
         showToast(res.ok ? 'success' : 'error', res.ok ? `Đã lưu "${label}" vào danh bạ` : res.error || 'Lưu thất bại');
+    };
+
+    const handleSaveStoreName = async (name: string) => {
+        const cleanName = name.trim();
+        if (!cleanName) return;
+        const item: SavedStoreName = {
+            id: `${STORE_NAME_RECORD_PREFIX}${Date.now()}`,
+            name: cleanName,
+            ownerEmployeeId: ownerId,
+            updatedAt: new Date().toISOString()
+        };
+        const res = await upsertSavedStoreName(item);
+        setSavedStoreNames(prev => [
+            item,
+            ...prev.filter(s => s.name.trim().toLowerCase() !== cleanName.toLowerCase())
+        ]);
+        if (!res.tableReady) setTableReady(false);
+        showToast(
+            res.ok ? 'success' : 'error',
+            res.ok ? `Đã lưu tên siêu thị "${cleanName}"` : res.error || 'Đã lưu cục bộ (chưa đồng bộ Cloud)'
+        );
+    };
+
+    const handleDeleteStoreName = async (id: string) => {
+        setSavedStoreNames(prev => prev.filter(s => s.id !== id));
+        const res = await deleteSavedStoreName(id);
+        showToast(res.ok ? 'success' : 'error', res.ok ? 'Đã xóa tên siêu thị đã lưu' : res.error || 'Xóa thất bại');
+    };
+
+    const handleDeleteSavedParty = async (id: string) => {
+        const res = await deleteSavedParty(id);
+        if (!res.ok) {
+            showToast('error', res.error || 'Không thể xóa danh bạ trên Supabase');
+            return;
+        }
+        setSavedParties(prev => prev.filter(p => p.id !== id));
+        showToast('success', 'Đã xóa khỏi danh bạ');
     };
 
     const handleUpdateItem = (id: string, patch: Partial<ContractProductItem>) => {
@@ -349,6 +413,20 @@ export default function SalesContractPage() {
                         <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                         Danh bạ &amp; Vùng miền
                     </button>
+                    {canUseComplianceChecker && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('compliance')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                                activeTab === 'compliance'
+                                    ? 'bg-white text-violet-700 shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <FileSearch className="w-3.5 h-3.5" aria-hidden="true" />
+                            Đối chiếu mẫu
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -659,6 +737,11 @@ export default function SalesContractPage() {
                                 sellerPresets={sellerPresets}
                                 onApplySellerPreset={handleApplySellerPreset}
                                 onApplySavedParty={handleApplySavedParty}
+                                storeNameSuggestions={workingStoreSuggestions}
+                                savedStoreNames={savedStoreNames}
+                                onSaveStoreName={handleSaveStoreName}
+                                onDeleteStoreName={handleDeleteStoreName}
+                                onDeleteSavedParty={handleDeleteSavedParty}
                             />
 
                             {/* Bên Mua (Bên A) */}
@@ -671,6 +754,7 @@ export default function SalesContractPage() {
                                 onSaveToDirectory={label => handleSavePartyToDirectory('buyer', label)}
                                 savedParties={buyerSavedParties}
                                 onApplySavedParty={handleApplySavedParty}
+                                onDeleteSavedParty={handleDeleteSavedParty}
                             />
 
                             {/* Hàng hóa & Thuế VAT */}
@@ -1207,10 +1291,11 @@ export default function SalesContractPage() {
                         </div>
                     )}
 
-                    {/* Modal In ấn (có cảnh báo) & Xuất PDF (lẻ từng file / gộp bộ hồ sơ) */}
+                    {/* Modal In ấn (có cảnh báo) & Xuất PDF / DOCX (lẻ từng file / gộp bộ hồ sơ) */}
                     <ContractOutputModal
                         isOpen={outputModalMode !== null}
                         mode={outputModalMode || 'print'}
+                        canExportDocx={canDownloadDocx}
                         selectedDocs={selectedDocs}
                         meta={meta}
                         seller={seller}
@@ -1329,14 +1414,35 @@ export default function SalesContractPage() {
                         setSellerPresets(prev => prev.filter(p => p.id !== id));
                         showToast('success', 'Đã xóa cấu hình vùng trên Cloud');
                     }}
-                    onDeleteSavedParty={async id => {
-                        const res = await deleteSavedParty(id);
-                        if (!res.ok) {
-                            showToast('error', res.error || 'Không thể xóa danh bạ trên Supabase');
-                            return;
+                    onDeleteSavedParty={handleDeleteSavedParty}
+                />
+            )}
+
+            {/* TAB 4: ĐỐI CHIẾU MẪU (ADMIN / VIP / NV 26479) */}
+            {activeTab === 'compliance' && canUseComplianceChecker && (
+                <ContractComplianceTab
+                    formSnapshot={{
+                        meta,
+                        seller,
+                        buyer,
+                        totalAfterVat: totals.totalAfterVat
+                    }}
+                    onApplyExtractedFields={(fields: ExtractedContractFields) => {
+                        if (fields.contractNumber) {
+                            setMeta(prev => ({
+                                ...prev,
+                                contractNumber: prev.contractNumber || fields.contractNumber || ''
+                            }));
                         }
-                        setSavedParties(prev => prev.filter(p => p.id !== id));
-                        showToast('success', 'Đã xóa khỏi danh bạ');
+                        if (fields.buyerCompanyName || fields.taxCodes.length > 0) {
+                            setBuyer(prev => ({
+                                ...prev,
+                                companyName: prev.companyName || fields.buyerCompanyName || '',
+                                taxCode: prev.taxCode || fields.taxCodes[0] || ''
+                            }));
+                        }
+                        setActiveTab('editor');
+                        showToast('success', 'Đã nạp các thông tin đọc được sang form Soạn thảo (không ghi đè ô đã nhập)');
                     }}
                 />
             )}

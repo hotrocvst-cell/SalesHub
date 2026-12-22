@@ -16,7 +16,16 @@ export const SAVED_PARTIES_TABLE_NAME = 'sales_contract_saved_parties';
 const LOCAL_PRESETS_KEY = 'saleshub_contract_seller_presets_v1';
 const LOCAL_PARTIES_KEY = 'saleshub_contract_saved_parties_v1';
 const LOCAL_CONTRACTS_KEY = 'saleshub_contract_records_v1';
+const LOCAL_STORE_NAMES_KEY = 'saleshub_contract_saved_store_names_v1';
 const SEEDED_MARKER_ID = '__seeded_marker__';
+export const STORE_NAME_RECORD_PREFIX = 'store-name-';
+
+export interface SavedStoreName {
+    id: string;
+    name: string;
+    ownerEmployeeId: string;
+    updatedAt: string;
+}
 
 export const SALES_CONTRACT_SQL_DDL = `-- Khởi tạo 3 bảng lưu trữ Cloud cho phân hệ Hợp đồng mua bán
 CREATE TABLE IF NOT EXISTS public.sales_contract_seller_presets (
@@ -80,6 +89,7 @@ export function createEmptyPartyInfo(): PartyInfo {
         registeredAddress: '',
         operatingAddress: '',
         storeName: '',
+        storeAddress: '',
         taxCode: '',
         phoneFax: '',
         bankAccount: '',
@@ -205,6 +215,7 @@ function writeLocal<T>(key: string, value: T): void {
 export interface ContractDataLoadResult {
     presets: SellerPreset[];
     savedParties: SavedParty[];
+    savedStoreNames: SavedStoreName[];
     savedContracts: SavedContractRecord[];
     storageType: 'cloud' | 'local';
     tableReady: boolean;
@@ -216,7 +227,10 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
     const nowIso = new Date().toISOString();
     const fallbackPresets = readLocal<SellerPreset[]>(LOCAL_PRESETS_KEY, getDefaultSellerPresets());
     const fallbackParties = readLocal<SavedParty[]>(LOCAL_PARTIES_KEY, []).filter(
-        p => p.ownerEmployeeId === ownerEmployeeId
+        p => p.ownerEmployeeId === ownerEmployeeId && !p.id.startsWith(STORE_NAME_RECORD_PREFIX)
+    );
+    const fallbackStoreNames = readLocal<SavedStoreName[]>(LOCAL_STORE_NAMES_KEY, []).filter(
+        s => s.ownerEmployeeId === ownerEmployeeId
     );
     const fallbackContracts = readLocal<SavedContractRecord[]>(LOCAL_CONTRACTS_KEY, []).filter(
         c => c.ownerEmployeeId === ownerEmployeeId
@@ -247,6 +261,7 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
             return {
                 presets: fallbackPresets,
                 savedParties: fallbackParties,
+                savedStoreNames: fallbackStoreNames,
                 savedContracts: fallbackContracts,
                 storageType: 'local',
                 tableReady: false,
@@ -298,14 +313,27 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
                 }));
         }
 
-        const savedParties: SavedParty[] = (partiesRes.data || []).map(row => ({
-            id: row.id,
-            role: row.role,
-            label: row.label,
-            info: { ...createEmptyPartyInfo(), ...(row.party_info || {}) },
-            ownerEmployeeId: row.owner_employee_id,
-            updatedAt: row.updated_at
-        }));
+        const rawPartyRows = partiesRes.data || [];
+        const savedParties: SavedParty[] = rawPartyRows
+            .filter(row => !String(row.id || '').startsWith(STORE_NAME_RECORD_PREFIX))
+            .map(row => ({
+                id: row.id,
+                role: row.role,
+                label: row.label,
+                info: { ...createEmptyPartyInfo(), ...(row.party_info || {}) },
+                ownerEmployeeId: row.owner_employee_id,
+                updatedAt: row.updated_at
+            }));
+
+        const savedStoreNames: SavedStoreName[] = rawPartyRows
+            .filter(row => String(row.id || '').startsWith(STORE_NAME_RECORD_PREFIX))
+            .map(row => ({
+                id: row.id,
+                name: String(row.label || row.party_info?.storeName || '').trim(),
+                ownerEmployeeId: row.owner_employee_id,
+                updatedAt: row.updated_at
+            }))
+            .filter(s => s.name.length > 0);
 
         const savedContracts: SavedContractRecord[] = (recordsRes.data || []).map(row => ({
             id: row.id,
@@ -323,11 +351,13 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
 
         writeLocal(LOCAL_PRESETS_KEY, presets);
         writeLocal(LOCAL_PARTIES_KEY, savedParties);
+        writeLocal(LOCAL_STORE_NAMES_KEY, savedStoreNames);
         writeLocal(LOCAL_CONTRACTS_KEY, savedContracts);
 
         return {
             presets,
             savedParties,
+            savedStoreNames,
             savedContracts,
             storageType: 'cloud',
             tableReady: true,
@@ -338,6 +368,7 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
         return {
             presets: fallbackPresets,
             savedParties: fallbackParties,
+            savedStoreNames: fallbackStoreNames,
             savedContracts: fallbackContracts,
             storageType: 'local',
             tableReady: true,
@@ -428,6 +459,45 @@ export async function deleteSavedParty(id: string): Promise<{ ok: boolean; error
         return { ok: true };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : 'Lỗi xóa danh bạ' };
+    }
+}
+
+export async function upsertSavedStoreName(
+    item: SavedStoreName
+): Promise<{ ok: boolean; tableReady: boolean; error?: string }> {
+    const localList = readLocal<SavedStoreName[]>(LOCAL_STORE_NAMES_KEY, []);
+    const nextList = [
+        item,
+        ...localList.filter(s => s.id !== item.id && !(s.ownerEmployeeId === item.ownerEmployeeId && s.name === item.name))
+    ];
+    writeLocal(LOCAL_STORE_NAMES_KEY, nextList);
+
+    try {
+        const { error } = await supabase.from(SAVED_PARTIES_TABLE_NAME).upsert({
+            id: item.id,
+            role: 'seller',
+            label: item.name,
+            party_info: { ...createEmptyPartyInfo(), storeName: item.name },
+            owner_employee_id: item.ownerEmployeeId,
+            updated_at: item.updatedAt
+        });
+        if (error) return { ok: false, tableReady: !isMissingTableError(error), error: error.message };
+        return { ok: true, tableReady: true };
+    } catch (err) {
+        return { ok: false, tableReady: true, error: err instanceof Error ? err.message : 'Lỗi lưu tên siêu thị' };
+    }
+}
+
+export async function deleteSavedStoreName(id: string): Promise<{ ok: boolean; error?: string }> {
+    const localList = readLocal<SavedStoreName[]>(LOCAL_STORE_NAMES_KEY, []).filter(s => s.id !== id);
+    writeLocal(LOCAL_STORE_NAMES_KEY, localList);
+
+    try {
+        const { error } = await supabase.from(SAVED_PARTIES_TABLE_NAME).delete().eq('id', id);
+        if (error) return { ok: false, error: error.message };
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Lỗi xóa tên siêu thị' };
     }
 }
 

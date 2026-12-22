@@ -30,6 +30,27 @@ export const CLUSTER_290_TCD_STORES: string[] = [
  */
 export const DEFAULT_PILOT_ROLES: UserRole[] = ['ADMIN', 'TRUONG_CA'];
 
+/**
+ * Cấu hình triển khai phân quyền mặc định cho công cụ Đối chiếu mẫu (Check ngược file)
+ * trong trang Hợp đồng mua bán (/hop-dong-mua-ban):
+ * Mặc định cấp quyền cho ADMIN, tài khoản hạng VIP (còn hiệu lực), và mã NV 26479.
+ */
+export const CONTRACT_COMPLIANCE_DEFAULT_ACCESS = {
+    allowed_roles: ['ADMIN'] as UserRole[],
+    allowed_tiers: ['VIP'] as const,
+    allowed_employee_ids: ['26479'] as const
+};
+
+/**
+ * Cấu hình triển khai phân quyền mặc định cho tính năng Xuất file DOCX
+ * trong trang Hợp đồng mua bán (/hop-dong-mua-ban):
+ * Mặc định mở cho ADMIN và tài khoản hạng VIP (còn hiệu lực).
+ */
+export const CONTRACT_DOCX_EXPORT_ACCESS = {
+    allowed_roles: ['ADMIN'] as UserRole[],
+    allowed_tiers: ['VIP'] as const
+};
+
 // Cấu hình nhận diện từ khóa thi đua ngành hàng
 export const CAMPAIGN_CONFIG = [
     { key: /Bảo hiểm tổng|BẢO_HIỂM_TỔNG/i, label: 'BẢO_HIỂM_TỔNG', score: 1 },

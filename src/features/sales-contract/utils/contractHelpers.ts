@@ -212,6 +212,46 @@ export function buildContractDocumentFileName(
     return [prefix, numberPart, buyerPart, dateStamp].filter(Boolean).join('_');
 }
 
+/**
+ * Tách phần địa chỉ/tên đường từ chuỗi ST làm việc của người dùng.
+ * VD: "111 - TGD_HCM_TTN - 290 Trương Công Định" -> "290 Trương Công Định"
+ *     "10335 - AAR_BRV_VTA - 290 Trương Công Định" -> "290 Trương Công Định"
+ */
+export function extractWorkingStoreAddress(rawStoreName?: string | null): string {
+    const cleaned = (rawStoreName || '').trim();
+    if (!cleaned || cleaned.toLowerCase() === 'all') return '';
+
+    const withoutCode = cleaned.replace(/^\d+\s*-\s*/, '').trim();
+    const parts = withoutCode
+        .split(/\s+-\s+/)
+        .map(p => p.trim())
+        .filter(Boolean);
+
+    if (parts.length === 0) return '';
+    const candidate = parts[parts.length - 1];
+
+    return candidate
+        .replace(/^(siêu\s+thị\s+)?(thế\s+giới\s+di\s+động|điện\s+máy\s+xanh|topzone|tgdd|tgd|dmx|aar|tpz)[_\s-]+/i, '')
+        .trim();
+}
+
+/**
+ * Sinh danh sách gợi ý tên "Siêu thị bán hàng" dựa theo ST user đang làm việc.
+ * VD: ["Thế Giới Di Động 290 Trương Công Định", "Topzone 290 Trương Công Định", "Điện máy Xanh 290 Trương Công Định"]
+ */
+export function buildSellerStoreNameSuggestions(workingStoreName?: string | null): string[] {
+    const address = extractWorkingStoreAddress(workingStoreName);
+    if (!address) return [];
+
+    const templates = [
+        `Thế Giới Di Động ${address}`,
+        `Topzone ${address}`,
+        `Điện máy Xanh ${address}`
+    ];
+
+    return Array.from(new Set(templates.map(s => s.trim()).filter(Boolean)));
+}
+
 export function getContractOutputWarnings(
     docTypes: ContractDocType[],
     meta: ContractMeta,

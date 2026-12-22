@@ -240,7 +240,7 @@ export function PurchaseContractTemplate({ meta, seller, buyer, items }: Documen
                 2.1 Thời gian giao hàng: Bên B thực hiện giao Hàng hóa trong vòng ba (03) kể từ ngày Bên B được Ngân hàng báo có đúng, đầy đủ Giá Sản Phẩm vào tài khoản ngân hàng của Bên B. Trường hợp ngày Ngân hàng báo có rơi vào thứ bảy, chủ nhật hoặc ngày nghỉ Lễ, Tết theo quy định pháp luật thì thời hạn bắt đầu được tính từ ngày làm việc tiếp theo hoặc theo thông báo của Bên B (tùy trường hợp).
             </p>
             <p className="mb-2">
-                2.2 <b>Địa điểm giao hàng:</b> Tại địa chỉ: {displayOrBlank(meta.deliveryAddress, '[]')}
+                2.2 <b>Địa điểm giao hàng:</b> {displayOrBlank(meta.deliveryAddress, '[]')}
             </p>
 
             <div className="font-bold underline uppercase mb-1">ĐIỀU 3: THANH TOÁN</div>
@@ -281,7 +281,7 @@ export function PurchaseContractTemplate({ meta, seller, buyer, items }: Documen
             <p className="font-bold mb-1">5.1 Nghĩa vụ của Bên A:</p>
             <div className="pl-5 mb-2 space-y-0.5 text-justify">
                 <div>a. Cam kết không tiết lộ cho bên thứ ba bất kỳ thông tin nào có liên quan đến việc thực hiện Hợp đồng này.</div>
-                <div>b. Thanh toán cho Bên A Giá Sản Phẩm và chi phí vật tư đúng và đầy đủ theo quy định Hợp Đồng này.</div>
+                <div>b. Thanh toán cho Bên B Giá Sản Phẩm và chi phí vật tư đúng và đầy đủ theo quy định Hợp Đồng này.</div>
                 <div>
                     c. Bên A đồng ý với chính sách thu thập thông tin và xử lý dữ liệu của Bên B theo các điều khoản và điều kiện đã được quy định tại website https://www.dienmayxanh.com/ hoặc https://www.thegioididong.com/.
                 </div>
@@ -984,8 +984,10 @@ export function QuotationTemplate({ meta, seller, buyer, items }: DocumentRender
             <div className="text-[11.5px] space-y-0.5 border-t border-slate-300 pt-2">
                 {(seller.bankName || seller.bankAccount) && (
                     <div>
-                        <b>Thông tin chuyển khoản:</b> Ngân hàng {displayOrBlank(seller.bankName)} - STK:{' '}
-                        <b>{displayOrBlank(seller.bankAccount)}</b> - Chủ TK: <b>{displayOrBlank(seller.companyName)}</b>
+                        <b>Thông tin chuyển khoản:</b><br/>
+                        - Ngân hàng {displayOrBlank(seller.bankName)} <br/>
+                        - STK:{' '}<b>{displayOrBlank(seller.bankAccount)}</b><br/>
+                        - Chủ TK: <b>{displayOrBlank(seller.companyName)}</b> <br/><br/>
                     </div>
                 )}
                 {(seller.contactPerson || seller.contactPhone || seller.phoneFax) && (
@@ -998,8 +1000,8 @@ export function QuotationTemplate({ meta, seller, buyer, items }: DocumentRender
                 )}
                 {seller.storeName && (
                     <div>
-                        {seller.storeName}
-                        {seller.operatingAddress ? `, địa chỉ: ${seller.operatingAddress}` : ''}
+                        {seller.storeName}<br/>
+                        {seller.storeAddress ? `Địa chỉ: ${seller.storeAddress}` : ''}
                     </div>
                 )}
                 <div className="italic pt-1 font-semibold">Cảm ơn Quý khách đã cộng tác với chúng tôi!</div>

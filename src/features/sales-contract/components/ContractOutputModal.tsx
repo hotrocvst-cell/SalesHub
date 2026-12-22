@@ -5,6 +5,7 @@ import {
     CheckCircle2,
     FileDown,
     FileStack,
+    FileText,
     Files,
     Info,
     Printer,
@@ -22,6 +23,7 @@ import {
     getContractOutputWarnings,
     printContractDocuments
 } from '../utils/contractHelpers';
+import { exportContractDocumentsToDocx } from '../utils/contractDocxExporter';
 import { renderContractDocument } from './ContractDocumentTemplates';
 
 export type ContractOutputMode = 'print' | 'pdf';
@@ -30,6 +32,7 @@ type PdfExportMode = 'single' | 'merged';
 interface ContractOutputModalProps {
     isOpen: boolean;
     mode: ContractOutputMode;
+    canExportDocx?: boolean;
     selectedDocs: ContractDocType[];
     meta: ContractMeta;
     seller: PartyInfo;
@@ -47,6 +50,7 @@ interface PendingPrintJob {
 export default function ContractOutputModal({
     isOpen,
     mode,
+    canExportDocx = false,
     selectedDocs,
     meta,
     seller,
@@ -58,6 +62,7 @@ export default function ContractOutputModal({
     const [pdfMode, setPdfMode] = useState<PdfExportMode>('single');
     const [showAllPdfTemplates, setShowAllPdfTemplates] = useState(false);
     const [exportedDocs, setExportedDocs] = useState<Record<string, boolean>>({});
+    const [isExportingDocx, setIsExportingDocx] = useState(false);
     const [pendingJob, setPendingJob] = useState<PendingPrintJob | null>(null);
     const [lastActionNotice, setLastActionNotice] = useState<string | null>(null);
 
@@ -152,6 +157,33 @@ export default function ContractOutputModal({
         setLastActionNotice(labelNotice);
     };
 
+    const triggerDocxExport = async (
+        docs: ContractDocType[],
+        fileName: string,
+        keyForBadge: string,
+        labelNotice: string
+    ) => {
+        if (docs.length === 0 || isExportingDocx) return;
+        setIsExportingDocx(true);
+        try {
+            await exportContractDocumentsToDocx(
+                docs,
+                { meta, seller, buyer, items },
+                fileName
+            );
+            setExportedDocs(prev => ({ ...prev, [keyForBadge]: true }));
+            setLastActionNotice(labelNotice);
+        } catch (err) {
+            setLastActionNotice(
+                err instanceof Error
+                    ? `Không thể xuất file DOCX: ${err.message}`
+                    : 'Không thể xuất file DOCX, vui lòng thử lại.'
+            );
+        } finally {
+            setIsExportingDocx(false);
+        }
+    };
+
     const isPrintMode = mode === 'print';
     const allSelected = checkedDocs.length === CONTRACT_DOC_OPTIONS.length;
 
@@ -187,11 +219,17 @@ export default function ContractOutputModal({
                                 id="contract-output-modal-title"
                                 className="text-sm sm:text-base font-black text-slate-900 truncate"
                             >
-                                {isPrintMode ? 'In ấn chứng từ (A4)' : 'Xuất file PDF (Vector A4)'}
+                                {isPrintMode
+                                    ? 'In ấn chứng từ (A4)'
+                                    : canExportDocx
+                                    ? 'Xuất file PDF / DOCX (A4)'
+                                    : 'Xuất file PDF (Vector A4)'}
                             </h2>
                             <p className="text-[11px] text-slate-600 truncate">
                                 {isPrintMode
                                     ? 'Chọn loại tài liệu cần in và kiểm tra cảnh báo trước khi mở hộp thoại in.'
+                                    : canExportDocx
+                                    ? 'Hỗ trợ xuất PDF sắc nét hoặc file Word (.docx) chuẩn định dạng A4 (VIP).'
                                     : 'Chữ sắc nét, tìm kiếm/bôi đen được, không cắt ngang dòng giữa trang.'}
                             </p>
                         </div>
@@ -318,7 +356,7 @@ export default function ContractOutputModal({
                                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11.5px] text-slate-700">
                                     Tên file gợi ý:{' '}
                                     <span className="font-mono font-bold text-slate-900 break-all">
-                                        {mergedFileName}.pdf
+                                        {mergedFileName}.pdf{canExportDocx ? ` / .docx` : ''}
                                     </span>
                                 </div>
                             )}
@@ -345,7 +383,7 @@ export default function ContractOutputModal({
 
                             <div className="space-y-1.5">
                                 {singlePdfList.map(doc => {
-                                    const done = !!exportedDocs[doc.id];
+                                    const done = !!exportedDocs[doc.id] || !!exportedDocs[`docx-${doc.id}`];
                                     return (
                                         <div
                                             key={doc.id}
@@ -368,25 +406,45 @@ export default function ContractOutputModal({
                                                     )}
                                                 </div>
                                                 <div className="text-[11px] text-slate-600 font-mono truncate mt-0.5" title={`${doc.fileName}.pdf`}>
-                                                    {doc.fileName}.pdf
+                                                    {doc.fileName}.pdf{canExportDocx ? ' / .docx' : ''}
                                                 </div>
                                             </div>
-                                            <button
-                                                type="button"
-                                                disabled={!!pendingJob}
-                                                onClick={() =>
-                                                    triggerOutput(
-                                                        [doc.id],
-                                                        doc.fileName,
-                                                        doc.id,
-                                                        `Đã mở hộp thoại lưu PDF cho "${doc.shortLabel}" (${doc.fileName}.pdf).`
-                                                    )
-                                                }
-                                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shrink-0"
-                                            >
-                                                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-                                                Xuất PDF
-                                            </button>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                {canExportDocx && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isExportingDocx || !!pendingJob}
+                                                        onClick={() =>
+                                                            void triggerDocxExport(
+                                                                [doc.id],
+                                                                doc.fileName,
+                                                                `docx-${doc.id}`,
+                                                                `Đã tải xuống file Word "${doc.shortLabel}" (${doc.fileName}.docx).`
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+                                                    >
+                                                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                                                        DOCX
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    disabled={!!pendingJob || isExportingDocx}
+                                                    onClick={() =>
+                                                        triggerOutput(
+                                                            [doc.id],
+                                                            doc.fileName,
+                                                            doc.id,
+                                                            `Đã mở hộp thoại lưu PDF cho "${doc.shortLabel}" (${doc.fileName}.pdf).`
+                                                        )
+                                                    }
+                                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shrink-0"
+                                                >
+                                                    <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                                    Xuất PDF
+                                                </button>
+                                            </div>
                                         </div>
                                     );
                                 })}
@@ -450,22 +508,42 @@ export default function ContractOutputModal({
                     )}
 
                     {!isPrintMode && pdfMode === 'merged' && (
-                        <button
-                            type="button"
-                            disabled={checkedDocs.length === 0 || !!pendingJob}
-                            onClick={() =>
-                                triggerOutput(
-                                    checkedDocs,
-                                    mergedFileName,
-                                    'pdf-merged',
-                                    `Đã mở hộp thoại lưu PDF gộp (${checkedDocs.length} loại tài liệu).`
-                                )
-                            }
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
-                        >
-                            <FileDown className="w-4 h-4" aria-hidden="true" />
-                            Xuất PDF gộp ({checkedDocs.length})
-                        </button>
+                        <>
+                            {canExportDocx && (
+                                <button
+                                    type="button"
+                                    disabled={checkedDocs.length === 0 || isExportingDocx || !!pendingJob}
+                                    onClick={() =>
+                                        void triggerDocxExport(
+                                            checkedDocs,
+                                            mergedFileName,
+                                            'docx-merged',
+                                            `Đã tải xuống file Word gộp (${checkedDocs.length} loại tài liệu).`
+                                        )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 shadow-sm"
+                                >
+                                    <FileText className="w-4 h-4" aria-hidden="true" />
+                                    {isExportingDocx ? 'Đang tạo DOCX...' : `DOCX gộp (${checkedDocs.length})`}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                disabled={checkedDocs.length === 0 || !!pendingJob || isExportingDocx}
+                                onClick={() =>
+                                    triggerOutput(
+                                        checkedDocs,
+                                        mergedFileName,
+                                        'pdf-merged',
+                                        `Đã mở hộp thoại lưu PDF gộp (${checkedDocs.length} loại tài liệu).`
+                                    )
+                                }
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 shadow-sm"
+                            >
+                                <FileDown className="w-4 h-4" aria-hidden="true" />
+                                Xuất PDF gộp ({checkedDocs.length})
+                            </button>
+                        </>
                     )}
                 </div>
             </div>

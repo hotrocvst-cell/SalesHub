@@ -50,6 +50,7 @@ export interface PartyInfo {
     registeredAddress: string;
     operatingAddress: string;
     storeName: string;
+    storeAddress?: string;
     taxCode: string;
     phoneFax: string;
     bankAccount: string;

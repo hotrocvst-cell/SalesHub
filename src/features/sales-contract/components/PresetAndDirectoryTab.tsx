@@ -365,11 +365,16 @@ export default function PresetAndDirectoryTab({
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => onDeleteSavedParty(party.id)}
-                                        className="p-1 rounded text-rose-600 hover:bg-rose-50"
-                                        aria-label="Xóa danh bạ"
+                                        onClick={() => {
+                                            if (window.confirm(`Xóa "${party.label}" khỏi danh bạ đã lưu?`)) {
+                                                void onDeleteSavedParty(party.id);
+                                            }
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                                        aria-label={`Xóa danh bạ ${party.label}`}
                                     >
                                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                        Xóa
                                     </button>
                                 </div>
                             </div>

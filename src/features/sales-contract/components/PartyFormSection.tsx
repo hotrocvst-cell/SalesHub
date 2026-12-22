@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { BookmarkPlus, Building2, ChevronDown, ChevronUp, MapPin, RotateCcw, Store } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BookmarkPlus, Building2, ChevronDown, ChevronUp, MapPin, RotateCcw, Store, Trash2, X } from 'lucide-react';
 import type { PartyInfo, SavedParty, SellerPreset } from '../types';
+import type { SavedStoreName } from '../services/salesContractService';
 
 interface PartyFormSectionProps {
     role: 'seller' | 'buyer';
@@ -13,6 +14,11 @@ interface PartyFormSectionProps {
     sellerPresets?: SellerPreset[];
     onApplySellerPreset?: (preset: SellerPreset) => void;
     onApplySavedParty: (party: SavedParty) => void;
+    storeNameSuggestions?: string[];
+    savedStoreNames?: SavedStoreName[];
+    onSaveStoreName?: (name: string) => void;
+    onDeleteStoreName?: (id: string) => void;
+    onDeleteSavedParty?: (id: string) => void | Promise<void>;
 }
 
 export default function PartyFormSection({
@@ -25,11 +31,30 @@ export default function PartyFormSection({
     savedParties,
     sellerPresets = [],
     onApplySellerPreset,
-    onApplySavedParty
+    onApplySavedParty,
+    storeNameSuggestions = [],
+    savedStoreNames = [],
+    onSaveStoreName,
+    onDeleteStoreName,
+    onDeleteSavedParty
 }: PartyFormSectionProps) {
     const [showExtraFields, setShowExtraFields] = useState(false);
     const [saveLabel, setSaveLabel] = useState('');
     const [showSaveBox, setShowSaveBox] = useState(false);
+    const [selectedSavedPartyId, setSelectedSavedPartyId] = useState('');
+
+    const trimmedStoreName = value.storeName.trim();
+    const isStoreNameAlreadySaved = useMemo(
+        () => savedStoreNames.some(s => s.name.trim().toLowerCase() === trimmedStoreName.toLowerCase()),
+        [savedStoreNames, trimmedStoreName]
+    );
+    const extraSavedStoreNames = useMemo(
+        () =>
+            savedStoreNames.filter(
+                s => !storeNameSuggestions.some(sug => sug.trim().toLowerCase() === s.name.trim().toLowerCase())
+            ),
+        [savedStoreNames, storeNameSuggestions]
+    );
 
     const updateField = (field: keyof PartyInfo, fieldVal: string) => {
         onChange({ ...value, [field]: fieldVal });
@@ -155,21 +180,49 @@ export default function PartyFormSection({
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Chọn nhanh từ danh bạ đã lưu ({savedParties.length})
                         </label>
-                        <select
-                            defaultValue=""
-                            onChange={e => {
-                                const found = savedParties.find(p => p.id === e.target.value);
-                                if (found) onApplySavedParty(found);
-                            }}
-                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        >
-                            <option value="">-- Chọn từ danh bạ đã lưu --</option>
-                            {savedParties.map(party => (
-                                <option key={party.id} value={party.id}>
-                                    {party.label} {party.info.taxCode ? `(MST: ${party.info.taxCode})` : ''}
-                                </option>
-                            ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                            <select
+                                value={selectedSavedPartyId}
+                                onChange={e => {
+                                    const id = e.target.value;
+                                    setSelectedSavedPartyId(id);
+                                    const found = savedParties.find(p => p.id === id);
+                                    if (found) onApplySavedParty(found);
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                                <option value="">-- Chọn từ danh bạ đã lưu --</option>
+                                {savedParties.map(party => (
+                                    <option key={party.id} value={party.id}>
+                                        {party.label} {party.info.taxCode ? `(MST: ${party.info.taxCode})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                            {onDeleteSavedParty && (
+                                <button
+                                    type="button"
+                                    disabled={!selectedSavedPartyId || !savedParties.some(p => p.id === selectedSavedPartyId)}
+                                    onClick={() => {
+                                        const target = savedParties.find(p => p.id === selectedSavedPartyId);
+                                        if (!target) return;
+                                        if (window.confirm(`Xóa "${target.label}" khỏi danh bạ đã lưu?`)) {
+                                            void onDeleteSavedParty(target.id);
+                                            setSelectedSavedPartyId('');
+                                        }
+                                    }}
+                                    title={
+                                        selectedSavedPartyId
+                                            ? 'Xóa danh bạ đang chọn'
+                                            : 'Chọn một danh bạ trong danh sách để xóa'
+                                    }
+                                    aria-label="Xóa danh bạ đang chọn"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition-colors"
+                                >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span className="hidden sm:inline">Xóa</span>
+                                </button>
+                            )}
+                        </div>
                     </div>
                 )}
             </div>
@@ -267,6 +320,115 @@ export default function PartyFormSection({
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                 </div>
+
+                {role === 'seller' && (
+                    <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Siêu thị bán hàng (dùng cho BB Thanh lý &amp; Báo giá)
+                        </label>
+                        <div className="flex gap-1.5">
+                            <input
+                                type="text"
+                                value={value.storeName}
+                                onChange={e => updateField('storeName', e.target.value)}
+                                placeholder={
+                                    storeNameSuggestions[0]
+                                        ? `VD: ${storeNameSuggestions[0]}`
+                                        : 'VD: Điện máy Xanh 290 Trương Công Định'
+                                }
+                                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                            {onSaveStoreName && (
+                                <button
+                                    type="button"
+                                    disabled={!trimmedStoreName || isStoreNameAlreadySaved}
+                                    onClick={() => onSaveStoreName(trimmedStoreName)}
+                                    title={
+                                        isStoreNameAlreadySaved
+                                            ? 'Tên này đã được lưu'
+                                            : 'Lưu tên siêu thị bán hàng để dùng lại'
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 transition-colors"
+                                >
+                                    <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                                    {isStoreNameAlreadySaved ? 'Đã lưu' : 'Lưu'}
+                                </button>
+                            )}
+                        </div>
+
+                        {(storeNameSuggestions.length > 0 || extraSavedStoreNames.length > 0) && (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {storeNameSuggestions.map(suggestion => {
+                                    const active =
+                                        trimmedStoreName.toLowerCase() === suggestion.trim().toLowerCase();
+                                    return (
+                                        <button
+                                            key={suggestion}
+                                            type="button"
+                                            onClick={() => updateField('storeName', suggestion)}
+                                            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors text-left ${
+                                                active
+                                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                                    : 'bg-emerald-50/60 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                            }`}
+                                        >
+                                            {suggestion}
+                                        </button>
+                                    );
+                                })}
+
+                                {extraSavedStoreNames.map(saved => {
+                                    const active =
+                                        trimmedStoreName.toLowerCase() === saved.name.trim().toLowerCase();
+                                    return (
+                                        <span
+                                            key={saved.id}
+                                            className={`inline-flex items-center rounded-md text-[11px] font-medium border transition-colors ${
+                                                active
+                                                    ? 'bg-blue-600 text-white border-blue-600'
+                                                    : 'bg-blue-50 text-blue-800 border-blue-200'
+                                            }`}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => updateField('storeName', saved.name)}
+                                                className="px-2 py-1 hover:underline text-left"
+                                            >
+                                                {saved.name}
+                                            </button>
+                                            {onDeleteStoreName && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onDeleteStoreName(saved.id)}
+                                                    className={`pr-1.5 pl-0.5 py-1 hover:opacity-80 ${
+                                                        active ? 'text-white' : 'text-blue-600'
+                                                    }`}
+                                                    aria-label={`Xóa "${saved.name}"`}
+                                                    title="Xóa tên đã lưu"
+                                                >
+                                                    <X className="w-3 h-3" aria-hidden="true" />
+                                                </button>
+                                            )}
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        <div className="mt-2">
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                Địa chỉ siêu thị bán hàng (dùng cho Báo giá)
+                            </label>
+                            <input
+                                type="text"
+                                value={value.storeAddress || ''}
+                                onChange={e => updateField('storeAddress', e.target.value)}
+                                placeholder="VD: Số 290 Trương Công Định, P. 8, TP. Vũng Tàu"
+                                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Trường mở rộng */}
@@ -278,12 +440,12 @@ export default function PartyFormSection({
                 {showExtraFields ? (
                     <>
                         <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                        Thu gọn thông tin bổ sung (VPĐH, Siêu thị, Chi nhánh NH, Người liên hệ)
+                        Thu gọn thông tin bổ sung (VPĐH, Chi nhánh NH, Người liên hệ)
                     </>
                 ) : (
                     <>
                         <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                        Mở rộng thông tin bổ sung (VPĐH, Siêu thị, Chi nhánh NH, Người liên hệ)
+                        Mở rộng thông tin bổ sung (VPĐH, Chi nhánh NH, Người liên hệ)
                     </>
                 )}
             </button>
@@ -291,32 +453,18 @@ export default function PartyFormSection({
             {showExtraFields && (
                 <div className="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {role === 'seller' && (
-                        <>
-                            <div className="sm:col-span-2">
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Văn phòng điều hành (VPĐH)
-                                </label>
-                                <input
-                                    type="text"
-                                    value={value.operatingAddress}
-                                    onChange={e => updateField('operatingAddress', e.target.value)}
-                                    placeholder="Địa chỉ văn phòng điều hành"
-                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
-                            <div className="sm:col-span-2">
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    Siêu thị bán hàng (dùng cho BB Thanh lý & Báo giá)
-                                </label>
-                                <input
-                                    type="text"
-                                    value={value.storeName}
-                                    onChange={e => updateField('storeName', e.target.value)}
-                                    placeholder="VD: Siêu thị Điện máy Xanh 290 Trương Công Định"
-                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
-                        </>
+                        <div className="sm:col-span-2">
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                Văn phòng điều hành (VPĐH)
+                            </label>
+                            <input
+                                type="text"
+                                value={value.operatingAddress}
+                                onChange={e => updateField('operatingAddress', e.target.value)}
+                                placeholder="Địa chỉ văn phòng điều hành"
+                                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
                     )}
 
                     <div>
