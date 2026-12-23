@@ -165,7 +165,7 @@ export default function MainLayout() {
 
     return (
         <div
-            className={`min-h-screen flex flex-col antialiased text-slate-800 relative transition-colors ${
+            className={`min-h-screen flex flex-col antialiased text-slate-800 relative transition-colors print:min-h-0 print:bg-white ${
                 activeTheme === 'CHRISTMAS'
                     ? 'bg-gradient-to-br from-rose-50/60 via-slate-100 to-emerald-50/60'
                     : activeTheme === 'TET_LUNAR_NEW_YEAR'
@@ -180,7 +180,7 @@ export default function MainLayout() {
             {/* 1. TOPBAR (HEADER CHÍNH)                                  */}
             {/* ========================================================= */}
             <header
-                className={`h-14 sticky top-0 z-40 flex items-center justify-between px-3 sm:px-5 shadow-2xs relative transition-colors ${
+                className={`h-14 sticky top-0 z-40 flex items-center justify-between px-3 sm:px-5 shadow-2xs relative transition-colors print:hidden ${
                     activeTheme === 'CHRISTMAS'
                         ? 'bg-gradient-to-r from-red-50/95 via-white to-emerald-50/95 border-b border-red-200/80'
                         : activeTheme === 'TET_LUNAR_NEW_YEAR'
@@ -520,12 +520,12 @@ export default function MainLayout() {
             {/* ========================================================= */}
             {/* 2. KHUNG NỘI DUNG CHÍNH (SIDEBAR + MAIN CONTENT)          */}
             {/* ========================================================= */}
-            <div className="flex-1 flex overflow-hidden relative">
+            <div className="flex-1 flex overflow-hidden relative print:block print:overflow-visible">
                 {/* Lớp phủ mờ nền khi mở Sidebar trên Mobile */}
                 {isMobileOpen && (
                     <div
                         onClick={() => setIsMobileOpen(false)}
-                        className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs z-40 lg:hidden animate-in fade-in duration-150"
+                        className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs z-40 lg:hidden animate-in fade-in duration-150 print:hidden"
                     />
                 )}
 
@@ -533,7 +533,7 @@ export default function MainLayout() {
                 <aside
                     className={`
                         fixed top-14 bottom-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col justify-between
-                        transition-transform duration-300 ease-in-out lg:hidden
+                        transition-transform duration-300 ease-in-out lg:hidden print:hidden
                         ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'}
                     `}
                 >
@@ -547,7 +547,7 @@ export default function MainLayout() {
                 {/* SIDEBAR TRÊN DESKTOP (Có thể Thu gọn / Mở rộng, mặc định Open) */}
                 <aside
                     className={`
-                        hidden lg:flex flex-col justify-between bg-white border-r border-slate-200 shrink-0
+                        hidden lg:flex flex-col justify-between bg-white border-r border-slate-200 shrink-0 print:hidden
                         transition-all duration-300 ease-in-out
                         ${isCollapsed ? 'w-16' : 'w-64'}
                     `}
@@ -560,7 +560,7 @@ export default function MainLayout() {
                 </aside>
 
                 {/* MAIN OUTLET: Nội dung các trang */}
-                <main ref={mainContentRef} className="flex-1 overflow-y-auto p-2 sm:p-4 min-w-0 transition-all duration-300">
+                <main ref={mainContentRef} className="flex-1 overflow-y-auto p-2 sm:p-4 min-w-0 transition-all duration-300 print:overflow-visible print:p-0">
                     <Outlet />
                 </main>
             </div>

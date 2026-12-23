@@ -307,13 +307,13 @@ export default function FallingEffectsCanvas() {
             {isEffectActive && (
                 <canvas
                     ref={canvasRef}
-                    className="fixed inset-0 pointer-events-none z-30 select-none"
+                    className="fixed inset-0 pointer-events-none z-30 select-none print:hidden"
                     aria-hidden="true"
                 />
             )}
 
             {/* Cụm nút điều khiển lễ hội ở góc dưới phải (mở lại lời chúc + bật/tắt hiệu ứng rơi) */}
-            <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 select-none flex items-center gap-1.5">
+            <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-40 select-none flex items-center gap-1.5 print:hidden">
                 {themeConfig.banner_enabled && isBannerDismissed && (
                     <button
                         type="button"

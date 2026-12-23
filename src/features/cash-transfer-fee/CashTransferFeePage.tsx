@@ -93,7 +93,7 @@ export default function CashTransferFeePage() {
     };
 
     return (
-        <div className="mx-auto max-w-4xl space-y-3.5 px-2 pb-12 sm:px-4">
+        <div className="mx-auto max-w-4xl space-y-3.5 px-2 pb-12 sm:px-4 print:max-w-none print:space-y-0 print:px-0 print:pb-0">
             <div className="print:hidden space-y-3.5">
                 <CloudDataSyncStatusBanner
                     storageType={storageType}

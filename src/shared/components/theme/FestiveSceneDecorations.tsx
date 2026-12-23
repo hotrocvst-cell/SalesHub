@@ -135,7 +135,7 @@ export default function FestiveSceneDecorations() {
 
     return (
         <div
-            className="fixed bottom-1 left-2 z-20 hidden xl:flex items-end gap-0.5 pointer-events-none select-none opacity-90 drop-shadow-md"
+            className="fixed bottom-1 left-2 z-20 hidden xl:flex items-end gap-0.5 pointer-events-none select-none opacity-90 drop-shadow-md print:hidden"
             aria-hidden="true"
         >
             <SnowHouseSvg className="w-16 h-14 -mr-2" />

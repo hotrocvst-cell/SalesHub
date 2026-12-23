@@ -133,7 +133,7 @@ export default function AdminTestingBar({ isOpen, onClose }: Props) {
     const currentEmpId = impersonationState.employee_id || currentUser.employee_id || '';
 
     return (
-        <div className="sticky top-14 z-35 bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white border-b border-indigo-500/40 shadow-xl transition-all duration-200">
+        <div className="sticky top-14 z-35 bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white border-b border-indigo-500/40 shadow-xl transition-all duration-200 print:hidden">
             <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
                 {/* 1. Tiêu đề & Chỉ báo trạng thái */}
                 <div className="flex items-center gap-2.5">

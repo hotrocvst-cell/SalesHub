@@ -27,7 +27,7 @@ export default function FestiveBanner() {
 
     return (
         <div
-            className={`relative px-3 sm:px-5 text-white text-sm sm:text-base md:text-lg font-black shadow-md select-none transition-all z-35 flex items-center justify-between gap-2 overflow-hidden ${
+            className={`relative px-3 sm:px-5 text-white text-sm sm:text-base md:text-lg font-black shadow-md select-none transition-all z-35 flex items-center justify-between gap-2 overflow-hidden print:hidden ${
                 isChristmas
                     ? 'pt-4 pb-2.5 sm:pt-4 sm:pb-3 bg-gradient-to-r from-red-900 via-rose-800 to-emerald-900 border-b-2 border-amber-300/60'
                     : 'py-2.5 sm:py-3 bg-gradient-to-r from-red-800 via-red-600 to-amber-600 border-b border-yellow-300/60'

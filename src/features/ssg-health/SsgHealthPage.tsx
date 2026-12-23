@@ -328,7 +328,54 @@ export default function SsgHealthPage() {
         setIsExporting(true);
         try {
             const canvas = await generateStandardReportCanvas(captureRef.current, {
-                targetWidth: 840
+                targetWidth: 840,
+                containerSelector: '[data-ssg-report-capture="true"]',
+                onCustomClone: (_clonedDoc, clonedReport) => {
+                    // Xếp dọc khối biểu đồ khi xuất ảnh portrait để tuyệt đối không chồng lấn & dễ đọc trên smartphone
+                    const chartsGrid = clonedReport.querySelector<HTMLElement>('[data-ssg-charts-grid="true"]');
+                    if (chartsGrid) {
+                        chartsGrid.style.display = 'flex';
+                        chartsGrid.style.flexDirection = 'column';
+                        chartsGrid.style.gap = '12px';
+                        chartsGrid.style.width = '100%';
+                    }
+
+                    // Chuẩn hóa khung & viewBox cho mọi biểu đồ Recharts SVG tránh tràn/lệch khi html2canvas vẽ lại
+                    clonedReport.querySelectorAll<HTMLElement>('[data-ssg-chart-card="true"]').forEach(card => {
+                        card.style.width = '100%';
+                        card.style.minWidth = '0';
+                        card.style.overflow = 'hidden';
+                    });
+
+                    clonedReport.querySelectorAll<HTMLElement>('.recharts-responsive-container').forEach(container => {
+                        container.style.width = '100%';
+                        container.style.height = '184px';
+                        container.style.overflow = 'hidden';
+                    });
+
+                    clonedReport.querySelectorAll<HTMLElement>('.recharts-wrapper').forEach(wrapper => {
+                        wrapper.style.width = '100%';
+                        wrapper.style.maxWidth = '100%';
+                        wrapper.style.height = '184px';
+                        wrapper.style.overflow = 'hidden';
+                        wrapper.style.position = 'relative';
+                    });
+
+                    clonedReport.querySelectorAll<SVGSVGElement>('svg.recharts-surface').forEach(svg => {
+                        const origW = parseFloat(svg.getAttribute('width') || '0');
+                        const origH = parseFloat(svg.getAttribute('height') || '0');
+                        if (!svg.getAttribute('viewBox') && origW > 0 && origH > 0) {
+                            svg.setAttribute('viewBox', `0 0 ${origW} ${origH}`);
+                        }
+                        svg.setAttribute('width', '100%');
+                        svg.setAttribute('height', '100%');
+                        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+                        svg.style.display = 'block';
+                        svg.style.width = '100%';
+                        svg.style.maxWidth = '100%';
+                        svg.style.height = '100%';
+                    });
+                }
             });
             if (!canvas) throw new Error('Không thể khởi tạo ảnh báo cáo.');
 
@@ -665,6 +712,7 @@ export default function SsgHealthPage() {
             {!isLoading && activeSnapshot && insights && activeTab === 'overview' && (
                 <div
                     ref={captureRef}
+                    data-ssg-report-capture="true"
                     className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm font-avo"
                 >
                     {/* Header vùng báo cáo (hiển thị gọn trong ảnh xuất) */}
@@ -853,7 +901,7 @@ export default function SsgHealthPage() {
                                             <th className="px-2 py-1.5 text-right">+/- DTQĐ</th>
                                             <th className="px-2 py-1.5 text-right">Tỷ lệ</th>
                                             <th className="px-2 py-1.5 text-center">BXH</th>
-                                            {deltas && <th className="px-2 py-1.5 text-right">Delta</th>}
+                                            {deltas && <th className="px-2 py-1.5 text-right">So với hôm qua</th>}
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 text-slate-800">
@@ -981,12 +1029,12 @@ export default function SsgHealthPage() {
                         </div>
 
                         {/* Khối 4: Biểu đồ trực quan (Recharts, tối ưu dọc cho mobile) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div className="sm:col-span-2 rounded-xl border border-slate-200 p-3">
+                        <div data-ssg-charts-grid="true" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div data-ssg-chart-card="true" className="sm:col-span-2 min-w-0 overflow-hidden rounded-xl border border-slate-200 p-3">
                                 <h3 className="text-xs font-extrabold text-slate-800 uppercase mb-2">
                                     So sánh tăng trưởng SSG (%) vs Ngưỡng Bottom 3T
                                 </h3>
-                                <div className="h-44 w-full">
+                                <div className="h-44 w-full overflow-hidden">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <BarChart data={ssgBarData} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
                                             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -1010,7 +1058,7 @@ export default function SsgHealthPage() {
                                                     }}
                                                 />
                                             )}
-                                            <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={44}>
+                                            <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={44} isAnimationActive={false}>
                                                 {ssgBarData.map((entry, idx) => (
                                                     <Cell key={idx} fill={entry.color} />
                                                 ))}
@@ -1020,11 +1068,11 @@ export default function SsgHealthPage() {
                                 </div>
                             </div>
 
-                            <div className="rounded-xl border border-slate-200 p-3">
+                            <div data-ssg-chart-card="true" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-3">
                                 <h3 className="text-xs font-extrabold text-slate-800 uppercase mb-2">
                                     Tỷ trọng trả chậm (%)
                                 </h3>
-                                <div className="h-44 w-full">
+                                <div className="h-44 w-full overflow-hidden">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <BarChart data={installmentBarData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
                                             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -1034,7 +1082,7 @@ export default function SsgHealthPage() {
                                                 formatter={(value: any) => [`${Number(value).toFixed(1)}%`, 'Trả chậm']}
                                                 contentStyle={{ fontSize: 12, borderRadius: 8, borderColor: '#cbd5e1' }}
                                             />
-                                            <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={42}>
+                                            <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={42} isAnimationActive={false}>
                                                 {installmentBarData.map((entry, idx) => (
                                                     <Cell key={idx} fill={entry.color} />
                                                 ))}

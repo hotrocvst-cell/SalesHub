@@ -79,7 +79,7 @@ export default function ChristmasMusicPlayer() {
             aria-pressed={isPlaying}
             aria-label={isPlaying ? 'Tắt nhạc nền Giáng Sinh' : 'Bật nhạc nền Giáng Sinh'}
             title={isPlaying ? 'Đang bật nhạc nền (bấm để tắt)' : 'Đang tắt nhạc nền (bấm để bật)'}
-            className={`fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-40 w-10 h-10 rounded-full border-2 shadow-lg flex items-center justify-center cursor-pointer transition active:scale-95 ${
+            className={`fixed bottom-3 left-3 sm:bottom-4 sm:left-4 z-40 w-10 h-10 rounded-full border-2 shadow-lg flex items-center justify-center cursor-pointer transition active:scale-95 print:hidden ${
                 isPlaying
                     ? 'bg-red-700 hover:bg-red-800 text-amber-300 border-amber-300'
                     : 'bg-slate-100/95 hover:bg-slate-200 text-slate-400 border-slate-300'

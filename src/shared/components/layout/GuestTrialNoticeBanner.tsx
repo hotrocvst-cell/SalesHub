@@ -20,7 +20,7 @@ export default function GuestTrialNoticeBanner() {
             <div
                 data-html2canvas-ignore="true"
                 data-export-ignore="true"
-                className={`w-full text-white px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm transition-all text-xs font-medium z-30 ${
+                className={`w-full text-white px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm transition-all text-xs font-medium z-30 print:hidden ${
                     remaining.isExpired
                         ? 'bg-gradient-to-r from-rose-600 via-red-600 to-rose-700'
                         : remaining.days <= 2

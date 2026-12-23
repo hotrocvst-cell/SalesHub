@@ -1288,7 +1288,7 @@ export default function FlashSalePosterView({
                                                                         {uniformQuota && (
                                                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white border border-yellow-300/80 text-[9.5px] font-black whitespace-nowrap">
                                                                                 <Calendar className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                                                                                <span>Chỉ {uniformQuota}</span>
+                                                                                <span>{uniformQuota}</span>
                                                                             </span>
                                                                         )}
                                                                     </div>
