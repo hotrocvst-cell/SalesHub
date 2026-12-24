@@ -13,16 +13,21 @@ import {
     Sparkles,
     CheckSquare,
     Square,
-    Clock
+    Clock,
+    Repeat
 } from 'lucide-react';
 import type { VoucherItem, VoucherStatus } from '../types';
 import {
     updateVoucher,
     getDefaultExpiryDate,
-    extractClusterStoresFromNote
+    extractClusterStoresFromNote,
+    isReusableVoucher,
+    isFixedQuotaVoucher,
+    getVoucherDiscountPercent,
+    stripSystemTagsFromNote
 } from '../services/voucherService';
 import { getShortStoreName, isStoreMatch, formatDateTime } from '../../../core/lib/formatters';
-import { getDenominationHotStyle, formatCurrency, parseCurrencyInput } from '../voucherFormatters';
+import { getDenominationHotStyle, getDiscountHotStyle, formatCurrency, parseCurrencyInput } from '../voucherFormatters';
 
 interface Props {
     isOpen: boolean;
@@ -37,6 +42,7 @@ interface Props {
 }
 
 const COMMON_DENOMINATIONS = [20000, 30000, 50000, 100000, 200000, 500000, 1000000];
+const COMMON_PERCENTS = [5, 10, 15, 20, 25, 30, 50];
 
 export default function VoucherEditModal({
     isOpen,
@@ -56,10 +62,14 @@ export default function VoucherEditModal({
     const [campaignName, setCampaignName] = useState<string>('');
     const [customCampaign, setCustomCampaign] = useState<string>('');
     const [programCode, setProgramCode] = useState<string>('');
+    const [discountType, setDiscountType] = useState<'FIXED_AMOUNT' | 'PERCENT'>('FIXED_AMOUNT');
     const [denomination, setDenomination] = useState<number>(50000);
+    const [discountPercent, setDiscountPercent] = useState<number>(10);
     const [description, setDescription] = useState<string>('');
     const [expiresAt, setExpiresAt] = useState<string>('');
     const [status, setStatus] = useState<VoucherStatus>('AVAILABLE');
+    const [isReusable, setIsReusable] = useState<boolean>(false);
+    const [isFixedQuota, setIsFixedQuota] = useState<boolean>(false);
     const [resetClaimed, setResetClaimed] = useState<boolean>(false);
     const [userNote, setUserNote] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -83,17 +93,26 @@ export default function VoucherEditModal({
         setCampaignName(existingCampaigns.includes(voucher.campaign_name) ? voucher.campaign_name : 'NEW');
         setCustomCampaign(existingCampaigns.includes(voucher.campaign_name) ? '' : voucher.campaign_name);
         setProgramCode(voucher.program_code || '');
-        setDenomination(Number(voucher.denomination) || 50000);
+        const pct = getVoucherDiscountPercent(voucher);
+        if (pct && pct > 0) {
+            setDiscountType('PERCENT');
+            setDiscountPercent(pct);
+            setDenomination(0);
+        } else {
+            setDiscountType('FIXED_AMOUNT');
+            setDiscountPercent(10);
+            setDenomination(Number(voucher.denomination) || 50000);
+        }
         setDescription(voucher.description || '');
         setExpiresAt(voucher.expires_at || getDefaultExpiryDate());
         setStatus(voucher.status);
+        setIsReusable(isReusableVoucher(voucher));
+        setIsFixedQuota(isFixedQuotaVoucher(voucher));
         setResetClaimed(false);
         setErrorMsg('');
 
-        // Lấy ghi chú thuần (bỏ tag CỤM)
-        const rawNote = voucher.note || '';
-        const cleanedNote = rawNote.replace(/\[CỤM:\s*[^\]]+\]/gi, '').trim();
-        setUserNote(cleanedNote);
+        // Lấy ghi chú thuần (bỏ tag CỤM và REUSABLE)
+        setUserNote(stripSystemTagsFromNote(voucher.note));
 
         // Xác định phạm vi Cụm / Kho từ voucher
         const noteClusters = extractClusterStoresFromNote(voucher.note);
@@ -183,7 +202,12 @@ export default function VoucherEditModal({
             return;
         }
 
-        if (denomination <= 0) {
+        if (discountType === 'PERCENT') {
+            if (!discountPercent || isNaN(discountPercent) || discountPercent <= 0 || discountPercent > 100) {
+                setErrorMsg('Phần trăm giảm giá phải lớn hơn 0% và tối đa 100%!');
+                return;
+            }
+        } else if (denomination <= 0) {
             setErrorMsg('Mệnh giá voucher phải lớn hơn 0đ!');
             return;
         }
@@ -235,14 +259,17 @@ export default function VoucherEditModal({
                     code: code.trim(),
                     campaign_name: effectiveCampaign,
                     program_code: programCode.trim().toUpperCase(),
-                    denomination,
+                    denomination: discountType === 'PERCENT' ? 0 : denomination,
+                    discount_percent: discountType === 'PERCENT' ? discountPercent : null,
                     description: description.trim() || undefined,
                     expires_at: expiresAt,
-                    status,
+                    status: isReusable ? 'AVAILABLE' : status,
+                    is_reusable: isReusable,
+                    is_fixed_quota: !isReusable && isFixedQuota,
                     store_name: targetStoreName,
                     cluster_stores: targetClusterStores,
                     note: userNote.trim() || undefined,
-                    resetClaimedInfo: resetClaimed || (status === 'AVAILABLE' && voucher.status !== 'AVAILABLE')
+                    resetClaimedInfo: resetClaimed || isReusable || (status === 'AVAILABLE' && voucher.status !== 'AVAILABLE')
                 },
                 clusterContext
             );
@@ -546,52 +573,126 @@ export default function VoucherEditModal({
                         )}
                     </div>
 
-                    {/* 4. Mệnh Giá Voucher */}
-                    <div>
-                        <span className="block text-[11px] font-black uppercase text-slate-700 mb-1.5">
-                            4. Mệnh Giá Voucher <span className="text-rose-500">*</span>
+                    {/* 4. Mệnh Giá / Giảm Theo % */}
+                    <div className="space-y-2">
+                        <span className="block text-[11px] font-black uppercase text-slate-700">
+                            4. Giá Trị Ưu Đãi PMH <span className="text-rose-500">*</span>
                         </span>
-                        <div className="flex flex-wrap gap-1.5 mb-2">
-                            {COMMON_DENOMINATIONS.map(d => {
-                                const hot = getDenominationHotStyle(d);
-                                const isSelected = denomination === d;
-                                return (
-                                    <button
-                                        key={d}
-                                        type="button"
-                                        onClick={() => setDenomination(d)}
-                                        className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border flex items-center gap-1 ${
-                                            isSelected
-                                                ? hot.activeClass
-                                                : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
-                                        }`}
-                                    >
-                                        <span className="text-[10px]">{hot.tagIcon}</span>
-                                        <span>{formatCurrency(d)}</span>
-                                    </button>
-                                );
-                            })}
+                        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                            <button
+                                type="button"
+                                onClick={() => setDiscountType('FIXED_AMOUNT')}
+                                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                                    discountType === 'FIXED_AMOUNT'
+                                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Số tiền cố định (VNĐ)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setDiscountType('PERCENT')}
+                                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                                    discountType === 'PERCENT'
+                                        ? 'bg-indigo-700 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-indigo-800'
+                                }`}
+                            >
+                                Giảm theo %
+                            </button>
                         </div>
-                        <div className="flex items-center gap-2">
-                            <label htmlFor="voucher-edit-denomination" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
-                                Mệnh giá tùy chỉnh:
-                            </label>
-                            <div className="relative flex-1">
-                                <input
-                                    id="voucher-edit-denomination"
-                                    name="voucher_edit_denomination"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={denomination > 0 ? denomination.toLocaleString('vi-VN') : ''}
-                                    onChange={(e) => setDenomination(parseCurrencyInput(e.target.value))}
-                                    placeholder="Nhập mệnh giá..."
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-12 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-emerald-600"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">
-                                    VNĐ
-                                </span>
+
+                        {discountType === 'PERCENT' ? (
+                            <div className="space-y-2">
+                                <div className="flex flex-wrap gap-1.5">
+                                    {COMMON_PERCENTS.map(pct => {
+                                        const hot = getDiscountHotStyle(0, pct);
+                                        const isSelected = discountPercent === pct;
+                                        return (
+                                            <button
+                                                key={pct}
+                                                type="button"
+                                                onClick={() => setDiscountPercent(pct)}
+                                                className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border ${
+                                                    isSelected
+                                                        ? hot.activeClass
+                                                        : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
+                                                }`}
+                                            >
+                                                -{pct}%
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <label htmlFor="voucher-edit-percent" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
+                                        Tỷ lệ % tùy chỉnh:
+                                    </label>
+                                    <div className="relative flex-1">
+                                        <input
+                                            id="voucher-edit-percent"
+                                            name="voucher_edit_percent"
+                                            type="number"
+                                            min="0.1"
+                                            max="100"
+                                            step="0.5"
+                                            value={discountPercent || ''}
+                                            onChange={(e) => setDiscountPercent(parseFloat(e.target.value) || 0)}
+                                            placeholder="VD: 10"
+                                            className="w-full bg-indigo-50/40 border border-indigo-300 rounded-xl py-2 pl-3 pr-10 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-indigo-600"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-black text-indigo-700 text-xs">
+                                            %
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {COMMON_DENOMINATIONS.map(d => {
+                                        const hot = getDenominationHotStyle(d);
+                                        const isSelected = denomination === d;
+                                        return (
+                                            <button
+                                                key={d}
+                                                type="button"
+                                                onClick={() => setDenomination(d)}
+                                                className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border flex items-center gap-1 ${
+                                                    isSelected
+                                                        ? hot.activeClass
+                                                        : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
+                                                }`}
+                                            >
+                                                <span className="text-[10px]">{hot.tagIcon}</span>
+                                                <span>{formatCurrency(d)}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <label htmlFor="voucher-edit-denomination" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
+                                        Mệnh giá tùy chỉnh:
+                                    </label>
+                                    <div className="relative flex-1">
+                                        <input
+                                            id="voucher-edit-denomination"
+                                            name="voucher_edit_denomination"
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={denomination > 0 ? denomination.toLocaleString('vi-VN') : ''}
+                                            onChange={(e) => setDenomination(parseCurrencyInput(e.target.value))}
+                                            placeholder="Nhập mệnh giá..."
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-12 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-emerald-600"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">
+                                            VNĐ
+                                        </span>
+                                    </div>
+                                </div>
+                            </>
+                        )}
                     </div>
 
                     {/* 5. Diễn Giải / Điều Kiện Sử Dụng Mệnh Giá (Nhiều dòng) */}
@@ -676,6 +777,77 @@ export default function VoucherEditModal({
                             className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-bold font-mono text-slate-800 focus:outline-emerald-600 cursor-pointer"
                             required
                         />
+                    </div>
+
+                    {/* Loại mã PMH: Đơn lẻ vs Lặp lại suốt chương trình */}
+                    <div className="bg-blue-50/60 border border-blue-200 rounded-2xl p-3 space-y-2">
+                        <span className="block text-[11px] font-black uppercase text-blue-950">
+                            6b. Loại Mã PMH &amp; Chính Sách Khi Hết Mã
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => setIsReusable(false)}
+                                className={`py-2 px-2 rounded-xl border text-[11px] font-black transition cursor-pointer ${
+                                    !isReusable
+                                        ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                            >
+                                Mã đơn lẻ (1 lần / mã)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIsReusable(true);
+                                    setStatus('AVAILABLE');
+                                    setResetClaimed(true);
+                                }}
+                                className={`py-2 px-2 rounded-xl border text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 ${
+                                    isReusable
+                                        ? 'bg-blue-700 text-white border-blue-800 shadow-sm'
+                                        : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+                                }`}
+                            >
+                                <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Mã lặp lại suốt CT</span>
+                            </button>
+                        </div>
+                        {isReusable ? (
+                            <p className="text-[10.5px] text-blue-900 leading-relaxed">
+                                Mã luôn khả dụng xuyên suốt chương trình • Không trừ tồn kho • Không lưu lịch sử đã cấp • Nhân viên không bắt buộc nhập mã đơn hàng.
+                            </p>
+                        ) : (
+                            <div className="pt-2 border-t border-blue-200/80 space-y-1.5">
+                                <span className="block text-[10.5px] font-black uppercase text-slate-700">
+                                    Chính Sách Khi Hết Mã
+                                </span>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsFixedQuota(false)}
+                                        className={`py-1.5 px-2 rounded-xl border text-[10.5px] font-black transition cursor-pointer ${
+                                            !isFixedQuota
+                                                ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        Chờ nạp thêm
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsFixedQuota(true)}
+                                        className={`py-1.5 px-2 rounded-xl border text-[10.5px] font-black transition cursor-pointer ${
+                                            isFixedQuota
+                                                ? 'bg-slate-800 text-amber-300 border-slate-900 shadow-sm'
+                                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        SL cố định → Kết thúc
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* 6. Trạng Thái & Reset Cấp Phát */}

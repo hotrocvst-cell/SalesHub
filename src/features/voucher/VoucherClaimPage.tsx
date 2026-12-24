@@ -15,7 +15,8 @@ import {
     Cloud,
     Store,
     Search,
-    Check
+    Check,
+    Repeat
 } from 'lucide-react';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { formatDate } from '../../core/lib/formatters';
@@ -30,16 +31,18 @@ import {
     cleanupLegacyLocalStorageVouchers
 } from './services/voucherService';
 import VoucherCard from './components/VoucherCard';
-import { getDenominationHotStyle, formatCurrency, parseConditionLines } from './voucherFormatters';
+import { getDiscountHotStyle, formatVoucherDiscount, parseConditionLines } from './voucherFormatters';
 
 interface VariantOptionItem {
     campaignName: string;
     isCampaignEnded: boolean;
     programCode: string;
     denomination: number;
+    discountPercent?: number;
     available: number;
     isEnded: boolean;
     description?: string;
+    isReusable?: boolean;
     earliestExpiry?: string | null;
     latestExpiry?: string | null;
 }
@@ -123,9 +126,15 @@ export default function VoucherClaimPage() {
                 return true;
             })
             .map(c => {
-                const visibleDenominations = c.denominations.filter(d =>
-                    !d.is_hidden && !isCampaignHidden(campaignStatuses, c.campaign_name, d.denomination, d.program_code)
-                );
+                const visibleDenominations = c.denominations.filter(d => {
+                    if (d.is_hidden || isCampaignHidden(campaignStatuses, c.campaign_name, d.denomination, d.program_code)) {
+                        return false;
+                    }
+                    if (d.is_auto_ended && d.available === 0) {
+                        return false;
+                    }
+                    return true;
+                });
                 return {
                     ...c,
                     denominations: visibleDenominations,
@@ -174,9 +183,11 @@ export default function VoucherClaimPage() {
                     isCampaignEnded: Boolean(c.is_ended),
                     programCode: d.program_code || '',
                     denomination: d.denomination,
+                    discountPercent: d.discount_percent,
                     available: d.available,
                     isEnded: Boolean(d.is_ended || c.is_ended),
                     description: d.description,
+                    isReusable: Boolean(d.is_reusable),
                     earliestExpiry: expInfo?.earliest || null,
                     latestExpiry: expInfo?.latest || null
                 });
@@ -200,6 +211,7 @@ export default function VoucherClaimPage() {
                 return (
                     item.programCode.toLowerCase().includes(q) ||
                     item.campaignName.toLowerCase().includes(q) ||
+                    (item.discountPercent && (`${item.discountPercent}%`.includes(q) || `giảm ${item.discountPercent}%`.includes(q))) ||
                     (item.description && item.description.toLowerCase().includes(q)) ||
                     denomStr.includes(qCompact) ||
                     denomK.includes(q)
@@ -296,16 +308,28 @@ export default function VoucherClaimPage() {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [voucherToReturn, isReturning]);
 
+    const selectedVariant = useMemo(
+        () =>
+            allVariants.find(
+                v =>
+                    v.campaignName === selectedCampaign &&
+                    v.programCode === selectedProgramCode &&
+                    v.denomination === selectedDenomination
+            ) || null,
+        [allVariants, selectedCampaign, selectedProgramCode, selectedDenomination]
+    );
+    const isSelectedReusable = Boolean(selectedVariant?.isReusable);
+
     // Thao tác Cấp Mã
     const handleClaim = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMsg('');
 
-        if (!selectedCampaign || !selectedDenomination || selectedDenomination <= 0) {
+        if (!selectedVariant) {
             setErrorMsg('Vui lòng chọn loại PMH cần cấp!');
             return;
         }
-        if (!orderId.trim()) {
+        if (!isSelectedReusable && !orderId.trim()) {
             setErrorMsg('Vui lòng nhập Mã đơn hàng / Số hóa đơn để gắn với voucher!');
             return;
         }
@@ -322,7 +346,7 @@ export default function VoucherClaimPage() {
                 campaign_name: selectedCampaign,
                 program_code: selectedProgramCode || undefined,
                 denomination: selectedDenomination,
-                order_id: orderId.trim().toUpperCase(),
+                order_id: orderId.trim() ? orderId.trim().toUpperCase() : undefined,
                 employee_id: currentUser.employee_id || currentUser.id || 'NV',
                 employee_name: currentUser.full_name || 'Nhân Viên'
             });
@@ -334,7 +358,7 @@ export default function VoucherClaimPage() {
 
             setJustClaimedVoucher(res.voucher);
             setOrderId('');
-            showToast('🎉 Đã cấp mã voucher thành công!');
+            showToast(isSelectedReusable ? '🎉 Đã lấy mã lặp lại thành công!' : '🎉 Đã cấp mã voucher thành công!');
             await loadData();
             formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } catch (e: any) {
@@ -619,12 +643,12 @@ export default function VoucherClaimPage() {
                                         selectedProgramCode === item.programCode &&
                                         selectedDenomination === item.denomination;
                                     const isAvailable = item.available > 0 && !item.isEnded;
-                                    const hot = getDenominationHotStyle(item.denomination);
+                                    const hot = getDiscountHotStyle(item.denomination, item.discountPercent);
                                     const condLines = item.description ? parseConditionLines(item.description) : [];
 
                                     return (
                                         <button
-                                            key={`${item.campaignName}___${item.programCode}___${item.denomination}`}
+                                            key={`${item.campaignName}___${item.programCode}___${item.denomination}___${item.discountPercent || 0}`}
                                             type="button"
                                             role="radio"
                                             aria-checked={isSelected}
@@ -660,6 +684,16 @@ export default function VoucherClaimPage() {
                                                     }`}>
                                                         {hot.label}
                                                     </span>
+                                                    {item.isReusable && (
+                                                        <span className={`text-[9.5px] font-black px-1.5 py-0.5 rounded border inline-flex items-center gap-0.5 ${
+                                                            isSelected
+                                                                ? 'bg-amber-300 text-slate-950 border-amber-400'
+                                                                : 'bg-blue-100 text-blue-900 border-blue-300'
+                                                        }`}>
+                                                            <Repeat className="w-2.5 h-2.5" aria-hidden="true" />
+                                                            <span>Mã lặp</span>
+                                                        </span>
+                                                    )}
                                                 </div>
 
                                                 {condLines.length > 0 && (
@@ -686,6 +720,8 @@ export default function VoucherClaimPage() {
                                                 }`}>
                                                     {item.isEnded
                                                         ? '⛔ Đã kết thúc'
+                                                        : item.isReusable && isAvailable
+                                                        ? '🔁 Dùng lặp suốt CT • Không bắt buộc mã đơn'
                                                         : isAvailable
                                                         ? '🟢 Còn mã'
                                                         : '🔴 Tạm hết • Liên hệ QL/TC nạp thêm'}
@@ -705,7 +741,7 @@ export default function VoucherClaimPage() {
                                                 <div className={`font-mono tabular-nums font-black text-base sm:text-lg ${
                                                     isSelected ? 'text-white' : hot.textClass
                                                 }`}>
-                                                    {formatCurrency(item.denomination)}
+                                                    {formatVoucherDiscount(item.denomination, item.discountPercent)}
                                                 </div>
                                                 {isSelected && (
                                                     <span className="inline-flex items-center gap-1 text-[10px] font-black bg-white text-slate-950 px-2 py-0.5 rounded-full">
@@ -735,14 +771,14 @@ export default function VoucherClaimPage() {
 
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                             <div className="font-bold text-slate-700 truncate">
-                                {selectedDenomination > 0 ? (
+                                {selectedVariant ? (
                                     <span>
                                         Đang chọn:{' '}
                                         {selectedProgramCode && (
                                             <strong className="font-mono text-blue-800 mr-1">{selectedProgramCode}</strong>
                                         )}
                                         <strong className="text-orange-700 font-mono tabular-nums">
-                                            {formatCurrency(selectedDenomination)}
+                                            {formatVoucherDiscount(selectedVariant.denomination, selectedVariant.discountPercent)}
                                         </strong>
                                     </span>
                                 ) : (
@@ -760,19 +796,19 @@ export default function VoucherClaimPage() {
                                     type="text"
                                     value={orderId}
                                     onChange={(e) => setOrderId(e.target.value)}
-                                    placeholder="Mã đơn hàng (00123SO...)"
-                                    aria-label="Mã đơn hàng"
+                                    placeholder={isSelectedReusable ? 'Mã đơn hàng (không bắt buộc)' : 'Mã đơn hàng (00123SO...)'}
+                                    aria-label={isSelectedReusable ? 'Mã đơn hàng (không bắt buộc)' : 'Mã đơn hàng'}
                                     className="w-full h-full pl-8 pr-2.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs sm:text-sm font-bold text-slate-900 placeholder-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 uppercase"
-                                    required
+                                    required={!isSelectedReusable}
                                 />
                             </div>
                             <button
                                 type="submit"
-                                disabled={isSubmitting || !termsAgreed || !selectedDenomination}
+                                disabled={isSubmitting || !termsAgreed || !selectedVariant}
                                 className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white font-black text-xs sm:text-sm uppercase tracking-wide transition cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0"
                             >
                                 <Ticket className="w-4 h-4 text-white" aria-hidden="true" />
-                                <span>{isSubmitting ? 'ĐANG CẤP...' : 'CẤP MÃ'}</span>
+                                <span>{isSubmitting ? 'ĐANG LẤY...' : isSelectedReusable ? 'LẤY MÃ' : 'CẤP MÃ'}</span>
                             </button>
                         </div>
 

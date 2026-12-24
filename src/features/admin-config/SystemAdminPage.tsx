@@ -14,6 +14,7 @@ import { AUTH_SYSTEM_SQL } from '../../core/lib/authService';
 import { EMPLOYEE_DATA_SESSIONS_SQL } from '../employee-cumulative/utils/sessionStorage';
 import { CLUSTER_REPORT_SQL } from '../cluster-report/services/clusterTargetService';
 import { fetchStores, type StoreItem } from '../../core/lib/storage';
+import { getShortStoreName, isStoreMatch } from '../../core/lib/formatters';
 import ApprovalModal from '../auth/components/ApprovalModal';
 import StorePermissionConfigModal from './components/StorePermissionConfigModal';
 import BadgeConfigModal from './components/BadgeConfigModal';
@@ -60,7 +61,8 @@ import {
     Star,
     User,
     Gift,
-    X
+    X,
+    Filter
 } from 'lucide-react';
 
 export default function SystemAdminPage() {
@@ -73,6 +75,10 @@ export default function SystemAdminPage() {
     const [isCheckingCloud, setIsCheckingCloud] = useState<boolean>(false);
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
+    const [selectedRoleFilter, setSelectedRoleFilter] = useState<'ALL' | 'ADMIN_ONLY' | 'QUAN_LY' | 'TRUONG_CA' | 'NHAN_VIEN' | 'GUEST'>('ALL');
+    const [selectedTierFilter, setSelectedTierFilter] = useState<'ALL' | 'RESTRICTED' | 'OPEN_ALL' | 'BASIC' | 'VIP' | 'PREMIUM'>('ALL');
+    const [selectedStoreFilter, setSelectedStoreFilter] = useState<string>('ALL');
+    const [selectedStatusFilter, setSelectedStatusFilter] = useState<'ALL' | 'ENABLED' | 'DISABLED'>('ALL');
     const [toastMessage, setToastMessage] = useState<string>('');
     const [isSqlModalOpen, setIsSqlModalOpen] = useState<boolean>(false);
     const [isApprovalModalOpen, setIsApprovalModalOpen] = useState<boolean>(false);
@@ -462,9 +468,99 @@ export default function SystemAdminPage() {
         setTimeout(() => setIsCopied(false), 2000);
     };
 
+    // Danh sách ST có thể lọc (ưu tiên danh sách từ DB, kèm mã ST nếu có)
+    const storeFilterOptions = useMemo(() => {
+        const seen = new Set<string>();
+        const opts: Array<{ value: string; label: string }> = [];
+
+        stores.forEach(s => {
+            const key = s.name || s.code;
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            const shortName = getShortStoreName(s.name || s.code);
+            const codePrefix = s.code && !shortName.includes(s.code) ? `${s.code} - ` : '';
+            opts.push({
+                value: s.name || s.code,
+                label: `${codePrefix}${shortName}`
+            });
+        });
+
+        return opts;
+    }, [stores]);
+
+    // Số lượng trang tương ứng từng bộ lọc phân quyền để dễ tra cứu
+    const filterCounts = useMemo(() => {
+        let adminOnly = 0;
+        let quanLy = 0;
+        let truongCa = 0;
+        let nhanVien = 0;
+        let guest = 0;
+        let tierRestricted = 0;
+        let tierOpenAll = 0;
+        let tierBasic = 0;
+        let tierVip = 0;
+        let tierPremium = 0;
+        let storeRestricted = 0;
+        let storeOpenAll = 0;
+        let enabled = 0;
+        let disabled = 0;
+
+        pageList.forEach(item => {
+            const isAdminPage = item.path === '/quan-tri-he-thong';
+            const roles = item.allowed_roles || [];
+            if (isAdminPage || roles.length === 0 || (roles.length === 1 && roles[0] === 'ADMIN')) adminOnly++;
+            if (!isAdminPage && roles.includes('QUAN_LY')) quanLy++;
+            if (!isAdminPage && roles.includes('TRUONG_CA')) truongCa++;
+            if (!isAdminPage && roles.includes('NHAN_VIEN')) nhanVien++;
+            if (!isAdminPage && !isGuestPathRestricted(item.path) && item.allow_guest) guest++;
+
+            const isAllTiers = !item.allowed_tiers || item.allowed_tiers.length === 0 || item.allowed_tiers.length === 3;
+            if (!isAdminPage) {
+                if (isAllTiers) tierOpenAll++;
+                else tierRestricted++;
+                if (isAllTiers || item.allowed_tiers!.includes('BASIC')) tierBasic++;
+                if (isAllTiers || item.allowed_tiers!.includes('VIP')) tierVip++;
+                if (isAllTiers || item.allowed_tiers!.includes('PREMIUM')) tierPremium++;
+
+                const isAllStores = !item.allowed_stores || item.allowed_stores.length === 0 || item.allowed_stores.includes('ALL');
+                if (isAllStores) storeOpenAll++;
+                else storeRestricted++;
+            }
+
+            if (item.is_enabled) enabled++;
+            else disabled++;
+        });
+
+        return {
+            adminOnly, quanLy, truongCa, nhanVien, guest,
+            tierRestricted, tierOpenAll, tierBasic, tierVip, tierPremium,
+            storeRestricted, storeOpenAll,
+            enabled, disabled
+        };
+    }, [pageList]);
+
+    const hasActiveFilters = searchQuery !== '' ||
+        selectedGroup !== 'ALL' ||
+        selectedRoleFilter !== 'ALL' ||
+        selectedTierFilter !== 'ALL' ||
+        selectedStoreFilter !== 'ALL' ||
+        selectedStatusFilter !== 'ALL';
+
+    const handleResetAllFilters = () => {
+        setSearchQuery('');
+        setSelectedGroup('ALL');
+        setSelectedRoleFilter('ALL');
+        setSelectedTierFilter('ALL');
+        setSelectedStoreFilter('ALL');
+        setSelectedStatusFilter('ALL');
+    };
+
     // Lọc danh sách hiển thị
     const filteredList = useMemo(() => {
         return pageList.filter(item => {
+            const isAdminPage = item.path === '/quan-tri-he-thong';
+            const roles = item.allowed_roles || [];
+
             const matchesQuery = searchQuery === '' ||
                 item.page_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                 item.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -473,9 +569,44 @@ export default function SystemAdminPage() {
 
             const matchesGroup = selectedGroup === 'ALL' || item.group_title === selectedGroup;
 
-            return matchesQuery && matchesGroup;
+            const matchesRole = (() => {
+                if (selectedRoleFilter === 'ALL') return true;
+                if (selectedRoleFilter === 'ADMIN_ONLY') {
+                    return isAdminPage || roles.length === 0 || (roles.length === 1 && roles[0] === 'ADMIN');
+                }
+                if (selectedRoleFilter === 'GUEST') {
+                    return !isAdminPage && !isGuestPathRestricted(item.path) && Boolean(item.allow_guest);
+                }
+                return !isAdminPage && roles.includes(selectedRoleFilter);
+            })();
+
+            const matchesTier = (() => {
+                if (selectedTierFilter === 'ALL') return true;
+                if (isAdminPage) return false;
+                const isAllTiers = !item.allowed_tiers || item.allowed_tiers.length === 0 || item.allowed_tiers.length === 3;
+                if (selectedTierFilter === 'RESTRICTED') return !isAllTiers;
+                if (selectedTierFilter === 'OPEN_ALL') return isAllTiers;
+                return isAllTiers || item.allowed_tiers!.includes(selectedTierFilter);
+            })();
+
+            const matchesStore = (() => {
+                if (selectedStoreFilter === 'ALL') return true;
+                if (isAdminPage) return false;
+                const isAllStores = !item.allowed_stores || item.allowed_stores.length === 0 || item.allowed_stores.includes('ALL');
+                if (selectedStoreFilter === 'RESTRICTED') return !isAllStores;
+                if (selectedStoreFilter === 'OPEN_ALL') return isAllStores;
+                if (isAllStores) return false;
+                return item.allowed_stores!.some(allowed => isStoreMatch(allowed, selectedStoreFilter, stores));
+            })();
+
+            const matchesStatus = (() => {
+                if (selectedStatusFilter === 'ALL') return true;
+                return selectedStatusFilter === 'ENABLED' ? item.is_enabled : !item.is_enabled;
+            })();
+
+            return matchesQuery && matchesGroup && matchesRole && matchesTier && matchesStore && matchesStatus;
         });
-    }, [pageList, searchQuery, selectedGroup]);
+    }, [pageList, searchQuery, selectedGroup, selectedRoleFilter, selectedTierFilter, selectedStoreFilter, selectedStatusFilter, stores]);
 
     // Danh sách các nhóm menu
     const groups = useMemo(() => {
@@ -752,30 +883,111 @@ export default function SystemAdminPage() {
                 )}
             </section>
 
-            {/* Thanh Tìm kiếm & Lọc nhóm */}
-            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                <div className="relative w-full md:w-72 shrink-0">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" aria-hidden="true" />
-                    <input
-                        type="text"
-                        placeholder="Tìm theo tên trang, nhóm hoặc URL..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-9 pr-8 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    {searchQuery && (
-                        <button
-                            type="button"
-                            onClick={() => setSearchQuery('')}
-                            className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                            aria-label="Xóa từ khóa tìm kiếm"
+            {/* Thanh Tìm kiếm, Lọc phân quyền & Lọc nhóm */}
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs space-y-2.5">
+                {/* Dòng 1: Ô tìm kiếm + 4 bộ lọc phân quyền (Vai trò/Bộ phận, Hạng user, ST, Trạng thái) */}
+                <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+                    <div className="relative w-full lg:w-64 shrink-0">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" aria-hidden="true" />
+                        <input
+                            type="text"
+                            placeholder="Tìm tên trang, nhóm hoặc URL..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="w-full pl-9 pr-8 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery('')}
+                                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                aria-label="Xóa từ khóa tìm kiếm"
+                            >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 min-w-0">
+                        {/* Lọc theo Vai trò / Bộ phận */}
+                        <select
+                            value={selectedRoleFilter}
+                            onChange={(e) => setSelectedRoleFilter(e.target.value as typeof selectedRoleFilter)}
+                            aria-label="Lọc theo vai trò hoặc bộ phận"
+                            className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold border outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition ${selectedRoleFilter !== 'ALL'
+                                ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                                : 'bg-slate-50 border-slate-300 text-slate-700'
+                                }`}
                         >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                    )}
+                            <option value="ALL">Vai trò / Bộ phận: Tất cả</option>
+                            <option value="ADMIN_ONLY">Chỉ Admin ({filterCounts.adminOnly})</option>
+                            <option value="QUAN_LY">Quản lý - QL ({filterCounts.quanLy})</option>
+                            <option value="TRUONG_CA">Trưởng ca - TC ({filterCounts.truongCa})</option>
+                            <option value="NHAN_VIEN">Nhân viên - NV ({filterCounts.nhanVien})</option>
+                            <option value="GUEST">Guest trải nghiệm ({filterCounts.guest})</option>
+                        </select>
+
+                        {/* Lọc theo Hạng user */}
+                        <select
+                            value={selectedTierFilter}
+                            onChange={(e) => setSelectedTierFilter(e.target.value as typeof selectedTierFilter)}
+                            aria-label="Lọc theo hạng tài khoản"
+                            className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold border outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition ${selectedTierFilter !== 'ALL'
+                                ? 'bg-purple-50 border-purple-300 text-purple-800'
+                                : 'bg-slate-50 border-slate-300 text-slate-700'
+                                }`}
+                        >
+                            <option value="ALL">Hạng user: Tất cả</option>
+                            <option value="RESTRICTED">Đang giới hạn hạng ({filterCounts.tierRestricted})</option>
+                            <option value="OPEN_ALL">Mở tất cả hạng ({filterCounts.tierOpenAll})</option>
+                            <option value="BASIC">Cho phép Basic ({filterCounts.tierBasic})</option>
+                            <option value="VIP">Cho phép VIP ({filterCounts.tierVip})</option>
+                            <option value="PREMIUM">Cho phép Premium ({filterCounts.tierPremium})</option>
+                        </select>
+
+                        {/* Lọc theo ST */}
+                        <select
+                            value={selectedStoreFilter}
+                            onChange={(e) => setSelectedStoreFilter(e.target.value)}
+                            aria-label="Lọc theo siêu thị"
+                            className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold border outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition ${selectedStoreFilter !== 'ALL'
+                                ? 'bg-violet-50 border-violet-300 text-violet-800'
+                                : 'bg-slate-50 border-slate-300 text-slate-700'
+                                }`}
+                        >
+                            <option value="ALL">ST: Tất cả</option>
+                            <option value="RESTRICTED">Đang giới hạn ST ({filterCounts.storeRestricted})</option>
+                            <option value="OPEN_ALL">Mở toàn bộ ST ({filterCounts.storeOpenAll})</option>
+                            {storeFilterOptions.length > 0 && (
+                                <optgroup label="Trang đang giới hạn riêng ST">
+                                    {storeFilterOptions.map(opt => (
+                                        <option key={opt.value} value={opt.value}>
+                                            ST: {opt.label}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            )}
+                        </select>
+
+                        {/* Lọc theo Trạng thái hiển thị */}
+                        <select
+                            value={selectedStatusFilter}
+                            onChange={(e) => setSelectedStatusFilter(e.target.value as typeof selectedStatusFilter)}
+                            aria-label="Lọc theo trạng thái hiển thị"
+                            className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold border outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition ${selectedStatusFilter !== 'ALL'
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : 'bg-slate-50 border-slate-300 text-slate-700'
+                                }`}
+                        >
+                            <option value="ALL">Trạng thái: Tất cả</option>
+                            <option value="ENABLED">Đang hiển thị ({filterCounts.enabled})</option>
+                            <option value="DISABLED">Đang tạm ẩn ({filterCounts.disabled})</option>
+                        </select>
+                    </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap">
+                {/* Dòng 2: Lọc nhóm chức năng */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100">
                     <button
                         type="button"
                         onClick={() => setSelectedGroup('ALL')}
@@ -813,6 +1025,26 @@ export default function SystemAdminPage() {
                         <span>Sắp xếp nhóm</span>
                     </button>
                 </div>
+
+                {/* Dòng 3: Tóm tắt kết quả khi đang lọc */}
+                {hasActiveFilters && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100 text-xs">
+                        <div className="flex items-center gap-1.5 text-slate-600">
+                            <Filter className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                            <span>
+                                Đang hiển thị <b className="text-slate-900 tabular-nums">{filteredList.length}</b> / <span className="tabular-nums">{pageList.length}</span> trang
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleResetAllFilters}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 font-bold text-[11px] transition cursor-pointer"
+                        >
+                            <X className="w-3 h-3" aria-hidden="true" />
+                            <span>Xóa bộ lọc</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Trạng thái rỗng khi không có kết quả */}
@@ -823,17 +1055,14 @@ export default function SystemAdminPage() {
                         Không tìm thấy phân hệ / trang nào phù hợp
                     </div>
                     <p className="text-xs text-slate-500">
-                        Thử thay đổi từ khóa tìm kiếm hoặc chọn lại nhóm chức năng.
+                        Thử thay đổi từ khóa tìm kiếm hoặc các tiêu chí lọc phân quyền (vai trò, hạng user, ST, nhóm).
                     </p>
                     <button
                         type="button"
-                        onClick={() => {
-                            setSearchQuery('');
-                            setSelectedGroup('ALL');
-                        }}
+                        onClick={handleResetAllFilters}
                         className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
                     >
-                        Xóa bộ lọc
+                        Xóa tất cả bộ lọc
                     </button>
                 </div>
             ) : (

@@ -22,6 +22,7 @@ import {
     X
 } from 'lucide-react';
 import { useAuth } from '../../shared/contexts/AuthContext';
+import { getEffectiveAccountTier } from '../../core/lib/authService';
 import CloudDataSyncStatusBanner from '../../shared/components/report/CloudDataSyncStatusBanner';
 import type {
     ContractDocType,
@@ -33,7 +34,7 @@ import type {
     SavedParty,
     SellerPreset
 } from './types';
-import { CONTRACT_DOC_OPTIONS, MAX_SAVED_CONTRACTS_PER_USER } from './types';
+import { CONTRACT_DOC_OPTIONS, MAX_SAVED_CONTRACTS_PER_USER, MAX_SAVED_CONTRACTS_PER_VIP_OR_ADMIN } from './types';
 import {
     SALES_CONTRACT_SQL_DDL,
     SALES_CONTRACT_TABLE_NAME,
@@ -98,6 +99,13 @@ export default function SalesContractPage() {
         () => isAdmin || canExportContractDocx(currentUser),
         [isAdmin, currentUser]
     );
+    const maxSavedContracts = useMemo(() => {
+        if (isAdmin) return MAX_SAVED_CONTRACTS_PER_VIP_OR_ADMIN;
+        const effectiveTier = getEffectiveAccountTier(currentUser);
+        return effectiveTier === 'VIP' || effectiveTier === 'PREMIUM'
+            ? MAX_SAVED_CONTRACTS_PER_VIP_OR_ADMIN
+            : MAX_SAVED_CONTRACTS_PER_USER;
+    }, [isAdmin, currentUser]);
 
     // Cloud sync states
     const [storageType, setStorageType] = useState<'cloud' | 'local'>('cloud');
@@ -147,7 +155,7 @@ export default function SalesContractPage() {
 
     const refreshData = useCallback(async () => {
         setSyncStatus('syncing');
-        const res = await loadAllContractData(ownerId);
+        const res = await loadAllContractData(ownerId, maxSavedContracts);
         setSellerPresets(res.presets);
         setSavedParties(res.savedParties);
         setSavedStoreNames(res.savedStoreNames);
@@ -156,7 +164,7 @@ export default function SalesContractPage() {
         setTableReady(res.tableReady);
         setSyncStatus(res.syncStatus);
         setLastSyncTime(res.lastSyncTime);
-    }, [ownerId]);
+    }, [ownerId, maxSavedContracts]);
 
     useEffect(() => {
         refreshData();
@@ -278,10 +286,10 @@ export default function SalesContractPage() {
         const targetId = !asNew && editingRecordId ? editingRecordId : `contract-${Date.now()}`;
         const isCreatingNew = asNew || !editingRecordId;
 
-        if (isCreatingNew && savedContracts.length >= MAX_SAVED_CONTRACTS_PER_USER) {
+        if (isCreatingNew && savedContracts.length >= maxSavedContracts) {
             showToast(
                 'error',
-                `Mỗi tài khoản chỉ lưu tối đa ${MAX_SAVED_CONTRACTS_PER_USER} hợp đồng. Vui lòng xóa bớt trong tab "Đã lưu" hoặc cập nhật bản đang mở.`
+                `Mỗi tài khoản chỉ lưu tối đa ${maxSavedContracts} hợp đồng. Vui lòng xóa bớt trong tab "Đã lưu" hoặc cập nhật bản đang mở.`
             );
             return;
         }
@@ -311,9 +319,9 @@ export default function SalesContractPage() {
 
         setIsSavingRecord(true);
         try {
-            const res = await upsertSavedContract(record);
+            const res = await upsertSavedContract(record, maxSavedContracts);
             setSavedContracts(prev =>
-                [record, ...prev.filter(r => r.id !== record.id)].slice(0, MAX_SAVED_CONTRACTS_PER_USER)
+                [record, ...prev.filter(r => r.id !== record.id)].slice(0, maxSavedContracts)
             );
             setEditingRecordId(record.id);
             setRecordTitle(record.title);
@@ -399,7 +407,7 @@ export default function SalesContractPage() {
                         }`}
                     >
                         <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                        Đã lưu ({savedContracts.length}/{MAX_SAVED_CONTRACTS_PER_USER})
+                        Đã lưu ({savedContracts.length}/{maxSavedContracts})
                     </button>
                     <button
                         type="button"
@@ -1081,7 +1089,7 @@ export default function SalesContractPage() {
                                         <span className="w-6 h-6 rounded-lg bg-teal-600 text-white inline-flex items-center justify-center">
                                             <Save className="w-3.5 h-3.5" aria-hidden="true" />
                                         </span>
-                                        Lưu hồ sơ ({savedContracts.length}/{MAX_SAVED_CONTRACTS_PER_USER})
+                                        Lưu hồ sơ ({savedContracts.length}/{maxSavedContracts})
                                     </h3>
                                     <button
                                         type="button"
@@ -1313,7 +1321,7 @@ export default function SalesContractPage() {
                         <div>
                             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                                 <FileCheck2 className="w-4 h-4 text-blue-600" aria-hidden="true" />
-                                Hồ sơ hợp đồng đã lưu ({savedContracts.length}/{MAX_SAVED_CONTRACTS_PER_USER})
+                                Hồ sơ hợp đồng đã lưu ({savedContracts.length}/{maxSavedContracts})
                             </h2>
                             <p className="text-xs text-slate-500 mt-0.5">
                                 Chọn &ldquo;Nạp lên form&rdquo; để chỉnh sửa lại thông tin, in hoặc xuất PDF lại bất cứ lúc nào.

@@ -20,10 +20,11 @@ import {
     Eye,
     EyeOff,
     Trash2,
-    Edit3
+    Edit3,
+    Repeat
 } from 'lucide-react';
 import type { VoucherItem, VoucherStockForecast, VoucherCampaignStatusConfig } from '../types';
-import { calculateStockForecasts, getDenominationHotStyle, formatCurrency, parseConditionLines } from '../voucherFormatters';
+import { calculateStockForecasts, getDiscountHotStyle, formatVoucherDiscount, parseConditionLines } from '../voucherFormatters';
 
 interface Props {
     vouchers: VoucherItem[];
@@ -31,6 +32,7 @@ interface Props {
     onOpenImportModalWithPreset?: (campaignName: string, denomination: number, description?: string, programCode?: string) => void;
     onToggleCampaignEndStatus?: (campaignName: string, denomination: number, currentIsEnded: boolean, programCode?: string) => void;
     onToggleCampaignHiddenStatus?: (campaignName: string, currentIsHidden: boolean, denomination?: number, programCode?: string) => void;
+    onToggleQuotaPolicy?: (campaignName: string, denomination: number, currentIsFixedQuota: boolean, programCode?: string, discountPercent?: number) => void;
     onOpenDeleteCampaignModal?: () => void;
     onDeleteCampaign?: (campaignName: string) => Promise<void>;
     onOpenRenameCampaignModal?: (campaignName: string) => void;
@@ -43,6 +45,7 @@ export default function VoucherStockSummaryTable({
     onOpenImportModalWithPreset,
     onToggleCampaignEndStatus,
     onToggleCampaignHiddenStatus,
+    onToggleQuotaPolicy,
     onOpenDeleteCampaignModal,
     onDeleteCampaign,
     onOpenRenameCampaignModal,
@@ -163,6 +166,7 @@ export default function VoucherStockSummaryTable({
                 f.campaign_name.toLowerCase().includes(q) ||
                 (f.program_code && f.program_code.toLowerCase().includes(q)) ||
                 (f.description && f.description.toLowerCase().includes(q)) ||
+                (f.discount_percent && (`${f.discount_percent}%`.includes(q) || `giảm ${f.discount_percent}%`.includes(q))) ||
                 String(f.denomination).includes(q)
             );
         }
@@ -452,16 +456,20 @@ export default function VoucherStockSummaryTable({
                                     </tr>
                                 ) : (
                                     filteredForecasts.map((item) => {
-                                        const hot = getDenominationHotStyle(item.denomination);
+                                        const hot = getDiscountHotStyle(item.denomination, item.discount_percent);
+                                        const discountLabel = formatVoucherDiscount(item.denomination, item.discount_percent);
                                         const isEnded = item.alertLevel === 'ENDED' || Boolean(item.is_ended);
-                                        const isOutOfStock = !isEnded && item.alertLevel === 'OUT_OF_STOCK';
-                                        const isCritical = !isEnded && item.alertLevel === 'CRITICAL';
-                                        const isWarning = !isEnded && item.alertLevel === 'WARNING';
+                                        const isAutoEnded = Boolean(item.is_auto_ended);
+                                        const isFixedQuota = Boolean(item.is_fixed_quota);
+                                        const isReusable = Boolean(item.is_reusable);
+                                        const isOutOfStock = !isEnded && !isReusable && item.alertLevel === 'OUT_OF_STOCK';
+                                        const isCritical = !isEnded && !isReusable && item.alertLevel === 'CRITICAL';
+                                        const isWarning = !isEnded && !isReusable && item.alertLevel === 'WARNING';
                                         const percentAvailable = item.total > 0 ? Math.round((item.available / item.total) * 100) : 0;
 
                                         return (
                                             <tr
-                                                key={`${item.campaign_name}_${item.program_code || ''}_${item.denomination}`}
+                                                key={`${item.campaign_name}_${item.program_code || ''}_${item.denomination}_${item.discount_percent || 0}`}
                                                 className={`hover:bg-slate-50/80 transition ${isEnded
                                                     ? 'bg-slate-100/60 opacity-85'
                                                     : isOutOfStock
@@ -478,6 +486,17 @@ export default function VoucherStockSummaryTable({
                                                         {item.program_code && (
                                                             <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-300">
                                                                 {item.program_code}
+                                                            </span>
+                                                        )}
+                                                        {isReusable && (
+                                                            <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 border border-blue-300 inline-flex items-center gap-0.5" title="Loại PMH chỉ dùng 1 mã lặp lại xuyên suốt chương trình, không lưu lịch sử cấp">
+                                                                <Repeat className="w-2.5 h-2.5 text-blue-700" aria-hidden="true" />
+                                                                <span>Mã lặp</span>
+                                                            </span>
+                                                        )}
+                                                        {isFixedQuota && !isReusable && (
+                                                            <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700" title="Số lượng cố định: hết mã tự động kết thúc; nếu reset mã chưa dùng sẽ mở lại khả dụng">
+                                                                SL cố định
                                                             </span>
                                                         )}
                                                         {onOpenRenameCampaignModal && (
@@ -525,12 +544,12 @@ export default function VoucherStockSummaryTable({
                                                     )}
                                                 </td>
 
-                                                {/* Mệnh Giá (Hiển thị theo thang màu độ hot) */}
+                                                {/* Mệnh Giá (Hiển thị theo thang màu độ hot hoặc giảm theo %) */}
                                                 <td className="py-2.5 px-2 text-center whitespace-nowrap">
                                                     <div className="inline-flex flex-col items-center">
                                                         <div className={`px-2 py-0.5 rounded-lg border font-mono font-black text-xs flex items-center gap-1 ${hot.badgeClass}`}>
                                                             <span className="text-[10px]">{hot.tagIcon}</span>
-                                                            <span>{formatCurrency(item.denomination)}</span>
+                                                            <span>{discountLabel}</span>
                                                         </div>
                                                         <span className="text-[9px] font-bold text-slate-500 mt-0.5">
                                                             {hot.label}
@@ -540,39 +559,60 @@ export default function VoucherStockSummaryTable({
 
                                                 {/* Tổng Kho Nạp */}
                                                 <td className="py-2.5 px-1.5 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
-                                                    {item.total.toLocaleString('vi-VN')}
+                                                    {isReusable ? '1 mã' : item.total.toLocaleString('vi-VN')}
                                                 </td>
 
                                                 {/* Đã Cấp (Claimed + Used) */}
-                                                <td className="py-2.5 px-1.5 text-right font-mono font-bold text-blue-800 whitespace-nowrap">
-                                                    {(item.claimed + item.used).toLocaleString('vi-VN')}
+                                                <td className="py-2.5 px-1.5 text-right font-mono font-bold text-blue-800 whitespace-nowrap" title={isReusable ? 'Mã lặp không lưu lịch sử đã cấp' : undefined}>
+                                                    {isReusable ? '—' : (item.claimed + item.used).toLocaleString('vi-VN')}
                                                 </td>
 
                                                 {/* Tồn Kho Khả Dụng */}
                                                 <td className="py-2.5 px-2 text-right font-mono whitespace-nowrap">
-                                                    <span className={`inline-block px-2 py-0.5 rounded font-black text-xs ${isEnded
-                                                        ? 'bg-slate-200 text-slate-700'
-                                                        : isOutOfStock
-                                                            ? 'bg-rose-600 text-white'
-                                                            : isCritical
-                                                                ? 'bg-amber-100 text-amber-900 border border-amber-300 font-black'
-                                                                : 'text-emerald-800 font-black bg-emerald-50'
-                                                        }`}>
-                                                        {item.available.toLocaleString('vi-VN')}
-                                                    </span>
-                                                    <div className="text-[9.5px] text-slate-500 font-normal mt-0.5 whitespace-nowrap">
-                                                        còn {percentAvailable}%
-                                                    </div>
+                                                    {isReusable ? (
+                                                        <>
+                                                            <span className="inline-block px-2 py-0.5 rounded font-black text-xs text-blue-900 bg-blue-50 border border-blue-200">
+                                                                ∞ Vô hạn
+                                                            </span>
+                                                            <div className="text-[9.5px] text-blue-700 font-semibold mt-0.5 whitespace-nowrap">
+                                                                dùng lặp
+                                                            </div>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <span className={`inline-block px-2 py-0.5 rounded font-black text-xs ${isEnded
+                                                                ? 'bg-slate-200 text-slate-700'
+                                                                : isOutOfStock
+                                                                    ? 'bg-rose-600 text-white'
+                                                                    : isCritical
+                                                                        ? 'bg-amber-100 text-amber-900 border border-amber-300 font-black'
+                                                                        : 'text-emerald-800 font-black bg-emerald-50'
+                                                                }`}>
+                                                                {item.available.toLocaleString('vi-VN')}
+                                                            </span>
+                                                            <div className="text-[9.5px] text-slate-500 font-normal mt-0.5 whitespace-nowrap">
+                                                                còn {percentAvailable}%
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </td>
 
                                                 {/* Tốc Độ Tiêu Thụ TB/Ngày */}
                                                 <td className="py-2.5 px-2 text-center font-mono whitespace-nowrap">
-                                                    <div className="font-bold text-slate-800 text-xs">
-                                                        ~{item.avgDailyUsage > 0 ? item.avgDailyUsage : 0} mã/ngày
-                                                    </div>
-                                                    <div className="text-[9px] text-slate-500">
-                                                        {item.claimed + item.used > 0 ? 'theo lịch sử cấp' : 'chưa có dữ liệu'}
-                                                    </div>
+                                                    {isReusable ? (
+                                                        <div className="text-[10px] font-bold text-blue-800">
+                                                            Không giới hạn
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            <div className="font-bold text-slate-800 text-xs">
+                                                                ~{item.avgDailyUsage > 0 ? item.avgDailyUsage : 0} mã/ngày
+                                                            </div>
+                                                            <div className="text-[9px] text-slate-500">
+                                                                {item.claimed + item.used > 0 ? 'theo lịch sử cấp' : 'chưa có dữ liệu'}
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </td>
 
                                                 {/* Dự Báo Còn Bao Nhiêu Ngày */}
@@ -580,6 +620,10 @@ export default function VoucherStockSummaryTable({
                                                     {isEnded ? (
                                                         <span className="text-slate-500 font-bold text-xs">
                                                             Đã kết thúc
+                                                        </span>
+                                                    ) : isReusable ? (
+                                                        <span className="text-blue-800 font-bold text-xs">
+                                                            Suốt CT
                                                         </span>
                                                     ) : isOutOfStock ? (
                                                         <span className="text-rose-600 font-black text-xs">
@@ -599,9 +643,17 @@ export default function VoucherStockSummaryTable({
 
                                                 {/* Tình Trạng & Cảnh Báo Bổ Sung */}
                                                 <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                                                    {isEnded ? (
+                                                    {isAutoEnded ? (
+                                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-slate-900 text-amber-300 border border-amber-500/50 shadow-sm whitespace-nowrap" title="Đã phát hết số lượng cố định nên tự động kết thúc. Reset mã chưa dùng sẽ mở lại khả dụng.">
+                                                            <Ban className="w-3 h-3 text-amber-400" aria-hidden="true" /> HẾT SL - KẾT THÚC
+                                                        </span>
+                                                    ) : isEnded ? (
                                                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-slate-900 text-rose-300 border border-rose-500/40 shadow-sm whitespace-nowrap">
                                                             <Ban className="w-3 h-3 text-rose-400" aria-hidden="true" /> HẾT MÃ - KẾT THÚC
+                                                        </span>
+                                                    ) : isReusable ? (
+                                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 whitespace-nowrap">
+                                                            <Repeat className="w-3 h-3 text-blue-700" aria-hidden="true" /> DÙNG LẶP
                                                         </span>
                                                     ) : isOutOfStock ? (
                                                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-600 text-white shadow-sm whitespace-nowrap">
@@ -625,7 +677,7 @@ export default function VoucherStockSummaryTable({
                                                 {/* Nút Thao Tác Nhanh: Nạp Thêm Mã & Toggle Kết Thúc */}
                                                 <td className="py-2.5 px-2 text-right">
                                                     <div className="flex items-center justify-end gap-1 flex-wrap">
-                                                        {onOpenImportModalWithPreset && !isEnded && (
+                                                        {onOpenImportModalWithPreset && !isEnded && !isReusable && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => onOpenImportModalWithPreset(item.campaign_name, item.denomination, item.description, item.program_code)}
@@ -633,10 +685,25 @@ export default function VoucherStockSummaryTable({
                                                                     ? 'bg-rose-600 hover:bg-rose-700 text-white'
                                                                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
                                                                     }`}
-                                                                title={`Nạp thêm mã cho chương trình "${item.campaign_name}" (${formatCurrency(item.denomination)})`}
+                                                                title={`Nạp thêm mã cho chương trình "${item.campaign_name}" (${discountLabel})`}
                                                             >
                                                                 <Plus className="w-3 h-3" aria-hidden="true" />
                                                                 <span>Nạp Thêm</span>
+                                                            </button>
+                                                        )}
+
+                                                        {onToggleQuotaPolicy && !isReusable && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => onToggleQuotaPolicy(item.campaign_name, item.denomination, isFixedQuota, item.program_code, item.discount_percent)}
+                                                                className={`px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] whitespace-nowrap border ${
+                                                                    isFixedQuota
+                                                                        ? 'bg-slate-800 hover:bg-slate-900 text-amber-300 border-slate-700'
+                                                                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                                                                }`}
+                                                                title={isFixedQuota ? 'Đang đặt SL cố định (hết là kết thúc). Bấm để đổi về Chờ nạp thêm.' : 'Đang đặt Chờ nạp thêm khi hết. Bấm để đổi sang SL cố định (hết là tự kết thúc).'}
+                                                            >
+                                                                <span>{isFixedQuota ? 'SL cố định' : 'Chờ nạp thêm'}</span>
                                                             </button>
                                                         )}
 
@@ -670,7 +737,7 @@ export default function VoucherStockSummaryTable({
                                                                     type="button"
                                                                     onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, true, item.denomination, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap"
-                                                                    title={`Hiện lại PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${formatCurrency(item.denomination)}) trên hệ thống`}
+                                                                    title={`Hiện lại PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${discountLabel}) trên hệ thống`}
                                                                 >
                                                                     <Eye className="w-3 h-3 text-amber-700" aria-hidden="true" />
                                                                     <span>Hiện PMH</span>
@@ -680,7 +747,7 @@ export default function VoucherStockSummaryTable({
                                                                     type="button"
                                                                     onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, false, item.denomination, item.program_code)}
                                                                     className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 hover:border-amber-300 whitespace-nowrap"
-                                                                    title={`Ẩn riêng PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${formatCurrency(item.denomination)}) để lưu trữ`}
+                                                                    title={`Ẩn riêng PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${discountLabel}) để lưu trữ`}
                                                                 >
                                                                     <EyeOff className="w-3 h-3 text-slate-600" aria-hidden="true" />
                                                                     <span>Ẩn PMH</span>

@@ -1,13 +1,20 @@
 export type VoucherStatus = 'AVAILABLE' | 'CLAIMED' | 'USED' | 'EXPIRED';
+export type VoucherUsageMode = 'SINGLE_USE' | 'REUSABLE';
+export type VoucherDiscountType = 'FIXED_AMOUNT' | 'PERCENT';
 
 export interface VoucherItem {
     id: string;
     store_name: string;                // ST sở hữu kho mã
     campaign_name: string;             // Tên chương trình (VD: "ICT", "Gia Dụng",...)
     program_code?: string;             // Mã định danh biến thể PMH (VD: "ICT100", "OPPO100")
-    denomination: number;              // Mệnh giá (VNĐ)
+    denomination: number;              // Mệnh giá (VNĐ); = 0 khi giảm theo %
+    discount_type?: VoucherDiscountType; // FIXED_AMOUNT = tiền cố định; PERCENT = giảm theo %
+    discount_percent?: number;         // Phần trăm giảm (VD: 10 = giảm 10%)
     code: string;                      // Mã voucher thực tế
     status: VoucherStatus;             // Trạng thái mã
+    usage_mode?: VoucherUsageMode;     // SINGLE_USE = 1 lần/mã; REUSABLE = 1 mã lặp lại suốt chương trình
+    is_reusable?: boolean;             // Flag tiện ích cho loại PMH dùng lặp
+    is_fixed_quota?: boolean;          // true = SL cố định (hết là tự động kết thúc); false = chờ nạp thêm
     expires_at?: string;               // Thời hạn sử dụng (YYYY-MM-DD), mặc định ngày cuối tháng hiện tại
     created_at: string;
     created_by: string;                // Tên/Mã người nạp mã
@@ -34,6 +41,7 @@ export interface VoucherCampaignStatusConfig {
 
 export interface DenominationStock {
     denomination: number;
+    discount_percent?: number;         // Phần trăm giảm nếu PMH không có mệnh giá cố định
     program_code?: string;             // Mã định danh (VD: ICT100, OPPO100) để tách cùng mệnh giá khác điều kiện
     total: number;
     available: number;
@@ -42,6 +50,9 @@ export interface DenominationStock {
     description?: string;              // Điều kiện sử dụng của mệnh giá
     is_ended?: boolean;                // Trạng thái: Hết mã hoàn toàn - Kết thúc chương trình
     is_hidden?: boolean;               // Trạng thái: Đã ẩn mệnh giá (lưu trữ)
+    is_reusable?: boolean;             // Loại PMH chỉ dùng 1 mã lặp lại suốt chương trình
+    is_fixed_quota?: boolean;          // SL cố định: hết mã tự động kết thúc
+    is_auto_ended?: boolean;           // Tự động chuyển kết thúc do hết SL cố định
 }
 
 export interface VoucherCampaignSummary {
@@ -57,6 +68,7 @@ export interface VoucherStockForecast {
     campaign_name: string;
     program_code?: string;
     denomination: number;
+    discount_percent?: number;         // Phần trăm giảm nếu PMH không có mệnh giá cố định
     description?: string;
     total: number;
     available: number;
@@ -69,6 +81,9 @@ export interface VoucherStockForecast {
     alertMessage: string;
     is_ended?: boolean;                // Đã chốt kết thúc chương trình
     is_hidden?: boolean;               // Đã ẩn chương trình (lưu trữ kho)
+    is_reusable?: boolean;             // Loại PMH chỉ dùng 1 mã lặp lại suốt chương trình
+    is_fixed_quota?: boolean;          // SL cố định: hết mã tự động kết thúc
+    is_auto_ended?: boolean;           // Tự động chuyển kết thúc do hết SL cố định
 }
 
 export interface VoucherClaimRequest {
@@ -77,7 +92,7 @@ export interface VoucherClaimRequest {
     campaign_name: string;
     program_code?: string;             // Mã định danh biến thể (VD: ICT100, OPPO100)
     denomination: number;
-    order_id: string;
+    order_id?: string;
     employee_id: string;
     employee_name: string;
 }

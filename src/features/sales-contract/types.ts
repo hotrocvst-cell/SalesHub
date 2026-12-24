@@ -138,3 +138,4 @@ export interface SavedContractRecord {
 }
 
 export const MAX_SAVED_CONTRACTS_PER_USER = 15;
+export const MAX_SAVED_CONTRACTS_PER_VIP_OR_ADMIN = 50;

@@ -14,6 +14,96 @@ import type {
 export const STORAGE_KEY = 'saleshub_store_vouchers_v1';
 export const DISTRIBUTION_CONFIG_STORAGE_KEY = 'saleshub_voucher_distribution_config';
 export const CAMPAIGN_STATUS_STORAGE_KEY = 'saleshub_voucher_campaign_statuses';
+export const REUSABLE_VOUCHER_TAG = '[REUSABLE]';
+export const FIXED_QUOTA_VOUCHER_TAG = '[FIXED_QUOTA]';
+export const PERCENT_VOUCHER_TAG_PREFIX = '[PERCENT:';
+
+/**
+ * Trích xuất % giảm giá của PMH (nếu là loại giảm theo %, không có mệnh giá cố định).
+ * Hỗ trợ cả trường `discount_percent` lẫn tag `[PERCENT:10]` trong cột `note`
+ * để tương thích 100% với bảng Supabase hiện hành mà không cần migrate bắt buộc.
+ */
+export function getVoucherDiscountPercent(v?: Partial<VoucherItem> | null): number | undefined {
+    if (!v) return undefined;
+    if (typeof v.discount_percent === 'number' && v.discount_percent > 0) {
+        return v.discount_percent;
+    }
+    if (v.note) {
+        const match = v.note.match(/\[PERCENT:\s*([\d.,]+)\]/i);
+        if (match && match[1]) {
+            const parsed = parseFloat(match[1].replace(',', '.'));
+            if (!isNaN(parsed) && parsed > 0) {
+                return parsed;
+            }
+        }
+    }
+    return undefined;
+}
+
+export function isPercentVoucher(v?: Partial<VoucherItem> | null): boolean {
+    return Boolean(getVoucherDiscountPercent(v));
+}
+
+/**
+ * Kiểm tra xem một voucher có phải loại dùng 1 mã lặp lại suốt chương trình hay không.
+ * Hỗ trợ cả cờ trực tiếp (`usage_mode` / `is_reusable`) lẫn tag `[REUSABLE]` trong cột `note`
+ * để tương thích 100% với bảng Supabase hiện hành mà không cần migrate bắt buộc.
+ */
+export function isReusableVoucher(v?: Partial<VoucherItem> | null): boolean {
+    if (!v) return false;
+    if (v.is_reusable === true || v.usage_mode === 'REUSABLE') return true;
+    return Boolean(v.note && /\[REUSABLE\]/i.test(v.note));
+}
+
+/**
+ * Kiểm tra xem một voucher có phải loại số lượng cố định (hết là tự động kết thúc) hay không.
+ */
+export function isFixedQuotaVoucher(v?: Partial<VoucherItem> | null): boolean {
+    if (!v) return false;
+    if (v.is_fixed_quota === true) return true;
+    return Boolean(v.note && /\[FIXED_QUOTA\]/i.test(v.note));
+}
+
+/**
+ * Loại bỏ các tag hệ thống (`[CỤM: ...]`, `[REUSABLE]`, `[FIXED_QUOTA]`, `[PERCENT:...]`) khỏi ghi chú khi hiển thị cho người dùng sửa.
+ */
+export function stripSystemTagsFromNote(note?: string | null): string {
+    if (!note) return '';
+    return note
+        .replace(/\[CỤM:\s*[^\]]+\]/gi, '')
+        .replace(/\[REUSABLE\]/gi, '')
+        .replace(/\[FIXED_QUOTA\]/gi, '')
+        .replace(/\[PERCENT:\s*[^\]]+\]/gi, '')
+        .trim();
+}
+
+/**
+ * Gắn hoặc gỡ tag `[REUSABLE]` trong chuỗi ghi chú.
+ */
+export function formatNoteWithUsageMode(baseNote?: string | null, isReusable?: boolean): string {
+    const cleaned = (baseNote || '').replace(/\[REUSABLE\]/gi, '').trim();
+    if (!isReusable) return cleaned;
+    return cleaned ? `${REUSABLE_VOUCHER_TAG} ${cleaned}` : REUSABLE_VOUCHER_TAG;
+}
+
+/**
+ * Gắn hoặc gỡ tag `[FIXED_QUOTA]` trong chuỗi ghi chú.
+ */
+export function formatNoteWithFixedQuota(baseNote?: string | null, isFixedQuota?: boolean): string {
+    const cleaned = (baseNote || '').replace(/\[FIXED_QUOTA\]/gi, '').trim();
+    if (!isFixedQuota) return cleaned;
+    return cleaned ? `${FIXED_QUOTA_VOUCHER_TAG} ${cleaned}` : FIXED_QUOTA_VOUCHER_TAG;
+}
+
+/**
+ * Gắn hoặc gỡ tag `[PERCENT:<val>]` trong chuỗi ghi chú.
+ */
+export function formatNoteWithDiscountPercent(baseNote?: string | null, discountPercent?: number | null): string {
+    const cleaned = (baseNote || '').replace(/\[PERCENT:\s*[^\]]+\]/gi, '').trim();
+    if (!discountPercent || isNaN(discountPercent) || discountPercent <= 0) return cleaned;
+    const tag = `${PERCENT_VOUCHER_TAG_PREFIX}${discountPercent}]`;
+    return cleaned ? `${tag} ${cleaned}` : tag;
+}
 
 /**
  * Tự động xóa sạch toàn bộ cache dữ liệu voucher cũ khỏi LocalStorage của thiết bị.
@@ -923,6 +1013,9 @@ export async function importVouchers(params: {
     cluster_stores?: string[];
     note?: string;
     description?: string;
+    is_reusable?: boolean;
+    is_fixed_quota?: boolean;
+    discount_percent?: number;
 }): Promise<{
     success: boolean;
     addedCount: number;
@@ -962,6 +1055,16 @@ export async function importVouchers(params: {
             const clusterTag = `[CỤM: ${params.cluster_stores.join(' | ')}]`;
             noteContent = noteContent ? `${clusterTag} ${noteContent}` : clusterTag;
         }
+        if (params.is_reusable) {
+            noteContent = formatNoteWithUsageMode(noteContent, true);
+            noteContent = formatNoteWithFixedQuota(noteContent, false);
+        } else if (params.is_fixed_quota) {
+            noteContent = formatNoteWithFixedQuota(noteContent, true);
+        }
+        const effectivePercent = params.discount_percent && params.discount_percent > 0 ? params.discount_percent : undefined;
+        if (effectivePercent) {
+            noteContent = formatNoteWithDiscountPercent(noteContent, effectivePercent);
+        }
 
         for (const raw of params.codes) {
             const clean = raw.trim().toUpperCase();
@@ -979,7 +1082,7 @@ export async function importVouchers(params: {
                 store_name: params.store_name || 'Toàn Cụm ST',
                 campaign_name: params.campaign_name.trim(),
                 ...(cleanProgramCode ? { program_code: cleanProgramCode } : {}),
-                denomination: params.denomination,
+                denomination: effectivePercent ? 0 : params.denomination,
                 code: clean,
                 status: 'AVAILABLE',
                 expires_at: effectiveExpiry,
@@ -1118,7 +1221,33 @@ export async function claimVoucher(
         // 5. Sắp xếp theo quy tắc cấp phát (Mặc định: FIFO - Nhập trước cấp trước)
         const sortedCandidates = sortVouchersByDistributionRule(candidates, rule);
 
-        // 6. ATOMIC CLAIM VỚI CHỐNG TRANH CHẤP ĐA THIẾT BỊ (Concurrency Protection)
+        // 6. NẾU LÀ MÃ DÙNG LẶP SUỐT CHƯƠNG TRÌNH:
+        // Không trừ tồn kho, không lưu lịch sử đã cấp vào Supabase, không bắt buộc mã đơn hàng
+        const reusableCandidate = sortedCandidates.find(v => isReusableVoucher(v));
+        if (reusableCandidate) {
+            const pct = getVoucherDiscountPercent(reusableCandidate);
+            return {
+                success: true,
+                voucher: {
+                    ...reusableCandidate,
+                    usage_mode: 'REUSABLE',
+                    is_reusable: true,
+                    ...(pct ? { discount_type: 'PERCENT' as const, discount_percent: pct } : {}),
+                    order_id: req.order_id?.trim().toUpperCase() || undefined
+                }
+            };
+        }
+
+        // Với mã đơn lẻ: bắt buộc có mã đơn hàng
+        const cleanOrderId = (req.order_id || '').trim().toUpperCase();
+        if (!cleanOrderId) {
+            return {
+                success: false,
+                error: 'Vui lòng nhập Mã đơn hàng / Số hóa đơn để gắn với voucher!'
+            };
+        }
+
+        // 7. ATOMIC CLAIM VỚI CHỐNG TRANH CHẤP ĐA THIẾT BỊ (Concurrency Protection)
         // Duyệt lần lượt ứng viên và cập nhật với điều kiện status = 'AVAILABLE'
         const now = new Date().toISOString();
         for (const target of sortedCandidates) {
@@ -1130,7 +1259,7 @@ export async function claimVoucher(
                     claimed_by_id: req.employee_id.trim(),
                     claimed_by_name: req.employee_name.trim(),
                     claimed_by_store: req.store_name.trim(),
-                    order_id: req.order_id.trim().toUpperCase()
+                    order_id: cleanOrderId
                 })
                 .eq('id', target.id)
                 .eq('status', 'AVAILABLE') // CHỐT CHẶN BẢO VỆ: Chỉ cấp nếu mã vẫn đang AVAILABLE trên Cloud
@@ -1216,6 +1345,30 @@ export async function resetClaimedVoucher(
 
         if (resetErr || !updated) {
             return { success: false, error: resetErr?.message || 'Lỗi khi reset voucher trên Cloud' };
+        }
+
+        // 5. Nếu loại PMH này đang ở trạng thái đã kết thúc (chưa ẩn) -> tự động mở lại khả dụng
+        try {
+            const statuses = await fetchVoucherCampaignStatuses();
+            const cName = (target.campaign_name || '').trim();
+            const pCode = (target.program_code || '').trim().toUpperCase() || undefined;
+            const denom = Number(target.denomination) || 0;
+            const variantKey = getCampaignStatusKey(cName, denom, pCode);
+            const variantStatus = statuses[variantKey];
+            const campStatus = statuses[cName];
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const isNotExpired = !target.expires_at || target.expires_at >= todayStr;
+
+            if (isNotExpired) {
+                if (variantStatus?.is_ended && !variantStatus?.is_hidden) {
+                    await saveVoucherCampaignStatus(cName, denom, false, performedBy, pCode);
+                }
+                if (campStatus?.is_ended && !campStatus?.is_hidden) {
+                    await saveVoucherCampaignStatus(cName, 0, false, performedBy);
+                }
+            }
+        } catch (reopenErr) {
+            console.warn('Không thể tự động mở lại trạng thái chương trình sau reset:', reopenErr);
         }
 
         return { success: true, voucher: updated as VoucherItem };
@@ -1637,6 +1790,7 @@ export interface UpdateVoucherParams {
     campaign_name?: string;
     program_code?: string;
     denomination?: number;
+    discount_percent?: number | null;
     expires_at?: string;
     status?: VoucherItem['status'];
     store_name?: string;
@@ -1644,6 +1798,8 @@ export interface UpdateVoucherParams {
     note?: string;
     description?: string;
     resetClaimedInfo?: boolean;
+    is_reusable?: boolean;
+    is_fixed_quota?: boolean;
 }
 
 /**
@@ -1714,7 +1870,7 @@ export async function updateVoucher(
             }
         }
 
-        // 4. Xác định ghi chú và tag cụm
+        // 4. Xác định ghi chú và tag cụm / tag mã lặp lại
         let finalNote = target.note;
         if (updates.cluster_stores !== undefined) {
             finalNote = formatNoteWithCluster(
@@ -1725,6 +1881,20 @@ export async function updateVoucher(
             const currentClusters = extractClusterStoresFromNote(target.note);
             finalNote = formatNoteWithCluster(updates.note, currentClusters.length > 0 ? currentClusters : undefined);
         }
+        const effectiveReusable = updates.is_reusable !== undefined
+            ? updates.is_reusable
+            : isReusableVoucher(target);
+        finalNote = formatNoteWithUsageMode(finalNote, effectiveReusable);
+
+        const effectiveFixedQuota = effectiveReusable
+            ? false
+            : (updates.is_fixed_quota !== undefined ? updates.is_fixed_quota : isFixedQuotaVoucher(target));
+        finalNote = formatNoteWithFixedQuota(finalNote, effectiveFixedQuota);
+
+        const effectivePercent = updates.discount_percent !== undefined
+            ? (updates.discount_percent && updates.discount_percent > 0 ? updates.discount_percent : undefined)
+            : getVoucherDiscountPercent(target);
+        finalNote = formatNoteWithDiscountPercent(finalNote, effectivePercent);
 
         // 5. Xác định tên ST / kho sở hữu
         let finalStoreName = target.store_name;
@@ -1734,15 +1904,15 @@ export async function updateVoucher(
             finalStoreName = updates.cluster_stores[0] || 'Toàn Cụm ST';
         }
 
-        const willResetClaimed = updates.resetClaimedInfo || (updates.status === 'AVAILABLE' && target.status !== 'AVAILABLE');
+        const willResetClaimed = updates.resetClaimedInfo || effectiveReusable || (updates.status === 'AVAILABLE' && target.status !== 'AVAILABLE');
 
         const dbPayload: any = {
             code: finalCode,
             campaign_name: updates.campaign_name !== undefined ? updates.campaign_name.trim() : target.campaign_name,
             program_code: updates.program_code !== undefined ? (updates.program_code.trim().toUpperCase() || null) : (target.program_code || null),
-            denomination: updates.denomination !== undefined ? Number(updates.denomination) : target.denomination,
+            denomination: effectivePercent ? 0 : (updates.denomination !== undefined ? Number(updates.denomination) : target.denomination),
             expires_at: updates.expires_at !== undefined ? updates.expires_at : target.expires_at,
-            status: updates.status !== undefined ? updates.status : target.status,
+            status: effectiveReusable ? 'AVAILABLE' : (updates.status !== undefined ? updates.status : target.status),
             store_name: finalStoreName,
             note: finalNote,
             description: updates.description !== undefined ? (updates.description.trim() || null) : target.description,
@@ -1768,6 +1938,93 @@ export async function updateVoucher(
         return { success: true, voucher: updated as VoucherItem };
     } catch (e: any) {
         return { success: false, error: e.message || 'Lỗi khi cập nhật mã voucher' };
+    }
+}
+
+/**
+ * Chuyển nhanh chính sách tồn kho (SL cố định ↔ Chờ nạp thêm) cho toàn bộ mã thuộc 1 loại PMH.
+ */
+export async function updateVariantQuotaPolicy(
+    params: {
+        campaign_name: string;
+        program_code?: string;
+        denomination: number;
+        discount_percent?: number;
+        is_fixed_quota: boolean;
+    },
+    clusterContext?: {
+        userStoreName?: string;
+        accessibleStores?: string[];
+        currentUserDisplayName?: string;
+        isAdmin?: boolean;
+    }
+): Promise<{ success: boolean; updatedCount: number; error?: string }> {
+    try {
+        cleanupLegacyLocalStorageVouchers();
+        const allCloud = await fetchAllCloudVouchers();
+        const targetCamp = params.campaign_name.trim().toLowerCase();
+        const targetPCode = (params.program_code || '').trim().toUpperCase();
+        const targetDenom = Number(params.denomination) || 0;
+        const targetPct = params.discount_percent && params.discount_percent > 0 ? params.discount_percent : 0;
+
+        let targets = allCloud.filter(v => {
+            if (isReusableVoucher(v)) return false;
+            const sameCamp = (v.campaign_name || '').trim().toLowerCase() === targetCamp;
+            const samePCode = (v.program_code || '').trim().toUpperCase() === targetPCode;
+            const sameDenom = Number(v.denomination) === targetDenom;
+            const samePct = (getVoucherDiscountPercent(v) || 0) === targetPct;
+            return sameCamp && samePCode && sameDenom && samePct;
+        });
+
+        if (clusterContext && !clusterContext.isAdmin) {
+            targets = targets.filter(t =>
+                isVoucherInUserCluster(
+                    t,
+                    clusterContext.userStoreName,
+                    clusterContext.accessibleStores,
+                    clusterContext.currentUserDisplayName,
+                    false
+                )
+            );
+        }
+
+        if (targets.length === 0) {
+            return { success: false, updatedCount: 0, error: 'Không tìm thấy mã nào thuộc loại PMH này để cập nhật!' };
+        }
+
+        const updatedList = targets.map(t => ({
+            id: t.id,
+            code: t.code,
+            store_name: t.store_name,
+            campaign_name: t.campaign_name,
+            program_code: t.program_code || null,
+            denomination: t.denomination,
+            expires_at: t.expires_at || null,
+            status: t.status,
+            created_at: t.created_at || new Date().toISOString(),
+            created_by: t.created_by || null,
+            note: formatNoteWithFixedQuota(t.note, params.is_fixed_quota) || null,
+            description: t.description || null,
+            claimed_at: t.claimed_at || null,
+            claimed_by_id: t.claimed_by_id || null,
+            claimed_by_name: t.claimed_by_name || null,
+            claimed_by_store: t.claimed_by_store || null,
+            order_id: t.order_id || null,
+            used_at: t.used_at || null
+        }));
+
+        const CHUNK_SIZE = 100;
+        for (let idx = 0; idx < updatedList.length; idx += CHUNK_SIZE) {
+            const chunk = updatedList.slice(idx, idx + CHUNK_SIZE);
+            const { error: upsertErr } = await supabase.from('store_vouchers').upsert(chunk, { onConflict: 'id' });
+            if (upsertErr) {
+                return { success: false, updatedCount: 0, error: upsertErr.message };
+            }
+        }
+
+        return { success: true, updatedCount: updatedList.length };
+    } catch (e: any) {
+        return { success: false, updatedCount: 0, error: e.message || 'Lỗi khi cập nhật chính sách tồn kho' };
     }
 }
 
@@ -2079,7 +2336,8 @@ export function getCampaignSummaries(
         const cName = v.campaign_name.trim();
         const pCode = (v.program_code || '').trim().toUpperCase();
         const denom = Number(v.denomination);
-        const variantKey = `${denom}___${pCode}`;
+        const pct = getVoucherDiscountPercent(v);
+        const variantKey = `${denom}___${pCode}___${pct || 0}`;
 
         if (!map.has(cName)) {
             map.set(cName, new Map<string, DenominationStock>());
@@ -2091,6 +2349,7 @@ export function getCampaignSummaries(
             const isHidden = isCampaignHidden(campaignStatuses, cName, denom, pCode || undefined);
             denomMap.set(variantKey, {
                 denomination: denom,
+                discount_percent: pct,
                 program_code: pCode || undefined,
                 total: 0,
                 available: 0,
@@ -2098,12 +2357,20 @@ export function getCampaignSummaries(
                 used: 0,
                 description: v.description,
                 is_ended: isEnded,
-                is_hidden: isHidden
+                is_hidden: isHidden,
+                is_reusable: isReusableVoucher(v),
+                is_fixed_quota: isFixedQuotaVoucher(v)
             });
         }
 
         const isExpired = Boolean(v.expires_at && v.expires_at < todayStr);
         const stock = denomMap.get(variantKey)!;
+        if (isReusableVoucher(v)) {
+            stock.is_reusable = true;
+            stock.is_fixed_quota = false;
+        } else if (isFixedQuotaVoucher(v)) {
+            stock.is_fixed_quota = true;
+        }
         if (!stock.description && v.description) {
             stock.description = v.description;
         }
@@ -2116,7 +2383,16 @@ export function getCampaignSummaries(
     const result: VoucherCampaignSummary[] = [];
 
     map.forEach((denomMap, cName) => {
-        const denominations = Array.from(denomMap.values()).sort((a, b) => a.denomination - b.denomination);
+        const denominations = Array.from(denomMap.values())
+            .map(d => {
+                const isAutoEnded = Boolean(d.is_fixed_quota && !d.is_reusable && d.available === 0);
+                return {
+                    ...d,
+                    is_auto_ended: isAutoEnded,
+                    is_ended: Boolean(d.is_ended || isAutoEnded)
+                };
+            })
+            .sort((a, b) => a.denomination - b.denomination);
         const total_available = denominations.reduce((sum, d) => sum + d.available, 0);
         const total_vouchers = denominations.reduce((sum, d) => sum + d.total, 0);
 

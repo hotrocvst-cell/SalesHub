@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { Copy, Check, Sparkles, Tag, ShoppingBag, Clock, UserCheck, Store, Calendar, RotateCcw } from 'lucide-react';
+import { Copy, Check, Sparkles, Tag, ShoppingBag, Clock, UserCheck, Store, Calendar, RotateCcw, Repeat } from 'lucide-react';
 import type { VoucherItem } from '../types';
+import { isReusableVoucher, getVoucherDiscountPercent } from '../services/voucherService';
 import { formatDate, getShortStoreName } from '../../../core/lib/formatters';
-import { getDenominationHotStyle, formatCurrency, parseConditionLines } from '../voucherFormatters';
+import { getDiscountHotStyle, formatVoucherDiscount, parseConditionLines } from '../voucherFormatters';
 
 interface Props {
     voucher: VoucherItem;
@@ -14,8 +15,10 @@ interface Props {
 
 export default function VoucherCard({ voucher, onCopySuccess, compact = false, onReturn, isReturning = false }: Props) {
     const [copied, setCopied] = useState<boolean>(false);
-    const hotStyle = getDenominationHotStyle(voucher.denomination);
+    const discountPercent = getVoucherDiscountPercent(voucher);
+    const hotStyle = getDiscountHotStyle(voucher.denomination, discountPercent);
     const conditionLines = useMemo(() => parseConditionLines(voucher.description), [voucher.description]);
+    const isReusable = isReusableVoucher(voucher);
 
     const handleCopy = async () => {
         try {
@@ -73,11 +76,12 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                         <div className="flex items-center justify-end gap-1">
                             <span className="text-[10px]" aria-hidden="true">{hotStyle.tagIcon}</span>
                             <div className={`text-base sm:text-xl font-black font-mono tabular-nums tracking-tight ${hotStyle.textClass}`}>
-                                {formatCurrency(voucher.denomination)}
+                                {formatVoucherDiscount(voucher.denomination, discountPercent)}
                             </div>
                         </div>
-                        <span className="text-[9.5px] font-black text-white bg-emerald-600 px-2 py-0.5 rounded-full inline-block mt-0.5">
-                            {voucher.status === 'CLAIMED' ? 'Đã Cấp Thành Công' : voucher.status === 'USED' ? 'Đã Dùng' : 'Khả Dụng'}
+                        <span className={`text-[9.5px] font-black text-white px-2 py-0.5 rounded-full inline-flex items-center gap-1 mt-0.5 ${isReusable ? 'bg-blue-700' : 'bg-emerald-600'}`}>
+                            {isReusable && <Repeat className="w-2.5 h-2.5" aria-hidden="true" />}
+                            <span>{isReusable ? 'Mã Dùng Lặp' : voucher.status === 'CLAIMED' ? 'Đã Cấp Thành Công' : voucher.status === 'USED' ? 'Đã Dùng' : 'Khả Dụng'}</span>
                         </span>
                     </div>
                 </div>
@@ -131,19 +135,25 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                                     <span className="truncate">Đơn: <strong className="text-slate-900 font-mono">{voucher.order_id}</strong></span>
                                 </div>
                             )}
-                            {voucher.claimed_by_name && (
+                            {!isReusable && voucher.claimed_by_name && (
                                 <div className="flex items-center gap-1.5 overflow-hidden">
                                     <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                                     <span className="truncate">NV: <strong className="text-slate-900">{voucher.claimed_by_name}</strong></span>
                                 </div>
                             )}
-                            {voucher.claimed_by_store && (
+                            {isReusable && (
+                                <div className="flex items-center gap-1.5 col-span-2 text-blue-900 bg-blue-50/90 px-2 py-1 rounded-lg border border-blue-200 font-bold text-[10.5px]">
+                                    <Repeat className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                    <span>Dùng lặp suốt chương trình • Không lưu lịch sử đã cấp</span>
+                                </div>
+                            )}
+                            {!isReusable && voucher.claimed_by_store && (
                                 <div className="flex items-center gap-1.5 col-span-2 text-emerald-900 bg-emerald-50/80 px-2 py-1 rounded-lg border border-emerald-200 overflow-hidden font-bold">
                                     <Store className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
                                     <span className="truncate">ST: <strong>{getShortStoreName(voucher.claimed_by_store)}</strong></span>
                                 </div>
                             )}
-                            {voucher.claimed_at && (
+                            {!isReusable && voucher.claimed_at && (
                                 <div className="flex items-center gap-1.5 col-span-2 text-slate-600 overflow-hidden text-[10px]">
                                     <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                                     <span className="tabular-nums">Cấp lúc: {formatDate(voucher.claimed_at)} ({new Date(voucher.claimed_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})</span>
@@ -174,8 +184,8 @@ export default function VoucherCard({ voucher, onCopySuccess, compact = false, o
                             </div>
                         )}
 
-                        {/* Nút trả lại mã cho voucher vừa cấp nếu lỡ lấy nhầm */}
-                        {onReturn && voucher.status === 'CLAIMED' && (
+                        {/* Nút trả lại mã cho voucher vừa cấp nếu lỡ lấy nhầm (không áp dụng với mã lặp lại) */}
+                        {!isReusable && onReturn && voucher.status === 'CLAIMED' && (
                             <div className="mt-3 pt-2.5 border-t border-dashed border-amber-200/90 flex items-center justify-between gap-2 flex-wrap">
                                 <span className="text-[11px] font-bold text-amber-900">
                                     Lấy nhầm đơn hoặc chưa dùng?

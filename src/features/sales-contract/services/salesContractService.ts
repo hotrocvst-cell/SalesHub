@@ -223,7 +223,10 @@ export interface ContractDataLoadResult {
     lastSyncTime: string;
 }
 
-export async function loadAllContractData(ownerEmployeeId: string): Promise<ContractDataLoadResult> {
+export async function loadAllContractData(
+    ownerEmployeeId: string,
+    maxSavedContracts: number = MAX_SAVED_CONTRACTS_PER_USER
+): Promise<ContractDataLoadResult> {
     const nowIso = new Date().toISOString();
     const fallbackPresets = readLocal<SellerPreset[]>(LOCAL_PRESETS_KEY, getDefaultSellerPresets());
     const fallbackParties = readLocal<SavedParty[]>(LOCAL_PARTIES_KEY, []).filter(
@@ -249,7 +252,7 @@ export async function loadAllContractData(ownerEmployeeId: string): Promise<Cont
                 .select('*')
                 .eq('owner_employee_id', ownerEmployeeId)
                 .order('updated_at', { ascending: false })
-                .limit(MAX_SAVED_CONTRACTS_PER_USER)
+                .limit(maxSavedContracts)
         ]);
 
         const anyMissing =
@@ -502,10 +505,11 @@ export async function deleteSavedStoreName(id: string): Promise<{ ok: boolean; e
 }
 
 export async function upsertSavedContract(
-    record: SavedContractRecord
+    record: SavedContractRecord,
+    maxSavedContracts: number = MAX_SAVED_CONTRACTS_PER_USER
 ): Promise<{ ok: boolean; tableReady: boolean; error?: string }> {
     const localList = readLocal<SavedContractRecord[]>(LOCAL_CONTRACTS_KEY, []);
-    const nextList = [record, ...localList.filter(r => r.id !== record.id)].slice(0, MAX_SAVED_CONTRACTS_PER_USER);
+    const nextList = [record, ...localList.filter(r => r.id !== record.id)].slice(0, maxSavedContracts);
     writeLocal(LOCAL_CONTRACTS_KEY, nextList);
 
     try {

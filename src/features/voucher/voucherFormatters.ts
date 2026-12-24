@@ -1,4 +1,58 @@
 import type { VoucherItem, VoucherStockForecast } from './types';
+import { isReusableVoucher, isFixedQuotaVoucher, getVoucherDiscountPercent } from './services/voucherService';
+
+/**
+ * Định dạng giá trị ưu đãi của PMH (hỗ trợ cả mệnh giá cố định VNĐ và giảm theo %).
+ */
+export function formatVoucherDiscount(denomination: number, discountPercent?: number | null): string {
+    if (discountPercent && discountPercent > 0) {
+        return `Giảm ${discountPercent}%`;
+    }
+    return formatCurrency(denomination);
+}
+
+/**
+ * Style hiển thị mức độ ưu đãi cho cả PMH mệnh giá cố định và PMH giảm theo %.
+ */
+export function getDiscountHotStyle(denomination: number, discountPercent?: number | null): DenominationHotStyle {
+    if (discountPercent && discountPercent > 0) {
+        if (discountPercent >= 30) {
+            return {
+                tier: 'VIP',
+                label: 'Giảm sâu %',
+                badgeClass: 'bg-fuchsia-700 text-white border-fuchsia-800 font-black',
+                textClass: 'text-fuchsia-900 font-bold',
+                bgClass: 'bg-fuchsia-100/80',
+                borderClass: 'border-fuchsia-400',
+                activeClass: 'bg-fuchsia-700 text-white border-fuchsia-900 shadow-sm',
+                tagIcon: '🔥'
+            };
+        }
+        if (discountPercent >= 15) {
+            return {
+                tier: 'HIGH',
+                label: 'Giảm theo %',
+                badgeClass: 'bg-indigo-600 text-white border-indigo-700',
+                textClass: 'text-indigo-900',
+                bgClass: 'bg-indigo-100/85',
+                borderClass: 'border-indigo-400',
+                activeClass: 'bg-indigo-600 text-white border-indigo-800 shadow-sm',
+                tagIcon: '🏷️'
+            };
+        }
+        return {
+            tier: 'MEDIUM',
+            label: 'Giảm theo %',
+            badgeClass: 'bg-blue-600 text-white border-blue-700',
+            textClass: 'text-blue-900',
+            bgClass: 'bg-blue-100/85',
+            borderClass: 'border-blue-400',
+            activeClass: 'bg-blue-600 text-white border-blue-800 shadow-sm',
+            tagIcon: '🏷️'
+        };
+    }
+    return getDenominationHotStyle(denomination);
+}
 
 /**
  * Định dạng số tiền thành chuỗi tiền tệ VNĐ có dấu phân cách hàng nghìn (VD: 50.000đ)
@@ -163,12 +217,15 @@ export function calculateStockForecasts(
         campaign_name: string;
         program_code?: string;
         denomination: number;
+        discount_percent?: number;
         descriptions: Set<string>;
         total: number;
         available: number;
         claimed: number;
         used: number;
         expired: number;
+        isReusable: boolean;
+        isFixedQuota: boolean;
         claimTimestamps: number[];
     }>();
 
@@ -176,25 +233,35 @@ export function calculateStockForecasts(
         const cName = v.campaign_name.trim();
         const pCode = (v.program_code || '').trim().toUpperCase();
         const denom = Number(v.denomination) || 0;
-        const key = `${cName}___${pCode}___${denom}`;
+        const pct = getVoucherDiscountPercent(v);
+        const key = `${cName}___${pCode}___${denom}___${pct || 0}`;
 
         if (!groups.has(key)) {
             groups.set(key, {
                 campaign_name: cName,
                 program_code: pCode || undefined,
                 denomination: denom,
+                discount_percent: pct,
                 descriptions: new Set<string>(),
                 total: 0,
                 available: 0,
                 claimed: 0,
                 used: 0,
                 expired: 0,
+                isReusable: false,
+                isFixedQuota: false,
                 claimTimestamps: []
             });
         }
 
         const g = groups.get(key)!;
         g.total++;
+        if (isReusableVoucher(v)) {
+            g.isReusable = true;
+            g.isFixedQuota = false;
+        } else if (isFixedQuotaVoucher(v) && !g.isReusable) {
+            g.isFixedQuota = true;
+        }
 
         if (v.description && v.description.trim()) {
             g.descriptions.add(v.description.trim());
@@ -304,16 +371,27 @@ export function calculateStockForecasts(
             daysRemaining = Math.round((g.available / avgDailyUsage) * 10) / 10;
         }
 
-        const isEnded = checkIsEnded(g.campaign_name, g.denomination, g.program_code);
+        const isManuallyEnded = checkIsEnded(g.campaign_name, g.denomination, g.program_code);
+        const isAutoEnded = Boolean(g.isFixedQuota && !g.isReusable && g.available === 0);
+        const isEnded = isManuallyEnded || isAutoEnded;
 
         // Đánh giá mức độ cảnh báo:
         let alertLevel: VoucherStockForecast['alertLevel'] = 'SAFE';
         let alertMessage = 'Đủ dùng an toàn';
 
-        if (isEnded) {
+        if (isAutoEnded) {
+            alertLevel = 'ENDED';
+            alertMessage = '⛔ HẾT SỐ LƯỢNG CỐ ĐỊNH - TỰ ĐỘNG KẾT THÚC (Reset mã chưa dùng sẽ mở lại)';
+            daysRemaining = 0;
+        } else if (isManuallyEnded) {
             alertLevel = 'ENDED';
             alertMessage = '⛔ HẾT MÃ - KẾT THÚC CHƯƠNG TRÌNH';
             daysRemaining = 0;
+        } else if (g.isReusable) {
+            alertLevel = 'SAFE';
+            daysRemaining = Infinity;
+            avgDailyUsage = 0;
+            alertMessage = 'Mã dùng lặp suốt chương trình (không giới hạn lượt)';
         } else if (g.available === 0) {
             alertLevel = 'OUT_OF_STOCK';
             alertMessage = '🚨 TẠM HẾT MÃ - CẦN NẠP BỔ SUNG NGAY';
@@ -336,6 +414,7 @@ export function calculateStockForecasts(
             campaign_name: g.campaign_name,
             program_code: g.program_code,
             denomination: g.denomination,
+            discount_percent: g.discount_percent,
             description: descriptionsArr.length > 0 ? descriptionsArr.join('; ') : undefined,
             total: g.total,
             available: g.available,
@@ -347,7 +426,10 @@ export function calculateStockForecasts(
             alertLevel,
             alertMessage,
             is_ended: isEnded,
-            is_hidden: isHidden
+            is_hidden: isHidden,
+            is_reusable: g.isReusable,
+            is_fixed_quota: g.isFixedQuota,
+            is_auto_ended: isAutoEnded
         });
     });
 

@@ -57,7 +57,8 @@ import {
     saveVoucherCampaignHiddenStatus,
     isCampaignHidden,
     isCampaignOrDenomEnded,
-    isCampaignEndedOrHidden
+    isCampaignEndedOrHidden,
+    updateVariantQuotaPolicy
 } from './services/voucherService';
 import type { VoucherCampaignStatusConfig } from './types';
 import VoucherAdminStats from './components/VoucherAdminStats';
@@ -273,6 +274,48 @@ export default function VoucherAdminPage() {
         }
         showToast(`🎉 Đã ẩn thành công ${count} loại PMH để lưu trữ kho an toàn!`);
         await loadData();
+    };
+
+    const handleToggleQuotaPolicy = async (
+        campaignName: string,
+        denomination: number,
+        currentIsFixedQuota: boolean,
+        programCode?: string,
+        discountPercent?: number
+    ) => {
+        const nextIsFixed = !currentIsFixedQuota;
+        const pCodeLabel = programCode ? ` [${programCode}]` : '';
+        const confirmMsg = nextIsFixed
+            ? `Chuyển loại PMH "${campaignName}"${pCodeLabel} sang chế độ SỐ LƯỢNG CỐ ĐỊNH?\n\n• Khi cấp hết mã khả dụng, loại PMH sẽ TỰ ĐỘNG KẾT THÚC.\n• Nếu có mã chưa dùng được Reset trả về kho, loại PMH sẽ tự động khả dụng trở lại.`
+            : `Chuyển loại PMH "${campaignName}"${pCodeLabel} về chế độ CHỜ NẠP THÊM?\n\n• Khi hết mã khả dụng, hệ thống sẽ báo TẠM HẾT (CHỜ NẠP) để quản lý nạp bổ sung.`;
+        if (!window.confirm(confirmMsg)) return;
+
+        const res = await updateVariantQuotaPolicy(
+            {
+                campaign_name: campaignName,
+                program_code: programCode,
+                denomination,
+                discount_percent: discountPercent,
+                is_fixed_quota: nextIsFixed
+            },
+            {
+                userStoreName: selectedStore,
+                accessibleStores: accessible,
+                currentUserDisplayName: currentUser.full_name || currentUser.employee_id,
+                isAdmin
+            }
+        );
+
+        if (res.success) {
+            showToast(
+                nextIsFixed
+                    ? `✅ Đã chuyển ${res.updatedCount} mã "${campaignName}"${pCodeLabel} sang SL cố định (hết là kết thúc)!`
+                    : `✅ Đã chuyển ${res.updatedCount} mã "${campaignName}"${pCodeLabel} về Chờ nạp thêm!`
+            );
+            await loadData();
+        } else {
+            showToast(`❌ Lỗi cập nhật: ${res.error}`);
+        }
     };
 
     useEffect(() => {
@@ -886,6 +929,7 @@ export default function VoucherAdminPage() {
                 campaignStatuses={campaignStatuses}
                 onToggleCampaignEndStatus={handleToggleCampaignEndStatus}
                 onToggleCampaignHiddenStatus={handleToggleCampaignHiddenStatus}
+                onToggleQuotaPolicy={handleToggleQuotaPolicy}
                 onOpenDeleteCampaignModal={() => setIsDeleteCampaignModalOpen(true)}
                 onDeleteCampaign={handleDeleteSingleCampaign}
                 onOpenRenameCampaignModal={(cName) => {

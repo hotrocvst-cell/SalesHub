@@ -18,12 +18,13 @@ import {
     ChevronDown,
     ChevronUp,
     FileSpreadsheet,
-    EyeOff
+    EyeOff,
+    Repeat
 } from 'lucide-react';
 import type { VoucherItem, VoucherCampaignStatusConfig } from '../types';
-import { isCampaignHidden } from '../services/voucherService';
+import { isCampaignHidden, isReusableVoucher, isFixedQuotaVoucher, getVoucherDiscountPercent } from '../services/voucherService';
 import { formatDate, formatDateTime, getShortStoreName, isStoreMatch } from '../../../core/lib/formatters';
-import { getDenominationHotStyle, formatCurrency, parseConditionLines } from '../voucherFormatters';
+import { getDiscountHotStyle, formatVoucherDiscount, parseConditionLines } from '../voucherFormatters';
 
 /**
  * Trợ thủ phân tích thời gian thao tác nhập kho của voucher
@@ -130,13 +131,15 @@ export default function VoucherListTable({
             if (filterCampaign !== 'ALL' && v.campaign_name.trim() !== filterCampaign) return;
             const pCode = (v.program_code || '').trim().toUpperCase();
             const denom = Number(v.denomination) || 0;
+            const pct = getVoucherDiscountPercent(v);
             const key = `${pCode}___${denom}`;
             if (!map.has(key)) {
+                const valueLabel = formatVoucherDiscount(denom, pct);
                 map.set(key, {
                     key,
                     programCode: pCode,
                     denomination: denom,
-                    label: pCode ? `${pCode} - ${formatCurrency(denom)}` : `(Chưa có mã) - ${formatCurrency(denom)}`
+                    label: pCode ? `${pCode} - ${valueLabel}` : `(Chưa có mã) - ${valueLabel}`
                 });
             }
         });
@@ -277,16 +280,20 @@ export default function VoucherListTable({
 
         if (searchQuery.trim()) {
             const q = searchQuery.trim().toLowerCase();
-            list = list.filter(v =>
-                v.code.toLowerCase().includes(q) ||
-                (v.program_code && v.program_code.toLowerCase().includes(q)) ||
-                (v.order_id && v.order_id.toLowerCase().includes(q)) ||
-                (v.claimed_by_name && v.claimed_by_name.toLowerCase().includes(q)) ||
-                (v.claimed_by_id && v.claimed_by_id.toLowerCase().includes(q)) ||
-                (v.claimed_by_store && v.claimed_by_store.toLowerCase().includes(q)) ||
-                (v.store_name && v.store_name.toLowerCase().includes(q)) ||
-                (v.created_by && v.created_by.toLowerCase().includes(q))
-            );
+            list = list.filter(v => {
+                const pct = getVoucherDiscountPercent(v);
+                return (
+                    v.code.toLowerCase().includes(q) ||
+                    (v.program_code && v.program_code.toLowerCase().includes(q)) ||
+                    (pct && (`${pct}%`.includes(q) || `giảm ${pct}%`.includes(q))) ||
+                    (v.order_id && v.order_id.toLowerCase().includes(q)) ||
+                    (v.claimed_by_name && v.claimed_by_name.toLowerCase().includes(q)) ||
+                    (v.claimed_by_id && v.claimed_by_id.toLowerCase().includes(q)) ||
+                    (v.claimed_by_store && v.claimed_by_store.toLowerCase().includes(q)) ||
+                    (v.store_name && v.store_name.toLowerCase().includes(q)) ||
+                    (v.created_by && v.created_by.toLowerCase().includes(q))
+                );
+            });
         }
 
         // Sắp xếp mã theo cấu hình người dùng
@@ -859,6 +866,8 @@ export default function VoucherListTable({
                                 const isAvailable = item.status === 'AVAILABLE';
                                 const isClaimed = item.status === 'CLAIMED';
                                 const isUsed = item.status === 'USED';
+                                const isReusable = isReusableVoucher(item);
+                                const isFixedQuota = !isReusable && isFixedQuotaVoucher(item);
                                 const isSelected = selectedCodes.has(item.code);
 
                                 const todayStr = new Date().toISOString().slice(0, 10);
@@ -914,6 +923,17 @@ export default function VoucherListTable({
                                                         {item.program_code}
                                                     </span>
                                                 )}
+                                                {isReusable && (
+                                                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 border border-blue-300 inline-flex items-center gap-0.5 shrink-0" title="Mã dùng lặp suốt chương trình">
+                                                        <Repeat className="w-2.5 h-2.5 text-blue-700" aria-hidden="true" />
+                                                        <span>Lặp</span>
+                                                    </span>
+                                                )}
+                                                {isFixedQuota && (
+                                                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 shrink-0" title="SL cố định: hết là kết thúc, reset mã chưa dùng sẽ mở lại">
+                                                        SL cố định
+                                                    </span>
+                                                )}
                                                 {isCampaignHidden(campaignStatuses, item.campaign_name, item.denomination, item.program_code) && (
                                                     <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 border border-slate-300 inline-flex items-center gap-0.5 shrink-0" title="Loại PMH / Chương trình này đã được ẩn">
                                                         <EyeOff className="w-2.5 h-2.5 text-slate-600" aria-hidden="true" />
@@ -933,14 +953,15 @@ export default function VoucherListTable({
                                             ) : null}
                                         </td>
 
-                                        {/* Mệnh giá (Định dạng màu theo độ hot) */}
+                                        {/* Mệnh giá / Giảm theo % */}
                                         <td className="py-2 px-1.5 text-right whitespace-nowrap">
                                             {(() => {
-                                                const hot = getDenominationHotStyle(item.denomination);
+                                                const pct = getVoucherDiscountPercent(item);
+                                                const hot = getDiscountHotStyle(item.denomination, pct);
                                                 return (
                                                     <div className="inline-flex flex-col items-end">
                                                         <span className={`inline-block font-mono font-black text-xs px-1.5 py-0.5 rounded border ${hot.badgeClass}`}>
-                                                            {formatCurrency(item.denomination)}
+                                                            {formatVoucherDiscount(item.denomination, pct)}
                                                         </span>
                                                         <span className="text-[9px] font-bold text-slate-500 mt-0.5">
                                                             {hot.tagIcon} {hot.label}
@@ -977,7 +998,12 @@ export default function VoucherListTable({
 
                                         {/* Trạng thái */}
                                         <td className="py-2 px-1.5 text-center whitespace-nowrap">
-                                            {isAvailable ? (
+                                            {isReusable && !isExpired ? (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-200">
+                                                    <Repeat className="w-2.5 h-2.5 text-blue-700" aria-hidden="true" />
+                                                    <span>Dùng Lặp</span>
+                                                </span>
+                                            ) : isAvailable ? (
                                                 <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">
                                                     Khả Dụng
                                                 </span>
@@ -1086,6 +1112,12 @@ export default function VoucherListTable({
                                                                 </span>
                                                             )}
                                                         </div>
+                                                        {isReusable && (
+                                                            <div className="text-[10px] font-bold text-blue-800 flex items-center gap-1">
+                                                                <Repeat className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                                <span>Không lưu lịch sử cấp</span>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 );
                                             })()}
@@ -1106,7 +1138,7 @@ export default function VoucherListTable({
                                                         <span>Sửa</span>
                                                     </button>
                                                 )}
-                                                {isClaimed && (
+                                                {!isReusable && isClaimed && (
                                                     <button
                                                         type="button"
                                                         onClick={() => onResetVoucher(item.code)}
@@ -1117,7 +1149,7 @@ export default function VoucherListTable({
                                                         <span>Reset</span>
                                                     </button>
                                                 )}
-                                                {isClaimed && onMarkUsed && (
+                                                {!isReusable && isClaimed && onMarkUsed && (
                                                     <button
                                                         type="button"
                                                         onClick={() => onMarkUsed(item.code)}
@@ -1132,7 +1164,7 @@ export default function VoucherListTable({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
-                                                            if (window.confirm(`Bạn có chắc muốn XÓA VĨNH VIỄN mã voucher "${item.code}" (${item.campaign_name} - ${Number(item.denomination).toLocaleString('vi-VN')}đ) khỏi kho?`)) {
+                                                            if (window.confirm(`Bạn có chắc muốn XÓA VĨNH VIỄN mã voucher "${item.code}" (${item.campaign_name} - ${formatVoucherDiscount(item.denomination, getVoucherDiscountPercent(item))}) khỏi kho?`)) {
                                                                 onDeleteVoucher(item.code);
                                                             }
                                                         }}

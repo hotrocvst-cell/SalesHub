@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Copy, ChevronDown, ChevronUp } from 'lucide-react';
-import { importVouchers, getDefaultExpiryDate } from '../services/voucherService';
+import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Copy, ChevronDown, ChevronUp, Repeat } from 'lucide-react';
+import { importVouchers, getDefaultExpiryDate, getVoucherDiscountPercent } from '../services/voucherService';
 import { formatDate, getShortStoreName } from '../../../core/lib/formatters';
-import { getDenominationHotStyle, formatCurrency, parseCurrencyInput } from '../voucherFormatters';
+import { getDenominationHotStyle, getDiscountHotStyle, formatCurrency, formatVoucherDiscount, parseCurrencyInput } from '../voucherFormatters';
 import type { VoucherItem } from '../types';
 
 interface Props {
@@ -25,6 +25,7 @@ interface Props {
 }
 
 const COMMON_DENOMINATIONS = [50000, 100000, 200000, 500000, 1000000, 2000000, 3000000];
+const COMMON_PERCENTS = [5, 10, 15, 20, 25, 30, 50];
 
 export default function VoucherImportModal({
     isOpen,
@@ -47,9 +48,14 @@ export default function VoucherImportModal({
     const [campaignName, setCampaignName] = useState<string>('');
     const [customCampaign, setCustomCampaign] = useState<string>('');
     const [programCode, setProgramCode] = useState<string>('');
+    const [discountType, setDiscountType] = useState<'FIXED_AMOUNT' | 'PERCENT'>('FIXED_AMOUNT');
     const [denomination, setDenomination] = useState<number>(50000);
+    const [discountPercent, setDiscountPercent] = useState<number>(10);
     const [description, setDescription] = useState<string>('');
     const [expiresAt, setExpiresAt] = useState<string>(getDefaultExpiryDate());
+    const [usageMode, setUsageMode] = useState<'SINGLE_USE' | 'REUSABLE'>('SINGLE_USE');
+    const [isFixedQuota, setIsFixedQuota] = useState<boolean>(false);
+    const [singleCode, setSingleCode] = useState<string>('');
     const [rawCodesText, setRawCodesText] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
@@ -58,7 +64,7 @@ export default function VoucherImportModal({
 
     // Bản đồ tra cứu Mã Định Danh PMH đã tồn tại trong kho để tránh tạo trùng
     const existingProgramCodeMap = useMemo(() => {
-        const map = new Map<string, { programCode: string; campaignName: string; denomination: number; count: number }>();
+        const map = new Map<string, { programCode: string; campaignName: string; denomination: number; discountPercent?: number; count: number }>();
         existingVouchers.forEach(v => {
             const pCode = (v.program_code || '').trim().toUpperCase();
             if (!pCode) return;
@@ -70,6 +76,7 @@ export default function VoucherImportModal({
                     programCode: pCode,
                     campaignName: v.campaign_name.trim(),
                     denomination: Number(v.denomination) || 0,
+                    discountPercent: getVoucherDiscountPercent(v),
                     count: 1
                 });
             }
@@ -116,8 +123,12 @@ export default function VoucherImportModal({
         return [];
     }, [allowedStores, accessibleStores]);
 
-    // Tách và chuẩn hóa danh sách mã
+    // Tách và chuẩn hóa danh sách mã (nếu REUSABLE thì chỉ lấy 1 mã duy nhất)
     const parsedCodes = useMemo(() => {
+        if (usageMode === 'REUSABLE') {
+            const clean = singleCode.trim().toUpperCase();
+            return clean ? [clean] : [];
+        }
         if (!rawCodesText.trim()) return [];
         const lines = rawCodesText.split('\n');
         const set = new Set<string>();
@@ -126,7 +137,7 @@ export default function VoucherImportModal({
             if (clean) set.add(clean);
         });
         return Array.from(set);
-    }, [rawCodesText]);
+    }, [usageMode, singleCode, rawCodesText]);
 
     // Bản đồ tra cứu mã đã tồn tại trong kho
     const existingCodeMap = useMemo(() => {
@@ -191,12 +202,17 @@ export default function VoucherImportModal({
 
         if (duplicateProgramCodeInfo) {
             setErrorMsg(
-                `Mã định danh "${cleanProgramCode}" đã tồn tại trong kho (CT: ${duplicateProgramCodeInfo.campaignName} • ${formatCurrency(duplicateProgramCodeInfo.denomination)}). Vui lòng đặt mã định danh khác!`
+                `Mã định danh "${cleanProgramCode}" đã tồn tại trong kho (CT: ${duplicateProgramCodeInfo.campaignName} • ${formatVoucherDiscount(duplicateProgramCodeInfo.denomination, duplicateProgramCodeInfo.discountPercent)}). Vui lòng đặt mã định danh khác!`
             );
             return;
         }
 
-        if (denomination <= 0) {
+        if (discountType === 'PERCENT') {
+            if (!discountPercent || isNaN(discountPercent) || discountPercent <= 0 || discountPercent > 100) {
+                setErrorMsg('Phần trăm giảm giá phải lớn hơn 0% và tối đa 100%!');
+                return;
+            }
+        } else if (denomination <= 0) {
             setErrorMsg('Mệnh giá voucher phải lớn hơn 0đ!');
             return;
         }
@@ -241,10 +257,13 @@ export default function VoucherImportModal({
                 cluster_stores: targetClusterStores,
                 campaign_name: effectiveCampaign,
                 program_code: programCode.trim().toUpperCase() || undefined,
-                denomination,
+                denomination: discountType === 'PERCENT' ? 0 : denomination,
+                discount_percent: discountType === 'PERCENT' ? discountPercent : undefined,
                 description: description.trim() || undefined,
                 expires_at: expiresAt,
                 codes: validCodes,
+                is_reusable: usageMode === 'REUSABLE',
+                is_fixed_quota: usageMode === 'SINGLE_USE' && isFixedQuota,
                 created_by: currentUserDisplayName
             });
 
@@ -255,6 +274,10 @@ export default function VoucherImportModal({
 
             onSuccess(res.addedCount, res.duplicateCount, res.cloudWarning);
             setRawCodesText('');
+            setSingleCode('');
+            setUsageMode('SINGLE_USE');
+            setIsFixedQuota(false);
+            setDiscountType('FIXED_AMOUNT');
             onClose();
         } catch (err: any) {
             setErrorMsg(err.message || 'Lỗi không xác định');
@@ -417,63 +440,141 @@ export default function VoucherImportModal({
                                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
                                 <span>
                                     Mã định danh <strong className="font-mono">{duplicateProgramCodeInfo.programCode}</strong> đã tồn tại trong kho
-                                    (CT: <strong>{duplicateProgramCodeInfo.campaignName}</strong> • Mệnh giá: <strong>{formatCurrency(duplicateProgramCodeInfo.denomination)}</strong> • {duplicateProgramCodeInfo.count} mã).
+                                    (CT: <strong>{duplicateProgramCodeInfo.campaignName}</strong> • Giá trị: <strong>{formatVoucherDiscount(duplicateProgramCodeInfo.denomination, duplicateProgramCodeInfo.discountPercent)}</strong> • {duplicateProgramCodeInfo.count} mã).
                                     Vui lòng nhập mã định danh mới hoặc dùng nút <strong>Nạp Thêm</strong> trên bảng tồn kho để bổ sung mã!
                                 </span>
                             </div>
                         )}
                     </div>
 
-                    {/* 2. Chọn Mệnh Giá */}
-                    <div>
-                        <span className="block text-[11px] font-black uppercase text-slate-700 mb-1.5">
-                            2. Mệnh Giá Voucher <span className="text-rose-500">*</span>
+                    {/* 2. Chọn Mệnh Giá / Giảm Theo % */}
+                    <div className="space-y-2">
+                        <span className="block text-[11px] font-black uppercase text-slate-700">
+                            2. Giá Trị Ưu Đãi PMH <span className="text-rose-500">*</span>
                         </span>
-                        <div className="flex flex-wrap gap-1.5 mb-2">
-                            {COMMON_DENOMINATIONS.map(d => {
-                                const hot = getDenominationHotStyle(d);
-                                const isSelected = denomination === d;
-                                return (
-                                    <button
-                                        key={d}
-                                        type="button"
-                                        onClick={() => {
-                                            setDenomination(d);
-                                        }}
-                                        className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border flex items-center gap-1 ${isSelected
-                                            ? hot.activeClass
-                                            : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
-                                            }`}
-                                    >
-                                        <span className="text-[10px]">{hot.tagIcon}</span>
-                                        <span>{formatCurrency(d)}</span>
-                                    </button>
-                                );
-                            })}
+
+                        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                            <button
+                                type="button"
+                                onClick={() => setDiscountType('FIXED_AMOUNT')}
+                                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                                    discountType === 'FIXED_AMOUNT'
+                                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Số tiền cố định (VNĐ)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setDiscountType('PERCENT')}
+                                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                                    discountType === 'PERCENT'
+                                        ? 'bg-indigo-700 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-indigo-800'
+                                }`}
+                            >
+                                Giảm theo %
+                            </button>
                         </div>
-                        <div className="flex items-center gap-2">
-                            <label htmlFor="voucher-import-denomination" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
-                                Mệnh giá tùy chỉnh:
-                            </label>
-                            <div className="relative flex-1">
-                                <input
-                                    id="voucher-import-denomination"
-                                    name="voucher_import_denomination"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={denomination > 0 ? denomination.toLocaleString('vi-VN') : ''}
-                                    onChange={(e) => {
-                                        const parsed = parseCurrencyInput(e.target.value);
-                                        setDenomination(parsed);
-                                    }}
-                                    placeholder="Nhập mệnh giá (VD: 50.000)..."
-                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-12 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-emerald-600"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">
-                                    VNĐ
-                                </span>
+
+                        {discountType === 'PERCENT' ? (
+                            <div className="space-y-2">
+                                <div className="flex flex-wrap gap-1.5">
+                                    {COMMON_PERCENTS.map(pct => {
+                                        const hot = getDiscountHotStyle(0, pct);
+                                        const isSelected = discountPercent === pct;
+                                        return (
+                                            <button
+                                                key={pct}
+                                                type="button"
+                                                onClick={() => setDiscountPercent(pct)}
+                                                className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border ${
+                                                    isSelected
+                                                        ? hot.activeClass
+                                                        : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
+                                                }`}
+                                            >
+                                                -{pct}%
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <label htmlFor="voucher-import-percent" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
+                                        Tỷ lệ % tùy chỉnh:
+                                    </label>
+                                    <div className="relative flex-1">
+                                        <input
+                                            id="voucher-import-percent"
+                                            name="voucher_import_percent"
+                                            type="number"
+                                            min="0.1"
+                                            max="100"
+                                            step="0.5"
+                                            value={discountPercent || ''}
+                                            onChange={(e) => setDiscountPercent(parseFloat(e.target.value) || 0)}
+                                            placeholder="VD: 10"
+                                            className="w-full bg-indigo-50/40 border border-indigo-300 rounded-xl py-2 pl-3 pr-10 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-indigo-600"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-black text-indigo-700 text-xs">
+                                            %
+                                        </span>
+                                    </div>
+                                </div>
+                                <p className="text-[10.5px] text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-xl px-2.5 py-1.5 font-semibold">
+                                    PMH không có mệnh giá cố định, hiển thị là <strong>Giảm {discountPercent || 0}%</strong> trên thẻ cấp mã và bảng tồn kho.
+                                </p>
                             </div>
-                        </div>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {COMMON_DENOMINATIONS.map(d => {
+                                        const hot = getDenominationHotStyle(d);
+                                        const isSelected = denomination === d;
+                                        return (
+                                            <button
+                                                key={d}
+                                                type="button"
+                                                onClick={() => {
+                                                    setDenomination(d);
+                                                }}
+                                                className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-black transition cursor-pointer border flex items-center gap-1 ${isSelected
+                                                    ? hot.activeClass
+                                                    : `${hot.bgClass} ${hot.textClass} ${hot.borderClass} hover:opacity-90`
+                                                    }`}
+                                            >
+                                                <span className="text-[10px]">{hot.tagIcon}</span>
+                                                <span>{formatCurrency(d)}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <label htmlFor="voucher-import-denomination" className="text-slate-600 font-bold shrink-0 text-xs cursor-pointer">
+                                        Mệnh giá tùy chỉnh:
+                                    </label>
+                                    <div className="relative flex-1">
+                                        <input
+                                            id="voucher-import-denomination"
+                                            name="voucher_import_denomination"
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={denomination > 0 ? denomination.toLocaleString('vi-VN') : ''}
+                                            onChange={(e) => {
+                                                const parsed = parseCurrencyInput(e.target.value);
+                                                setDenomination(parsed);
+                                            }}
+                                            placeholder="Nhập mệnh giá (VD: 50.000)..."
+                                            className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 pl-3 pr-12 font-mono font-black text-sm text-slate-900 focus:bg-white focus:outline-emerald-600"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">
+                                            VNĐ
+                                        </span>
+                                    </div>
+                                </div>
+                            </>
+                        )}
                     </div>
 
                     {/* 3. Diễn Giải / Điều Kiện Sử Dụng Mệnh Giá (Nhiều dòng) */}
@@ -591,11 +692,11 @@ export default function VoucherImportModal({
                         </div>
                     </div>
 
-                    {/* 5. Textarea Nhập Mã */}
-                    <div>
-                        <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                            <label htmlFor="voucher-import-codes" className="text-[11px] font-black uppercase text-slate-700 cursor-pointer">
-                                5. Danh Sách Mã Voucher <span className="text-rose-500">*</span>
+                    {/* 5. Loại Mã & Danh Sách Mã Voucher */}
+                    <div className="space-y-2.5">
+                        <div className="flex items-center justify-between flex-wrap gap-1.5">
+                            <label htmlFor={usageMode === 'REUSABLE' ? 'voucher-import-single-code' : 'voucher-import-codes'} className="text-[11px] font-black uppercase text-slate-700 cursor-pointer">
+                                {usageMode === 'REUSABLE' ? '5. Mã PMH Dùng Lặp Duy Nhất' : '5. Danh Sách Mã Voucher'} <span className="text-rose-500">*</span>
                             </label>
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 {duplicateCodes.length > 0 && (
@@ -608,23 +709,119 @@ export default function VoucherImportModal({
                                         ? 'text-emerald-700 bg-emerald-50 border-emerald-300'
                                         : 'text-slate-500 bg-slate-100 border-slate-200'
                                 }`}>
-                                    {validCodes.length} mã mới hợp lệ
+                                    {usageMode === 'REUSABLE'
+                                        ? (validCodes.length > 0 ? '1 mã dùng lặp hợp lệ' : 'Nhập 1 mã duy nhất')
+                                        : `${validCodes.length} mã mới hợp lệ`}
                                 </span>
                             </div>
                         </div>
-                        <textarea
-                            id="voucher-import-codes"
-                            name="voucher_import_codes"
-                            rows={5}
-                            value={rawCodesText}
-                            onChange={(e) => setRawCodesText(e.target.value)}
-                            placeholder="Dán hoặc nhập danh sách mã tại đây, mỗi mã 1 dòng:&#10;VD:&#10;VOUCHER-50K-ABC1&#10;VOUCHER-50K-ABC2&#10;VOUCHER-50K-ABC3"
-                            className={`w-full border rounded-2xl p-3 font-mono text-xs text-slate-900 focus:bg-white placeholder:text-slate-400 font-bold transition ${
-                                duplicateCodes.length > 0
-                                    ? 'bg-rose-50/30 border-rose-300 focus:outline-rose-500'
-                                    : 'bg-slate-50 border-slate-200 focus:outline-emerald-600'
-                            }`}
-                        />
+
+                        {/* Bộ chọn loại mã: Đơn lẻ vs Lặp lại suốt chương trình */}
+                        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUsageMode('SINGLE_USE');
+                                    setErrorMsg('');
+                                }}
+                                className={`py-2 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                                    usageMode === 'SINGLE_USE'
+                                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Mã đơn lẻ (1 lần / mã)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUsageMode('REUSABLE');
+                                    setErrorMsg('');
+                                }}
+                                className={`py-2 px-2.5 rounded-lg text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1 ${
+                                    usageMode === 'REUSABLE'
+                                        ? 'bg-blue-700 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-blue-800'
+                                }`}
+                            >
+                                <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Mã lặp lại (Suốt CT)</span>
+                            </button>
+                        </div>
+
+                        {usageMode === 'REUSABLE' ? (
+                            <div className="space-y-2">
+                                <input
+                                    id="voucher-import-single-code"
+                                    name="voucher_import_single_code"
+                                    type="text"
+                                    value={singleCode}
+                                    onChange={(e) => setSingleCode(e.target.value.toUpperCase())}
+                                    placeholder="Nhập 1 mã PMH dùng chung suốt chương trình (VD: SALE100K)..."
+                                    className={`w-full border rounded-xl p-3 font-mono text-sm text-slate-900 focus:bg-white placeholder:text-slate-400 font-black uppercase transition ${
+                                        duplicateCodes.length > 0
+                                            ? 'bg-rose-50/40 border-rose-400 focus:outline-rose-500'
+                                            : 'bg-blue-50/40 border-blue-300 focus:outline-blue-600'
+                                    }`}
+                                />
+                                <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-950 font-semibold leading-relaxed flex items-start gap-2">
+                                    <Repeat className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" aria-hidden="true" />
+                                    <span>
+                                        Chế độ <strong>mã lặp lại suốt chương trình</strong>: chỉ cần 1 mã duy nhất, không trừ tồn kho, không lưu lịch sử đã cấp và nhân viên <strong>không bắt buộc nhập mã đơn hàng</strong>.
+                                    </span>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="space-y-2">
+                                <div className="bg-slate-50 border border-slate-300 rounded-xl p-2.5 space-y-1.5">
+                                    <span className="block text-[10.5px] font-black uppercase text-slate-700">
+                                        Chính sách tồn kho khi hết mã:
+                                    </span>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsFixedQuota(false)}
+                                            className={`py-2 px-2 rounded-lg text-[11px] font-black transition cursor-pointer border ${
+                                                !isFixedQuota
+                                                    ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
+                                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                            Hết → Chờ nạp thêm
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsFixedQuota(true)}
+                                            className={`py-2 px-2 rounded-lg text-[11px] font-black transition cursor-pointer border ${
+                                                isFixedQuota
+                                                    ? 'bg-slate-900 text-amber-300 border-slate-950 shadow-sm'
+                                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                            SL cố định → Hết là kết thúc
+                                        </button>
+                                    </div>
+                                    {isFixedQuota && (
+                                        <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 text-[10.5px] text-amber-950 font-semibold leading-snug">
+                                            Khi cấp hết mã khả dụng, loại PMH này sẽ <strong>tự động chuyển sang trạng thái Kết thúc</strong>. Nếu có mã chưa dùng được <strong>Reset</strong> trả về kho, loại PMH sẽ tự động khả dụng trở lại.
+                                        </div>
+                                    )}
+                                </div>
+                                <textarea
+                                    id="voucher-import-codes"
+                                    name="voucher_import_codes"
+                                    rows={5}
+                                    value={rawCodesText}
+                                    onChange={(e) => setRawCodesText(e.target.value)}
+                                    placeholder="Dán hoặc nhập danh sách mã tại đây, mỗi mã 1 dòng:&#10;VD:&#10;VOUCHER-50K-ABC1&#10;VOUCHER-50K-ABC2&#10;VOUCHER-50K-ABC3"
+                                    className={`w-full border rounded-2xl p-3 font-mono text-xs text-slate-900 focus:bg-white placeholder:text-slate-400 font-bold transition ${
+                                        duplicateCodes.length > 0
+                                            ? 'bg-rose-50/30 border-rose-300 focus:outline-rose-500'
+                                            : 'bg-slate-50 border-slate-200 focus:outline-emerald-600'
+                                    }`}
+                                />
+                            </div>
+                        )}
 
                         {/* Cảnh Báo & Bảng Đối Soát Khi Phát Hiện Mã Trùng */}
                         {duplicateCodes.length > 0 && (
