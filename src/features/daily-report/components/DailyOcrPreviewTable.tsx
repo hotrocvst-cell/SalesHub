@@ -72,6 +72,11 @@ export default function DailyOcrPreviewTable({
         [records]
     );
 
+    const hasReturnQd = useMemo(
+        () => records.some(r => (Number(r.revenue_return_qd) || 0) !== 0),
+        [records]
+    );
+
     if (records.length === 0) return null;
 
     return (
@@ -152,6 +157,9 @@ export default function DailyOcrPreviewTable({
                                 <th className="px-2 py-2 w-20 text-right bg-[#005a43] text-[#fde047]">DTQĐ</th>
                                 <th className="px-2 py-2 w-24 text-right">DT Trả Góp QĐ</th>
                                 <th className="px-2 py-2 w-20 text-right">% Tỷ Trọng TG</th>
+                                {hasReturnQd && (
+                                    <th className="px-2 py-2 w-20 text-right text-amber-200">N.Trả QĐ</th>
+                                )}
                                 <th className="px-2 py-2 w-8 text-center"></th>
                             </tr>
                         </thead>
@@ -344,6 +352,21 @@ export default function DailyOcrPreviewTable({
                                                 <span className="text-[10.5px] text-slate-600">%</span>
                                             </div>
                                         </td>
+
+                                        {/* DT Nhập Trả QĐ (chỉ hiển thị khi có dữ liệu khác 0 để rà soát trước khi lưu) */}
+                                        {hasReturnQd && (
+                                            <td className="px-2 py-1.5 text-right font-mono font-bold text-rose-700">
+                                                <input
+                                                    aria-label={`DT Nhập trả QĐ dòng ${idx + 1}`}
+                                                    name={`returnQd_${idx}`}
+                                                    type="number"
+                                                    step="any"
+                                                    value={r.revenue_return_qd || 0}
+                                                    onChange={e => onUpdateRecord(idx, 'revenue_return_qd', e.target.value)}
+                                                    className="w-full text-right bg-rose-50/50 border border-rose-200 rounded px-1 py-0.5 text-xs font-mono tabular-nums"
+                                                />
+                                            </td>
+                                        )}
 
                                         {/* Xóa */}
                                         <td className="px-2 py-1.5 text-center">

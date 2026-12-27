@@ -170,32 +170,53 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
         }
 
         const isEnabled = Boolean(page.is_enabled);
-        
-        // 1. Phân quyền theo vai trò (Role-based): Admin luôn được phép, các vai trò khác theo allowed_roles
-        const roleAllowed = Boolean(isAdmin || (page.allowed_roles && currentUser?.role && page.allowed_roles.includes(currentUser.role)));
+        const hasAuthenticatedUser = Boolean(currentUser?.id);
+
+        // 1. Phân quyền theo vai trò / bộ phận (Role-based): Admin luôn được phép, các vai trò khác theo allowed_roles
+        const normalizedUserRole = String(currentUser?.role || '').trim().toUpperCase();
+        const roleAllowed = Boolean(
+            hasAuthenticatedUser && (
+                isAdmin ||
+                (Array.isArray(page.allowed_roles) &&
+                    page.allowed_roles.length > 0 &&
+                    normalizedUserRole &&
+                    page.allowed_roles.some(r => String(r).trim().toUpperCase() === normalizedUserRole))
+            )
+        );
 
         // 2. Phân quyền theo ST (Store-based / Branch feature subscription):
         // Nếu không cấu hình hoặc chứa 'ALL' -> Mở cho tất cả ST.
         // Ngược lại -> Chỉ mở cho các ST trong danh sách cấu hình.
         let storeAllowed = true;
-        if (!isAdmin && page.allowed_stores && page.allowed_stores.length > 0 && !page.allowed_stores.includes('ALL')) {
+        const normalizedAllowedStores = Array.isArray(page.allowed_stores)
+            ? page.allowed_stores.map(s => String(s || '').trim()).filter(Boolean)
+            : [];
+        const isAllStoresAllowed =
+            normalizedAllowedStores.length === 0 ||
+            normalizedAllowedStores.some(s => s.toUpperCase() === 'ALL');
+
+        if (!isAdmin && !isAllStoresAllowed) {
             const userStores = [
                 currentUser?.store_name,
                 ...(currentUser?.accessible_stores || [])
-            ].filter(Boolean) as string[];
+            ]
+                .map(s => String(s || '').trim())
+                .filter(s => Boolean(s) && s.toLowerCase() !== 'all' && !s.toLowerCase().includes('toàn cụm'));
 
             storeAllowed = userStores.length > 0 && userStores.some(uStore =>
-                page.allowed_stores!.some(allowedStore => isStoreMatch(uStore, allowedStore))
+                normalizedAllowedStores.some(allowedStore => isStoreMatch(uStore, allowedStore))
             );
         }
 
         // 3. Phân quyền theo Hạng tài khoản (Account Tier: BASIC / VIP / PREMIUM)
         const effectiveTier = getEffectiveAccountTier(currentUser);
+        const normalizedAllowedTiers = Array.isArray(page.allowed_tiers)
+            ? page.allowed_tiers.map(t => String(t || '').trim().toUpperCase()).filter(Boolean)
+            : [];
         const tierAllowed = Boolean(
             isAdmin ||
-            !page.allowed_tiers ||
-            page.allowed_tiers.length === 0 ||
-            page.allowed_tiers.includes(effectiveTier)
+            normalizedAllowedTiers.length === 0 ||
+            normalizedAllowedTiers.includes(effectiveTier)
         );
 
         const allowed = isEnabled && roleAllowed && storeAllowed && tierAllowed;

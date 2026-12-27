@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, ShieldAlert } from 'lucide-react';
+import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { getShortenedEmployeeName, cleanEmployeeName } from '../../../core/lib/formatters';
 import {
     SHIFT_DEFINITIONS,
@@ -42,6 +42,7 @@ export default function QuickAdminAssignModal({
     const [onlyScheduledShifts, setOnlyScheduledShifts] = useState<boolean>(true);
     const [empSearch, setEmpSearch] = useState<string>('');
     const [isSaving, setIsSaving] = useState<boolean>(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     // Tập hợp các ca nhân viên có lịch làm việc: `${work_date}__${shift_number}__${employee_id}`
     const workingKeySet = useMemo(() => {
@@ -107,7 +108,9 @@ export default function QuickAdminAssignModal({
     const handleApply = async () => {
         if (plannedTargets.length === 0 || isSaving) return;
         setIsSaving(true);
+        setErrorMsg(null);
         try {
+            let res: { success: boolean; tableReady: boolean; error?: string };
             if (selectedRole === 'REMOVE') {
                 const deletes = plannedTargets.map(t => ({
                     store_name: storeName,
@@ -115,11 +118,11 @@ export default function QuickAdminAssignModal({
                     shift_number: t.shiftNumber,
                     employee_id: t.empId
                 }));
-                await saveBatchShiftAdminAssignments([], deletes);
+                res = await saveBatchShiftAdminAssignments([], deletes);
             } else {
                 const nowIso = new Date().toISOString();
                 const upserts: ShiftAdminAssignment[] = plannedTargets.map(t => ({
-                    id: buildAdminAssignmentId(storeName, t.workDate, t.empId, t.shiftNumber),
+                    id: buildAdminAssignmentId(storeName, t.workDate, t.empId, t.shiftNumber, selectedRole),
                     store_name: storeName,
                     work_date: t.workDate,
                     shift_number: t.shiftNumber,
@@ -130,7 +133,15 @@ export default function QuickAdminAssignModal({
                     updated_by: updatedBy,
                     updated_at: nowIso
                 }));
-                await saveBatchShiftAdminAssignments(upserts, []);
+                res = await saveBatchShiftAdminAssignments(upserts, []);
+            }
+            if (!res.success) {
+                setErrorMsg(
+                    !res.tableReady
+                        ? 'Chưa tạo bảng shift_admin_assignments trên Supabase.'
+                        : (res.error || 'Không thể lưu phân công hành chính lên Supabase.')
+                );
+                return;
             }
             onSaved();
             onClose();
@@ -404,9 +415,15 @@ export default function QuickAdminAssignModal({
                                 onChange={e => setOnlyScheduledShifts(e.target.checked)}
                                 className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                             />
-                            <span>Chỉ gắn vào các ca nhân viên có lịch làm việc (tự động bỏ qua ca Off)</span>
+                            <span>Chỉ gắn vào các ca có lịch làm việc (bỏ tick để note RS/HC cho cả ca nghỉ như Ca 1)</span>
                         </label>
                     </div>
+                    {errorMsg && (
+                        <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" aria-hidden="true" />
+                            <span>{errorMsg}</span>
+                        </div>
+                    )}
                 </div>
 
                 <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">

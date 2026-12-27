@@ -164,6 +164,16 @@ function profileToCurrentUser(profile: UserProfile, authUserId?: string, actualR
     };
 }
 
+function areCurrentUsersEqual(a: CurrentUser, b: CurrentUser): boolean {
+    if (a === b) return true;
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function areActiveSessionsEqual(a?: UserActiveSessions, b?: UserActiveSessions): boolean {
+    if (a === b) return true;
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -360,7 +370,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (session?.user?.email) {
                     const profile = await getUserProfile(session.user.email);
                     if (profile) {
-                        setRawUser(profileToCurrentUser(profile, session.user.id));
+                        const nextUser = profileToCurrentUser(profile, session.user.id);
+                        setRawUser(prev => areCurrentUsersEqual(prev, nextUser) ? prev : nextUser);
                     }
                 }
             } catch {
@@ -372,14 +383,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkSupabaseSession();
 
         // Lắng nghe thay đổi auth từ Supabase
-        const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, session) => {
+        const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+            if (event === 'TOKEN_REFRESHED') {
+                return;
+            }
             if (session?.user?.email) {
                 const profile = await getUserProfile(session.user.email);
                 if (profile) {
-                    setRawUser(profileToCurrentUser(profile, session.user.id));
+                    const nextUser = profileToCurrentUser(profile, session.user.id);
+                    setRawUser(prev => areCurrentUsersEqual(prev, nextUser) ? prev : nextUser);
                 }
-            } else if (_event === 'SIGNED_OUT') {
-                setRawUser(ANONYMOUS_USER);
+            } else if (event === 'SIGNED_OUT') {
+                setRawUser(prev => areCurrentUsersEqual(prev, ANONYMOUS_USER) ? prev : ANONYMOUS_USER);
             }
         });
 
@@ -410,7 +425,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     parsedSessions = typeof data.active_sessions === 'object'
                         ? data.active_sessions
                         : JSON.parse(data.active_sessions);
-                    setActiveSessions(parsedSessions);
+                    setActiveSessions(prev => areActiveSessionsEqual(prev, parsedSessions) ? prev : parsedSessions);
                 }
 
                 const localSid = getLocalSessionId();
@@ -486,7 +501,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         }
                     }
 
-                    setActiveSessions(parsedSessions);
+                    setActiveSessions(prev => areActiveSessionsEqual(prev, parsedSessions) ? prev : parsedSessions);
 
                     const localSid = getLocalSessionId();
                     if (localSid && parsedSessions) {
@@ -536,7 +551,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                             ? data.active_sessions
                             : JSON.parse(data.active_sessions);
 
-                        setActiveSessions(parsedSessions);
+                        setActiveSessions(prev => areActiveSessionsEqual(prev, parsedSessions) ? prev : parsedSessions);
 
                         const localSid = getLocalSessionId();
                         if (localSid && parsedSessions) {

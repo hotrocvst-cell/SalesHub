@@ -150,6 +150,22 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_color: 'emerald'
     },
     {
+        page_key: 'trung_tam_xuat_anh_bao_cao',
+        page_name: 'Xuất Báo Cáo ST',
+        path: '/trung-tam-xuat-anh-bao-cao',
+        group_title: 'BÁO CÁO KINH DOANH',
+        description: 'Trung tâm xuất ảnh báo cáo tổng hợp theo ST',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 3.5,
+        allow_excel_export: false,
+        badge_enabled: true,
+        badge_icon: '⚡',
+        badge_text: 'Hub',
+        badge_color: 'blue'
+    },
+    {
         page_key: 'hieu_qua_nv',
         page_name: 'Hiệu quả NV lũy kế',
         path: '/bao-cao-hieu-qua-nhan-vien',
@@ -679,6 +695,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_icon: '🎨',
         badge_text: '28 mẫu',
         badge_color: 'rose',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
+    {
+        page_key: 'in_bien_ban',
+        page_name: 'Biên Bản Các Loại',
+        path: '/in-an/bien-ban',
+        group_title: 'IN ẤN',
+        description: 'Tạo và in các mẫu biên bản nghiệp vụ tại ST',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 14.76,
+        badge_enabled: true,
+        badge_icon: '📑',
+        badge_text: '4 mẫu',
+        badge_color: 'blue',
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
@@ -1310,9 +1343,17 @@ function getLocalPermissions(): SystemPagePermission[] {
                     const allow_guest = item.allow_guest !== undefined && item.allow_guest !== null
                         ? Boolean(item.allow_guest)
                         : (defaultDef?.allow_guest ?? false);
+                    const allowed_stores = Array.isArray(item.allowed_stores)
+                        ? item.allowed_stores
+                        : defaultDef?.allowed_stores;
+                    const allowed_tiers = Array.isArray(item.allowed_tiers)
+                        ? (item.allowed_tiers as AccountTier[])
+                        : defaultDef?.allowed_tiers;
 
                     return {
                         ...item,
+                        allowed_stores,
+                        allowed_tiers,
                         order_index: Math.round(Number(item.order_index) || 1),
                         badge_enabled: cached ? (cached.badge_enabled !== false) : (item.badge_enabled ?? true),
                         badge_text: cached ? (cached.badge_text ?? item.badge_text) : (item.badge_text || ''),

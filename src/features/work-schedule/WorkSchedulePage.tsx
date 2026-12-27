@@ -714,13 +714,12 @@ export default function WorkSchedulePage() {
                                                     </td>
                                                     {SHIFT_DEFINITIONS.map(s => {
                                                         const entry = dayEntries.find(e => e.shift_number === s.shiftNumber);
-                                                        const admin = adminAssignments.find(
+                                                        const shiftAdmins = adminAssignments.filter(
                                                             a =>
                                                                 a.employee_id === emp.employee_id &&
                                                                 a.work_date === selectedDay &&
                                                                 a.shift_number === s.shiftNumber
                                                         );
-                                                        const roleMeta = admin ? ADMIN_ROLE_META[admin.admin_role] : null;
                                                         const isPartial = entry && Number(entry.hours) !== s.defaultHours;
 
                                                         return (
@@ -740,7 +739,9 @@ export default function WorkSchedulePage() {
                                                                         title={
                                                                             entry
                                                                                 ? `${entry.hours}h${isPartial ? ` (ca chuẩn ${s.defaultHours}h)` : ''} — Bấm để sửa ca & HC`
-                                                                                : 'Nghỉ ca — Bấm để chỉnh ca'
+                                                                                : shiftAdmins.length > 0
+                                                                                    ? `Nghỉ ca (${shiftAdmins.map(a => getAdminRoleDisplay(a.admin_role, a.note, true)).join(', ')}) — Bấm để chỉnh`
+                                                                                    : 'Nghỉ ca — Bấm để chỉnh ca / note RS'
                                                                         }
                                                                     >
                                                                         {entry ? (
@@ -749,19 +750,31 @@ export default function WorkSchedulePage() {
                                                                             <span className="text-[10px]">–</span>
                                                                         )}
                                                                     </button>
-                                                                    {entry && (roleMeta || canManage) && (
-                                                                        <button
-                                                                            type="button"
-                                                                            disabled={!canManage}
-                                                                            onClick={() => setEditingEmployeeDay(emp)}
-                                                                            className={`px-1 rounded text-[9px] font-bold border ${
-                                                                                roleMeta
-                                                                                    ? roleMeta.badgeClass
-                                                                                    : 'bg-white text-slate-400 border-slate-200 hover:text-slate-700'
-                                                                            }`}
-                                                                        >
-                                                                            {roleMeta && admin ? getAdminRoleDisplay(admin.admin_role, admin.note, true) : 'HC'}
-                                                                        </button>
+                                                                    {(shiftAdmins.length > 0 || (entry && canManage)) && (
+                                                                        <div className="flex flex-wrap justify-center gap-0.5 max-w-[74px]">
+                                                                            {shiftAdmins.length > 0 ? (
+                                                                                shiftAdmins.map(adm => (
+                                                                                    <button
+                                                                                        key={adm.admin_role}
+                                                                                        type="button"
+                                                                                        disabled={!canManage}
+                                                                                        onClick={() => setEditingEmployeeDay(emp)}
+                                                                                        className={`px-1 rounded text-[9px] font-bold border ${ADMIN_ROLE_META[adm.admin_role].badgeClass}`}
+                                                                                    >
+                                                                                        {getAdminRoleDisplay(adm.admin_role, adm.note, true)}
+                                                                                    </button>
+                                                                                ))
+                                                                            ) : (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    disabled={!canManage}
+                                                                                    onClick={() => setEditingEmployeeDay(emp)}
+                                                                                    className="px-1 rounded text-[9px] font-bold border bg-white text-slate-400 border-slate-200 hover:text-slate-700"
+                                                                                >
+                                                                                    HC
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
                                                                     )}
                                                                 </div>
                                                             </td>

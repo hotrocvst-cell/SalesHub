@@ -13,6 +13,7 @@ import FallingEffectsCanvas from '../theme/FallingEffectsCanvas';
 import FestiveLogoDecorator from '../theme/FestiveLogoDecorator';
 import FestiveSceneDecorations from '../theme/FestiveSceneDecorations';
 import ChristmasMusicPlayer from '../theme/ChristmasMusicPlayer';
+import TetMusicPlayer from '../theme/TetMusicPlayer';
 import ThemeConfigModal from '../../../features/admin-config/components/ThemeConfigModal';
 import {
     Store,
@@ -573,6 +574,9 @@ export default function MainLayout() {
 
             {/* TRÌNH PHÁT NHẠC NỀN PIANO GIÁNG SINH */}
             <ChristmasMusicPlayer />
+
+            {/* TRÌNH PHÁT NHẠC NỀN TẾT ÂM LỊCH */}
+            <TetMusicPlayer />
 
             {/* MODAL QUẢN TRỊ CHỦ ĐỀ GIAO DIỆN (CHỈ DÀNH CHO ADMIN) */}
             {isActualAdmin && (

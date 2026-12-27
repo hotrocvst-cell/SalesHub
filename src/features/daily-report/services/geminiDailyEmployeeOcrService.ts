@@ -300,7 +300,25 @@ export async function extractDailyEmployeeRevenueImagesBatch(
                     const straightVal = hasStraight ? cleanBiNumber(rawStraight) : null;
                     const qtyVal = hasQty ? cleanBiNumber(r.quantity) : null;
                     const loanVal = hasLoan ? cleanBiNumber(r.loanQd) : null;
-                    const retVal = hasRet ? cleanBiNumber(r.returnQd) : null;
+                    let retVal = hasRet ? cleanBiNumber(r.returnQd) : null;
+
+                    // 0. PHÁT HIỆN & SỬA LỖI AI LỆCH CỘT (GÁN NHẦM DT TRẢ GÓP QĐ SANG DT NHẬP TRẢ QĐ):
+                    // Trên bảng BI web/landscape có thêm cột "% TỈ TRỌNG" nằm trước "DT TRẢ THẲNG QĐ",
+                    // AI có thể đọc lệch sang phải khiến giá trị "DT TRẢ GÓP QĐ" bị rơi vào "returnQd".
+                    if (
+                        qdVal !== null &&
+                        qdVal > 0 &&
+                        straightVal !== null &&
+                        (instVal === null || instVal === 0) &&
+                        retVal !== null &&
+                        retVal > 0
+                    ) {
+                        const expectedInst = qdVal - straightVal - (loanVal || 0);
+                        if (expectedInst > 0 && Math.abs(retVal - expectedInst) <= 1.5) {
+                            instVal = retVal;
+                            retVal = 0;
+                        }
+                    }
 
                     // 1. PHÁT HIỆN & SỬA LỖI AI COPY NHẦM DOANH THU QĐ SANG DT TRẢ GÓP QĐ:
                     if (qdVal !== null && instVal !== null && qdVal > 0 && instVal === qdVal) {

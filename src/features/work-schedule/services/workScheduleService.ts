@@ -247,9 +247,16 @@ export function buildScheduleEntryId(storeName: string, workDate: string, employ
     return `${cleanStore}_${workDate}_${employeeId.trim()}_C${shiftNumber}`;
 }
 
-export function buildAdminAssignmentId(storeName: string, workDate: string, employeeId: string, shiftNumber: ShiftNumber): string {
+export function buildAdminAssignmentId(
+    storeName: string,
+    workDate: string,
+    employeeId: string,
+    shiftNumber: ShiftNumber,
+    adminRole?: AdminTaskRole
+): string {
     const cleanStore = storeName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'ST';
-    return `ADM_${cleanStore}_${workDate}_${employeeId.trim()}_C${shiftNumber}`;
+    const roleSuffix = adminRole ? `_${adminRole}` : '';
+    return `ADM_${cleanStore}_${workDate}_${employeeId.trim()}_C${shiftNumber}${roleSuffix}`;
 }
 
 // ==========================================
@@ -580,7 +587,7 @@ CREATE TABLE IF NOT EXISTS public.shift_admin_assignments (
     note TEXT,
     updated_by TEXT,
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE (store_name, work_date, shift_number, employee_id)
+    UNIQUE (store_name, work_date, shift_number, employee_id, admin_role)
 );
 
 ALTER TABLE public.shift_admin_assignments
@@ -588,6 +595,19 @@ ALTER TABLE public.shift_admin_assignments
 ALTER TABLE public.shift_admin_assignments
     ADD CONSTRAINT shift_admin_assignments_admin_role_check
     CHECK (admin_role IN ('KHO', 'THU_NGAN', 'ROADSHOW', 'KHAC'));
+
+-- Nâng cấp ràng buộc cho phép gán đồng thời nhiều nhiệm vụ (vd: Kho + Roadshow) trong cùng 1 ca
+ALTER TABLE public.shift_admin_assignments
+    DROP CONSTRAINT IF EXISTS shift_admin_assignments_store_name_work_date_shift_number_e_key;
+ALTER TABLE public.shift_admin_assignments
+    DROP CONSTRAINT IF EXISTS shift_admin_assignments_store_name_work_date_shift_number_em_key;
+ALTER TABLE public.shift_admin_assignments
+    DROP CONSTRAINT IF EXISTS shift_admin_assignments_store_name_work_date_shift_number_key;
+ALTER TABLE public.shift_admin_assignments
+    DROP CONSTRAINT IF EXISTS shift_admin_assignments_unique_role;
+ALTER TABLE public.shift_admin_assignments
+    ADD CONSTRAINT shift_admin_assignments_unique_role
+    UNIQUE (store_name, work_date, shift_number, employee_id, admin_role);
 
 CREATE INDEX IF NOT EXISTS idx_shift_admin_store_date ON public.shift_admin_assignments (store_name, work_date);
 
@@ -627,6 +647,17 @@ function writeLocalArray<T>(key: string, data: T[]) {
 function isTableMissingError(error: { code?: string; message?: string } | null): boolean {
     if (!error) return false;
     return error.code === 'PGRST205' || /could not find the table/i.test(error.message || '');
+}
+
+function formatShiftAdminSaveError(error: { code?: string; message?: string } | null): string {
+    const msg = error?.message || '';
+    if (error?.code === '23514' || /shift_admin_assignments_admin_role_check/i.test(msg)) {
+        return "Bảng shift_admin_assignments trên Supabase chưa cho phép giá trị 'ROADSHOW'. Admin vui lòng mở nút SQL và chạy lệnh cập nhật ràng buộc CHECK admin_role.";
+    }
+    if (error?.code === '42P10' || /no unique or exclusion constraint/i.test(msg)) {
+        return 'Bảng shift_admin_assignments trên Supabase chưa cập nhật ràng buộc UNIQUE (..., admin_role) để hỗ trợ gán song song Hành chính + Roadshow. Admin vui lòng mở nút SQL và chạy lệnh migration.';
+    }
+    return msg || 'Lỗi lưu phân công hành chính lên Supabase.';
 }
 
 export interface FetchScheduleResult {
@@ -702,7 +733,7 @@ export async function fetchSchedulesInRange(
                 item.work_date <= endDate &&
                 matchesAnyStore(item.store_name, storeNames, knownStores)
         ),
-        item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}`,
+        item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}__${item.admin_role}`,
         storeNames
     );
 
@@ -745,7 +776,7 @@ export async function fetchSchedulesInRange(
             ((adminRes.data || []) as ShiftAdminAssignment[]).filter(item =>
                 matchesAnyStore(item.store_name, storeNames, knownStores)
             ),
-            item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}`,
+            item => `${item.work_date}__${item.shift_number}__${String(item.employee_id).trim()}__${item.admin_role}`,
             storeNames
         );
 
@@ -881,17 +912,18 @@ export async function toggleEmployeeShift(
  */
 export async function saveShiftAdminAssignment(
     assignment: ShiftAdminAssignment | null,
-    targetKey: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string }
+    targetKey: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string; admin_role?: AdminTaskRole }
 ): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
-    const cached = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(
-        item =>
-            !(
-                item.store_name === targetKey.store_name &&
-                item.work_date === targetKey.work_date &&
-                item.shift_number === targetKey.shift_number &&
-                item.employee_id === targetKey.employee_id
-            )
-    );
+    const cached = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(item => {
+        const sameShift =
+            item.store_name === targetKey.store_name &&
+            item.work_date === targetKey.work_date &&
+            item.shift_number === targetKey.shift_number &&
+            item.employee_id === targetKey.employee_id;
+        if (!sameShift) return true;
+        if (targetKey.admin_role) return item.admin_role !== targetKey.admin_role;
+        return false;
+    });
     if (assignment) {
         cached.push(assignment);
     }
@@ -901,23 +933,27 @@ export async function saveShiftAdminAssignment(
         if (assignment) {
             const { error } = await supabase
                 .from('shift_admin_assignments')
-                .upsert(assignment, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+                .upsert(assignment, { onConflict: 'store_name,work_date,shift_number,employee_id,admin_role' });
             if (isTableMissingError(error)) return { success: false, tableReady: false };
             if (error) throw error;
         } else {
-            const { error } = await supabase
+            let delQuery = supabase
                 .from('shift_admin_assignments')
                 .delete()
                 .eq('store_name', targetKey.store_name)
                 .eq('work_date', targetKey.work_date)
                 .eq('shift_number', targetKey.shift_number)
                 .eq('employee_id', targetKey.employee_id);
+            if (targetKey.admin_role) {
+                delQuery = delQuery.eq('admin_role', targetKey.admin_role);
+            }
+            const { error } = await delQuery;
             if (isTableMissingError(error)) return { success: false, tableReady: false };
             if (error) throw error;
         }
         return { success: true, tableReady: true };
     } catch (err: any) {
-        return { success: false, tableReady: true, error: err?.message };
+        return { success: false, tableReady: true, error: formatShiftAdminSaveError(err) };
     }
 }
 
@@ -926,18 +962,26 @@ export async function saveShiftAdminAssignment(
  */
 export async function saveBatchShiftAdminAssignments(
     assignments: ShiftAdminAssignment[],
-    deleteTargets: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string }[]
+    deleteTargets: { store_name: string; work_date: string; shift_number: ShiftNumber; employee_id: string; admin_role?: AdminTaskRole }[]
 ): Promise<{ success: boolean; tableReady: boolean; error?: string }> {
-    const deleteKeySet = new Set(
-        deleteTargets.map(t => `${t.store_name}__${t.work_date}__${t.shift_number}__${t.employee_id}`)
+    const deleteAllKeySet = new Set(
+        deleteTargets
+            .filter(t => !t.admin_role)
+            .map(t => `${t.store_name}__${t.work_date}__${t.shift_number}__${t.employee_id}`)
     );
-    const upsertKeySet = new Set(
-        assignments.map(a => `${a.store_name}__${a.work_date}__${a.shift_number}__${a.employee_id}`)
+    const deleteRoleKeySet = new Set(
+        deleteTargets
+            .filter(t => Boolean(t.admin_role))
+            .map(t => `${t.store_name}__${t.work_date}__${t.shift_number}__${t.employee_id}__${t.admin_role}`)
+    );
+    const upsertRoleKeySet = new Set(
+        assignments.map(a => `${a.store_name}__${a.work_date}__${a.shift_number}__${a.employee_id}__${a.admin_role}`)
     );
 
     const cached = readLocalArray<ShiftAdminAssignment>(LS_ADMIN_ROLES_KEY).filter(item => {
-        const k = `${item.store_name}__${item.work_date}__${item.shift_number}__${item.employee_id}`;
-        return !deleteKeySet.has(k) && !upsertKeySet.has(k);
+        const shiftKey = `${item.store_name}__${item.work_date}__${item.shift_number}__${item.employee_id}`;
+        const roleKey = `${shiftKey}__${item.admin_role}`;
+        return !deleteAllKeySet.has(shiftKey) && !deleteRoleKeySet.has(roleKey) && !upsertRoleKeySet.has(roleKey);
     });
     cached.push(...assignments);
     writeLocalArray(LS_ADMIN_ROLES_KEY, cached);
@@ -945,13 +989,17 @@ export async function saveBatchShiftAdminAssignments(
     try {
         if (deleteTargets.length > 0) {
             for (const target of deleteTargets) {
-                const { error } = await supabase
+                let delQuery = supabase
                     .from('shift_admin_assignments')
                     .delete()
                     .eq('store_name', target.store_name)
                     .eq('work_date', target.work_date)
                     .eq('shift_number', target.shift_number)
                     .eq('employee_id', target.employee_id);
+                if (target.admin_role) {
+                    delQuery = delQuery.eq('admin_role', target.admin_role);
+                }
+                const { error } = await delQuery;
                 if (isTableMissingError(error)) return { success: false, tableReady: false };
                 if (error) throw error;
             }
@@ -962,7 +1010,7 @@ export async function saveBatchShiftAdminAssignments(
                 const chunk = assignments.slice(i, i + 200);
                 const { error } = await supabase
                     .from('shift_admin_assignments')
-                    .upsert(chunk, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+                    .upsert(chunk, { onConflict: 'store_name,work_date,shift_number,employee_id,admin_role' });
                 if (isTableMissingError(error)) return { success: false, tableReady: false };
                 if (error) throw error;
             }
@@ -970,7 +1018,7 @@ export async function saveBatchShiftAdminAssignments(
 
         return { success: true, tableReady: true };
     } catch (err: any) {
-        return { success: false, tableReady: true, error: err?.message };
+        return { success: false, tableReady: true, error: formatShiftAdminSaveError(err) };
     }
 }
 
@@ -978,12 +1026,12 @@ export interface DayShiftEditItem {
     shiftNumber: ShiftNumber;
     isWorking: boolean;
     hours: number;
-    adminRole: AdminTaskRole | null;
+    adminRoles: AdminTaskRole[];
     adminNote?: string;
 }
 
 /**
- * Lưu đồng bộ toàn bộ 6 ca (giờ công + Hành chính) của 1 nhân viên trong 1 ngày
+ * Lưu đồng bộ toàn bộ 6 ca (giờ công + Hành chính/Roadshow, hỗ trợ cả ca nghỉ & gán song song nhiều nhiệm vụ)
  */
 export async function saveEmployeeDayShifts(params: {
     storeName: string;
@@ -1016,22 +1064,24 @@ export async function saveEmployeeDayShifts(params: {
                 updated_by: updatedBy,
                 updated_at: nowIso
             });
-
-            if (item.adminRole) {
-                upsertsAdmin.push({
-                    id: buildAdminAssignmentId(storeName, workDate, employeeId, item.shiftNumber),
-                    store_name: storeName,
-                    work_date: workDate,
-                    shift_number: item.shiftNumber,
-                    employee_id: employeeId,
-                    employee_name: employeeName,
-                    admin_role: item.adminRole,
-                    note: item.adminRole === 'KHAC' ? (item.adminNote?.trim() || undefined) : undefined,
-                    updated_by: updatedBy,
-                    updated_at: nowIso
-                });
-            }
         }
+
+        // Luôn lưu nhiệm vụ Hành chính / Roadshow kể cả khi nhân viên KHÔNG có ca làm việc (vd: Ca 1 nghỉ nhưng tham gia RS)
+        const uniqueRoles = Array.from(new Set(item.adminRoles || []));
+        uniqueRoles.forEach(role => {
+            upsertsAdmin.push({
+                id: buildAdminAssignmentId(storeName, workDate, employeeId, item.shiftNumber, role),
+                store_name: storeName,
+                work_date: workDate,
+                shift_number: item.shiftNumber,
+                employee_id: employeeId,
+                employee_name: employeeName,
+                admin_role: role,
+                note: role === 'KHAC' ? (item.adminNote?.trim() || undefined) : undefined,
+                updated_by: updatedBy,
+                updated_at: nowIso
+            });
+        });
     });
 
     // Cập nhật LocalStorage cache trước
@@ -1048,15 +1098,7 @@ export async function saveEmployeeDayShifts(params: {
     writeLocalArray(LS_ADMIN_ROLES_KEY, cachedAdmin);
 
     try {
-        const { error: delSchedErr } = await supabase
-            .from('work_schedules')
-            .delete()
-            .eq('store_name', storeName)
-            .eq('work_date', workDate)
-            .eq('employee_id', employeeId);
-        if (isTableMissingError(delSchedErr)) return { success: false, tableReady: false };
-        if (delSchedErr) throw delSchedErr;
-
+        // 1. Upsert lịch làm việc & phân công HC trước để tránh mất dữ liệu cũ nếu có lỗi ràng buộc/mạng
         if (upsertsSched.length > 0) {
             const { error: insSchedErr } = await supabase
                 .from('work_schedules')
@@ -1065,26 +1107,59 @@ export async function saveEmployeeDayShifts(params: {
             if (insSchedErr) throw insSchedErr;
         }
 
-        const { error: delAdminErr } = await supabase
-            .from('shift_admin_assignments')
-            .delete()
-            .eq('store_name', storeName)
-            .eq('work_date', workDate)
-            .eq('employee_id', employeeId);
-        if (isTableMissingError(delAdminErr)) return { success: false, tableReady: false };
-        if (delAdminErr) throw delAdminErr;
-
         if (upsertsAdmin.length > 0) {
             const { error: insAdminErr } = await supabase
                 .from('shift_admin_assignments')
-                .upsert(upsertsAdmin, { onConflict: 'store_name,work_date,shift_number,employee_id' });
+                .upsert(upsertsAdmin, { onConflict: 'store_name,work_date,shift_number,employee_id,admin_role' });
             if (isTableMissingError(insAdminErr)) return { success: false, tableReady: false };
             if (insAdminErr) throw insAdminErr;
         }
 
+        // 2. Sau khi upsert thành công mới xóa các ca không còn được chọn
+        const keptSchedShifts = upsertsSched.map(s => s.shift_number);
+        let delSchedQuery = supabase
+            .from('work_schedules')
+            .delete()
+            .eq('store_name', storeName)
+            .eq('work_date', workDate)
+            .eq('employee_id', employeeId);
+        if (keptSchedShifts.length > 0) {
+            delSchedQuery = delSchedQuery.not('shift_number', 'in', `(${keptSchedShifts.join(',')})`);
+        }
+        const { error: delSchedErr } = await delSchedQuery;
+        if (isTableMissingError(delSchedErr)) return { success: false, tableReady: false };
+        if (delSchedErr) throw delSchedErr;
+
+        // Xóa chính xác các (shift_number, admin_role) đã bị gỡ bỏ
+        const { data: existingAdminRows, error: fetchAdminErr } = await supabase
+            .from('shift_admin_assignments')
+            .select('shift_number, admin_role')
+            .eq('store_name', storeName)
+            .eq('work_date', workDate)
+            .eq('employee_id', employeeId);
+        if (isTableMissingError(fetchAdminErr)) return { success: false, tableReady: false };
+        if (fetchAdminErr) throw fetchAdminErr;
+
+        const keptAdminKeySet = new Set(upsertsAdmin.map(a => `${a.shift_number}__${a.admin_role}`));
+        const obsoleteAdmins = (existingAdminRows || []).filter(
+            r => !keptAdminKeySet.has(`${r.shift_number}__${r.admin_role}`)
+        );
+        for (const obs of obsoleteAdmins) {
+            const { error: delOneErr } = await supabase
+                .from('shift_admin_assignments')
+                .delete()
+                .eq('store_name', storeName)
+                .eq('work_date', workDate)
+                .eq('employee_id', employeeId)
+                .eq('shift_number', obs.shift_number)
+                .eq('admin_role', obs.admin_role);
+            if (isTableMissingError(delOneErr)) return { success: false, tableReady: false };
+            if (delOneErr) throw delOneErr;
+        }
+
         return { success: true, tableReady: true };
     } catch (err: any) {
-        return { success: false, tableReady: true, error: err?.message };
+        return { success: false, tableReady: true, error: formatShiftAdminSaveError(err) };
     }
 }
 

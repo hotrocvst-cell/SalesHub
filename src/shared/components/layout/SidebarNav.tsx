@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import { usePermissions } from '../../contexts/PermissionContext';
 import { getBadgeStyles, getBadgeDotColor } from '../../../core/lib/badgeConfig';
 import { removeVietnameseTones } from '../../../shared/utils/exportImage';
@@ -501,6 +502,7 @@ interface Props {
 
 export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick }: Props) {
     const location = useLocation();
+    const { isAdmin } = useAuth();
     const { canAccessPage, permissions } = usePermissions();
     const [searchQuery, setSearchQuery] = useState('');
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -622,10 +624,14 @@ export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick 
                 return;
             }
 
-            // Kiểm tra quyền truy cập
-            if (!canAccessPage(path).allowed) return;
-
             const perm = permMap.get(path);
+            // Không hiển thị các trang chưa khai báo phân quyền cho tài khoản không phải Admin (fail-closed)
+            if (path !== '/' && !perm && !isAdmin) return;
+
+            // Kiểm tra quyền truy cập theo trạng thái bật/tắt, bộ phận/vai trò, siêu thị và hạng tài khoản
+            const access = canAccessPage(path);
+            if (!access.allowed) return;
+
             const staticItem = staticItemMap.get(path);
 
             const name = perm?.page_name || staticItem?.name || path;
@@ -707,7 +713,7 @@ export default function SidebarNav({ isCollapsed, onToggleCollapse, onItemClick 
             if (!b.groupTitle) return 1;
             return a.minGroupOrder - b.minGroupOrder;
         });
-    }, [canAccessPage, permissions]);
+    }, [canAccessPage, permissions, isAdmin]);
 
     // Đếm số lượng group có groupTitle dạng xổ con mà user có quyền truy cập
     const permittedGroupTitlesCount = useMemo(() => {

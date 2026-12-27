@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, Clock } from 'lucide-react';
+import { X, Package, Wallet, Briefcase, Megaphone, Trash2, Check, Loader2, Clock, AlertTriangle } from 'lucide-react';
 import { cleanEmployeeName, getShortenedEmployeeName } from '../../../core/lib/formatters';
 import {
     SHIFT_DEFINITIONS,
@@ -41,13 +41,14 @@ export default function EmployeeDayEditorModal({
     const [items, setItems] = useState<DayShiftEditItem[]>(() => {
         return SHIFT_DEFINITIONS.map(def => {
             const foundSched = daySchedules.find(s => s.shift_number === def.shiftNumber);
-            const foundAdmin = dayAdmins.find(a => a.shift_number === def.shiftNumber);
+            const foundAdmins = dayAdmins.filter(a => a.shift_number === def.shiftNumber);
+            const khacAdmin = foundAdmins.find(a => a.admin_role === 'KHAC');
             return {
                 shiftNumber: def.shiftNumber,
                 isWorking: Boolean(foundSched),
                 hours: foundSched ? Number(foundSched.hours) : def.defaultHours,
-                adminRole: foundAdmin ? foundAdmin.admin_role : null,
-                adminNote: foundAdmin?.note || ''
+                adminRoles: Array.from(new Set(foundAdmins.map(a => a.admin_role))),
+                adminNote: khacAdmin?.note || ''
             };
         });
     });
@@ -57,11 +58,16 @@ export default function EmployeeDayEditorModal({
         return existingKhac?.note?.trim() || '';
     });
 
-    // Các ca đang được tick chọn để gán/gỡ HC hàng loạt (mặc định tick sẵn các ca đang đi làm)
-    const [hcTargetShifts, setHcTargetShifts] = useState<ShiftNumber[]>(() =>
-        daySchedules.map(s => s.shift_number)
-    );
+    // Cho phép tick cả ca nghỉ (vd: Ca 1 nghỉ nhưng tham gia Roadshow)
+    const [hcTargetShifts, setHcTargetShifts] = useState<ShiftNumber[]>(() => {
+        const activeOrAssigned = new Set<ShiftNumber>([
+            ...daySchedules.map(s => s.shift_number),
+            ...dayAdmins.map(a => a.shift_number)
+        ]);
+        return Array.from(activeOrAssigned).sort();
+    });
     const [isSaving, setIsSaving] = useState<boolean>(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     const totalHours = useMemo(
         () => items.reduce((sum, it) => sum + (it.isWorking ? Number(it.hours || 0) : 0), 0),
@@ -79,8 +85,7 @@ export default function EmployeeDayEditorModal({
                 return {
                     ...it,
                     isWorking: nextWorking,
-                    hours: nextWorking ? (it.hours > 0 ? it.hours : def?.defaultHours || 3) : it.hours,
-                    adminRole: nextWorking ? it.adminRole : null
+                    hours: nextWorking ? (it.hours > 0 ? it.hours : def?.defaultHours || 3) : it.hours
                 };
             })
         );
@@ -105,31 +110,50 @@ export default function EmployeeDayEditorModal({
     const applyHcToTargets = (role: AdminTaskRole | null, scope: 'all_working' | 'ticked') => {
         setItems(prev =>
             prev.map(it => {
-                if (!it.isWorking) return { ...it, adminRole: null, adminNote: '' };
-                if (scope === 'all_working' || hcTargetShifts.includes(it.shiftNumber)) {
-                    return {
-                        ...it,
-                        adminRole: role,
-                        adminNote: role === 'KHAC' ? customKhacName.trim() : ''
-                    };
+                const targeted = scope === 'all_working' ? it.isWorking : hcTargetShifts.includes(it.shiftNumber);
+                if (!targeted) return it;
+                if (role === null) {
+                    return { ...it, adminRoles: [], adminNote: '' };
                 }
-                return it;
+                const nextRoles = it.adminRoles.includes(role)
+                    ? it.adminRoles
+                    : [...it.adminRoles, role];
+                return {
+                    ...it,
+                    adminRoles: nextRoles,
+                    adminNote: role === 'KHAC' ? customKhacName.trim() : it.adminNote
+                };
             })
+        );
+    };
+
+    const removeSingleRoleFromShift = (shiftNumber: ShiftNumber, role: AdminTaskRole) => {
+        setItems(prev =>
+            prev.map(it =>
+                it.shiftNumber === shiftNumber
+                    ? {
+                        ...it,
+                        adminRoles: it.adminRoles.filter(r => r !== role),
+                        adminNote: role === 'KHAC' ? '' : it.adminNote
+                    }
+                    : it
+            )
         );
     };
 
     const handleCustomKhacChange = (val: string) => {
         setCustomKhacName(val);
         setItems(prev =>
-            prev.map(it => (it.adminRole === 'KHAC' ? { ...it, adminNote: val.trim() } : it))
+            prev.map(it => (it.adminRoles.includes('KHAC') ? { ...it, adminNote: val.trim() } : it))
         );
     };
 
     const handleSave = async () => {
         if (isSaving) return;
         setIsSaving(true);
+        setErrorMsg(null);
         try {
-            await saveEmployeeDayShifts({
+            const res = await saveEmployeeDayShifts({
                 storeName,
                 weekStartDate,
                 workDate,
@@ -139,6 +163,14 @@ export default function EmployeeDayEditorModal({
                 shifts: items,
                 updatedBy
             });
+            if (!res.success) {
+                setErrorMsg(
+                    !res.tableReady
+                        ? 'Chưa tạo bảng lịch làm việc / hành chính trên Supabase.'
+                        : (res.error || 'Không thể lưu thay đổi ca làm việc lên Supabase.')
+                );
+                return;
+            }
             onSaved();
             onClose();
         } finally {
@@ -293,12 +325,11 @@ export default function EmployeeDayEditorModal({
                         </div>
                     </div>
 
-                    {/* Danh sách 6 ca: Bật/tắt ca, chỉnh giờ công, tick HC */}
+                    {/* Danh sách 6 ca: Bật/tắt ca, chỉnh giờ công, tick gán nhiều vai trò (kể cả ca nghỉ) */}
                     <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
                         {SHIFT_DEFINITIONS.map(def => {
                             const item = items.find(i => i.shiftNumber === def.shiftNumber)!;
                             const isTickedForHc = hcTargetShifts.includes(def.shiftNumber);
-                            const roleMeta = item.adminRole ? ADMIN_ROLE_META[item.adminRole] : null;
                             const isPartial = item.isWorking && item.hours !== def.defaultHours;
 
                             return (
@@ -308,15 +339,14 @@ export default function EmployeeDayEditorModal({
                                         item.isWorking ? 'bg-white' : 'bg-slate-50/70'
                                     }`}
                                 >
-                                    {/* Bên trái: Tick HC + Toggle Ca */}
+                                    {/* Bên trái: Tick HC/RS (cho phép cả ca nghỉ) + Toggle Ca */}
                                     <div className="flex items-center gap-2">
                                         <input
                                             type="checkbox"
-                                            disabled={!item.isWorking}
-                                            checked={item.isWorking && isTickedForHc}
+                                            checked={isTickedForHc}
                                             onChange={() => toggleHcTarget(def.shiftNumber)}
-                                            title="Chọn ca này để gán/gỡ Hành chính"
-                                            className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 disabled:opacity-30"
+                                            title="Chọn ca này để gán/gỡ Hành chính hoặc Roadshow (kể cả ca nghỉ)"
+                                            className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                                         />
                                         <button
                                             type="button"
@@ -334,56 +364,72 @@ export default function EmployeeDayEditorModal({
                                         </button>
                                     </div>
 
-                                    {/* Bên phải: Badge HC + Chỉnh giờ công */}
-                                    {item.isWorking ? (
-                                        <div className="flex items-center gap-1.5 ml-auto">
-                                            {roleMeta && (
-                                                <span
-                                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${roleMeta.badgeClass}`}
+                                    {/* Bên phải: Các badge vai trò (bấm × để gỡ từng cái) + Chỉnh giờ công */}
+                                    <div className="flex items-center gap-1.5 ml-auto flex-wrap justify-end">
+                                        {item.adminRoles.map(role => {
+                                            const meta = ADMIN_ROLE_META[role];
+                                            return (
+                                                <button
+                                                    key={role}
+                                                    type="button"
+                                                    onClick={() => removeSingleRoleFromShift(def.shiftNumber, role)}
+                                                    title={`Bấm để gỡ ${getAdminRoleDisplay(role, item.adminNote, false)}`}
+                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold hover:opacity-80 ${meta.badgeClass}`}
                                                 >
-                                                    {getAdminRoleDisplay(item.adminRole!, item.adminNote, true)}
-                                                </span>
-                                            )}
+                                                    <span>{getAdminRoleDisplay(role, item.adminNote, true)}</span>
+                                                    <span aria-hidden="true">×</span>
+                                                </button>
+                                            );
+                                        })}
 
-                                            <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 overflow-hidden">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => updateHours(def.shiftNumber, item.hours - 0.5)}
-                                                    className="px-2 py-1 hover:bg-slate-200 font-bold text-slate-700"
-                                                    title="Giảm 0.5 giờ"
-                                                >
-                                                    -
-                                                </button>
-                                                <input
-                                                    type="number"
-                                                    step="0.5"
-                                                    min="0.5"
-                                                    max="8"
-                                                    value={item.hours}
-                                                    onChange={e => updateHours(def.shiftNumber, Number(e.target.value))}
-                                                    aria-label={`Số giờ công ${def.label}`}
-                                                    className={`w-11 text-center font-mono font-bold text-xs py-1 bg-white focus:outline-none tabular-nums ${
-                                                        isPartial ? 'text-amber-700' : 'text-slate-900'
-                                                    }`}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => updateHours(def.shiftNumber, item.hours + 0.5)}
-                                                    className="px-2 py-1 hover:bg-slate-200 font-bold text-slate-700"
-                                                    title="Tăng 0.5 giờ"
-                                                >
-                                                    +
-                                                </button>
+                                        {item.isWorking ? (
+                                            <div className="inline-flex items-center gap-1">
+                                                <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 overflow-hidden">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateHours(def.shiftNumber, item.hours - 0.5)}
+                                                        className="px-2 py-1 hover:bg-slate-200 font-bold text-slate-700"
+                                                        title="Giảm 0.5 giờ"
+                                                    >
+                                                        -
+                                                    </button>
+                                                    <input
+                                                        type="number"
+                                                        step="0.5"
+                                                        min="0.5"
+                                                        max="8"
+                                                        value={item.hours}
+                                                        onChange={e => updateHours(def.shiftNumber, Number(e.target.value))}
+                                                        aria-label={`Số giờ công ${def.label}`}
+                                                        className={`w-11 text-center font-mono font-bold text-xs py-1 bg-white focus:outline-none tabular-nums ${
+                                                            isPartial ? 'text-amber-700' : 'text-slate-900'
+                                                        }`}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateHours(def.shiftNumber, item.hours + 0.5)}
+                                                        className="px-2 py-1 hover:bg-slate-200 font-bold text-slate-700"
+                                                        title="Tăng 0.5 giờ"
+                                                    >
+                                                        +
+                                                    </button>
+                                                </div>
+                                                <span className="text-[11px] font-semibold text-slate-500">h</span>
                                             </div>
-                                            <span className="text-[11px] font-semibold text-slate-500">h</span>
-                                        </div>
-                                    ) : (
-                                        <span className="text-[11px] text-slate-400 ml-auto">Nghỉ ca</span>
-                                    )}
+                                        ) : (
+                                            <span className="text-[11px] text-slate-400">Nghỉ ca</span>
+                                        )}
+                                    </div>
                                 </div>
                             );
                         })}
                     </div>
+                    {errorMsg && (
+                        <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" aria-hidden="true" />
+                            <span>{errorMsg}</span>
+                        </div>
+                    )}
                 </div>
 
                 {/* Footer */}

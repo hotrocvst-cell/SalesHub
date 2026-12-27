@@ -337,7 +337,7 @@ export default function HeroGreetingStrip() {
                         ) : activeTheme === 'TET_LUNAR_NEW_YEAR' ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 text-[10px] font-black uppercase tracking-wider border border-amber-400/30">
                                 <Sparkles className="w-3 h-3 text-yellow-300 shrink-0" aria-hidden="true" />
-                                <span>🌸 Mừng Xuân Bính Ngọ • Đón Lộc Đầu Năm</span>
+                                <span>🌸 Mừng Xuân Đinh Mùi • Đón Lộc Đầu Năm</span>
                             </span>
                         ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 text-[10px] font-black uppercase tracking-wider border border-blue-400/30">

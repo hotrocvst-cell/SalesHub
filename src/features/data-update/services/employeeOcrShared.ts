@@ -82,7 +82,9 @@ export function buildRevenueQdOcrPrompt(options?: { includeDailyColumns?: boolea
      + TUYỆT ĐỐI KHÔNG copy giá trị của cột "DOANH THU QĐ" hoặc "DT TRẢ THẲNG QĐ" gán vào installmentQd!
    - quantity: Giá trị thuộc đúng cột "SỐ LƯỢNG" (nếu cột hiển thị trong ảnh, ngược lại trả về null).
    - loanQd: Giá trị thuộc đúng cột "DT QĐ KHOẢN VAY" (nếu cột hiển thị đầy đủ trong ảnh, ngược lại trả về null).
-   - returnQd: Giá trị thuộc đúng cột "DT NHẬP TRẢ QĐ" (nếu cột hiển thị đầy đủ trong ảnh, ngược lại trả về null).`
+   - returnQd: Giá trị thuộc đúng cột "DT NHẬP TRẢ QĐ" (nếu cột hiển thị đầy đủ trong ảnh, ngược lại trả về null).
+     + CHỈ lấy giá trị nằm thẳng bên dưới tiêu đề cột "DT NHẬP TRẢ QĐ" (thường ở bên phải cột "DT TRẢ GÓP QĐ" và thường là 0).
+     + TUYỆT ĐỐI KHÔNG lấy giá trị của cột "DT TRẢ GÓP QĐ" gán nhầm vào returnQd!`
         : `3. HƯỚNG DẪN BÓC TÁCH TỪNG CỘT SỐ LIỆU (Dấu phẩy ',' là phân cách hàng nghìn, đơn vị triệu đồng):
    - revenueQd: Giá trị thuộc đúng cột "DOANH THU QĐ" (Tổng doanh thu quy đổi).
      + Nếu ảnh cuộn ngang sang phải mà KHÔNG có cột "DOANH THU QĐ" (chỉ thấy các cột "DT TRẢ THẲNG QĐ", "DT TRẢ GÓP QĐ"...), BẮT BUỘC TRẢ VỀ: null.
@@ -113,22 +115,24 @@ export function buildRevenueQdOcrPrompt(options?: { includeDailyColumns?: boolea
 Bạn là chuyên gia phân tích dữ liệu kinh doanh bán lẻ từ ảnh chụp màn hình ứng dụng BI ("Doanh thu hợp nhất" - chế độ Lưới theo nhân viên).
 
 CẤU TRÚC BẢNG TRÊN ẢNH (Thứ tự các cột từ trái sang phải):
-1. Cột cố định bên trái: "NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI" chứa Họ tên nhân viên và dòng mã nhân viên bên dưới (ví dụ: "Nguyễn Thị Hồng Loan" / "id: 260732", "Vương Trà Mi" / "id: 245449").
-2. Các cột số liệu bên phải tùy thuộc vào vị trí cuộn ngang của người dùng:
-   [SỐ LƯỢNG] -> [DOANH THU QĐ] -> [DT QĐ KHOẢN VAY] -> [DT TRẢ THẲNG QĐ] -> [DT TRẢ GÓP QĐ] -> [DT NHẬP TRẢ QĐ] -> [% HIỆU QUẢ TRẢ GÓP].
+1. Cột cố định bên trái: "NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI" (có 2 dạng giao diện):
+   - Dạng Web/Desktop ngang: 1 dòng duy nhất gồm "+ <Mã NV> - <Họ và tên>" (ví dụ: "+ 267997 - Nguyễn Thùy Trang", "+ 4614 - Lê Quang Vinh", "+ 267357 - Trần Thị Tuyết Nga").
+   - Dạng Mobile lưới: 2 dòng gồm Họ tên phía trên và "id: <Mã NV>" bên dưới (ví dụ: "Nguyễn Thị Hồng Loan" / "id: 260732").
+2. Các cột số liệu bên phải (CHÚ Ý: Có thể có cột "% TỈ TRỌNG" nằm giữa "DT QĐ KHOẢN VAY" và "DT TRẢ THẲNG QĐ" — BỎ QUA cột "% TỈ TRỌNG", KHÔNG ĐƯỢC đếm lệch cột sang phải!):
+   [SỐ LƯỢNG] -> [DOANH THU QĐ] -> [DT QĐ KHOẢN VAY] -> [% TỈ TRỌNG (nếu có - bỏ qua)] -> [DT TRẢ THẲNG QĐ] -> [DT TRẢ GÓP QĐ] -> [DT NHẬP TRẢ QĐ] -> [% HIỆU QUẢ TRẢ GÓP] -> [HIỆU QUẢ DT QĐ (nếu có - bỏ qua)].
 
 QUAN HỆ TOÁN HỌC CỐT LÕI (BẮT BUỘC GHI NHỚ ĐỂ KHÔNG NHẦM CỘT):
-- "DOANH THU QĐ" là TỔNG DOANH THU (DOANH THU QĐ = DT TRẢ THẲNG QĐ + DT TRẢ GÓP QĐ + Khoản Vay nếu có).
-- "DT NHẬP TRẢ QĐ" chỉ là cột phụ tham khảo để lưu trữ & rà soát (giống như cột DT Trả Góp QĐ), KHÔNG cộng/trừ thêm vào "DOANH THU QĐ".
+- "DOANH THU QĐ" là TỔNG DOANH THU (DOANH THU QĐ ≈ DT TRẢ THẲNG QĐ + DT TRẢ GÓP QĐ + DT QĐ KHOẢN VAY; có thể chênh lệch ±1 do BI làm tròn số nguyên).
+- "DT NHẬP TRẢ QĐ" chỉ là cột phụ tham khảo nằm BÊN PHẢI cột "DT TRẢ GÓP QĐ" (thường là 0), KHÔNG cộng/trừ thêm vào "DOANH THU QĐ".
 - "DT TRẢ THẲNG QĐ" là phần doanh thu khách hàng trả tiền mặt/quẹt thẻ 100%.
-- "DT TRẢ GÓP QĐ" là phần doanh thu khách hàng mua trả chậm qua công ty tài chính.
-=> "DOANH THU QĐ" VÀ "DT TRẢ GÓP QĐ" LÀ 2 CỘT HOÀN TOÀN TÁCH BIỆT! Nếu DT Trả Thẳng > 0 thì DT Trả Góp chắc chắn KHÔNG THỂ bằng Doanh Thu QĐ.
+- "DT TRẢ GÓP QĐ" là phần doanh thu khách hàng mua trả chậm qua công ty tài chính (ví dụ: nếu DOANH THU QĐ = 50, DT TRẢ THẲNG QĐ = 2, DT QĐ KHOẢN VAY = 0, thì số 49 bên dưới tiêu đề "DT TRẢ GÓP QĐ" chính là installmentQd = 49, còn cột kế bên phải "DT NHẬP TRẢ QĐ" = 0 là returnQd = 0).
+=> BẮT BUỘC GIÓNG THẲNG TỪNG CON SỐ LÊN ĐÚNG TIÊU ĐỀ CỘT PHÍA TRÊN! KHÔNG NHẦM "DT TRẢ GÓP QĐ" SANG "DT NHẬP TRẢ QĐ" VÀ KHÔNG NHẦM "DOANH THU QĐ" SANG "DT TRẢ GÓP QĐ".
 
 YÊU CẦU TRÍCH XUẤT BẮT BUỘC:
-1. BỎ QUA HOÀN TOÀN các chữ mờ watermark in chéo trên ảnh ("26479 - Đào Bá Linh",...), dòng "Tổng", và dòng "online - Online - 18001060".
+1. BỎ QUA HOÀN TOÀN các chữ mờ watermark in chéo trên ảnh ("26479 Linh Đào Bá", "26479 - Đào Bá Linh",...), dòng "Tổng", và dòng "online - Online - 18001060". Khi watermark đè lên tiêu đề hoặc số liệu, hãy nhìn xuyên qua lớp watermark mờ để đọc đúng con số nằm thẳng hàng với tiêu đề cột.
 2. Nhận diện TẤT CẢ nhân viên xuất hiện trong ảnh qua:
-   - employeeId: Mã số sau chữ "id:" (ví dụ: "id: 260732" -> "260732", "id: 245449" -> "245449").
-   - fullName: Họ và tên đầy đủ phía trên "id:" (ghép lại nếu tên xuống 2 dòng, ví dụ "Nguyễn Thị Diệu Trâm").
+   - employeeId: Mã số sau chữ "id:" (mobile) HOẶC mã số trước dấu "-" (web, ví dụ: "+ 267997 - Nguyễn Thùy Trang" -> "267997").
+   - fullName: Họ và tên đầy đủ (loại bỏ dấu "+" và mã số ở đầu nếu có, ghép lại nếu tên xuống 2 dòng).
 ${metricsInstructions}
 4. THỜI GIAN CHỤP: Nếu thấy dòng "Cập nhật lúc: HH:mm:ss DD/MM/YYYY" ở phía trên ảnh, trích xuất vào "screenshotTimestamp".
 
