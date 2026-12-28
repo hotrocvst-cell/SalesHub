@@ -26,7 +26,10 @@ import {
     EyeOff,
     Edit3,
     Hash,
-    Copy
+    Copy,
+    Download,
+    Puzzle,
+    X
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../shared/contexts/AuthContext';
@@ -91,6 +94,7 @@ export default function VoucherAdminPage() {
 
     // Modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
+    const [isExtensionModalOpen, setIsExtensionModalOpen] = useState<boolean>(false);
     const [importPresetCodes, setImportPresetCodes] = useState<string[]>([]);
     const [isBulkCheckModalOpen, setIsBulkCheckModalOpen] = useState<boolean>(false);
     const [importPreset, setImportPreset] = useState<{
@@ -629,6 +633,16 @@ export default function VoucherAdminPage() {
 
                     <button
                         type="button"
+                        onClick={() => setIsExtensionModalOpen(true)}
+                        className="px-3 py-1.5 min-h-[34px] rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-black transition cursor-pointer shadow-sm flex items-center gap-1.5"
+                        title="Tải Chrome Extension SalesHub PMH Sync để tự động lấy mã từ Kho Tổng"
+                    >
+                        <Puzzle className="w-4 h-4 text-indigo-700" aria-hidden="true" />
+                        <span>Tải Extension PMH</span>
+                    </button>
+
+                    <button
+                        type="button"
                         onClick={() => setIsResetModalOpen(true)}
                         className="px-3 py-1.5 min-h-[34px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-black transition cursor-pointer shadow-sm flex items-center gap-1.5 border border-amber-500"
                     >
@@ -996,6 +1010,7 @@ export default function VoucherAdminPage() {
                 presetDenomination={importPreset?.denomination}
                 presetDescription={importPreset?.description}
                 presetCodes={importPresetCodes}
+                quickTopUpOnly={Boolean(importPreset?.campaignName)}
                 onSuccess={(added, dup, cloudWarning) => {
                     if (cloudWarning) {
                         showToast(`🎉 Đã nạp ${added} mã! ⚠️ ${cloudWarning}`);
@@ -1256,6 +1271,96 @@ export default function VoucherAdminPage() {
                 isAdmin={isAdmin}
                 onSuccess={handleRenameCampaignSuccess}
             />
+
+            {/* MODAL TẢI & HƯỚNG DẪN CÀI EXTENSION ĐỒNG BỘ PMH */}
+            {isExtensionModalOpen && createPortal(
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="pmh-extension-modal-title"
+                    className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm"
+                    onClick={() => setIsExtensionModalOpen(false)}
+                >
+                    <div
+                        className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="bg-indigo-700 px-5 py-4 text-white flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <Puzzle className="w-5 h-5 text-amber-300 shrink-0" aria-hidden="true" />
+                                <div>
+                                    <h3 id="pmh-extension-modal-title" className="font-black text-sm uppercase tracking-wide">
+                                        Extension Đồng Bộ PMH
+                                    </h3>
+                                    <p className="text-[11px] text-indigo-100">
+                                        Tự động lấy mã từ Kho Tổng Apps Script &amp; đẩy vào SalesHub
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsExtensionModalOpen(false)}
+                                aria-label="Đóng hộp thoại tải extension"
+                                className="p-1.5 rounded-xl hover:bg-indigo-800 text-white transition cursor-pointer"
+                            >
+                                <X className="w-5 h-5" aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs text-slate-800">
+                            <a
+                                href="/downloads/saleshub-pmh-sync.zip"
+                                download="saleshub-pmh-sync.zip"
+                                className="w-full py-3 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-sm transition shadow-md flex items-center justify-center gap-2"
+                            >
+                                <Download className="w-4 h-4" aria-hidden="true" />
+                                <span>Tải về saleshub-pmh-sync.zip (v1.0)</span>
+                            </a>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                                    <div className="font-black text-slate-900">1. Laptop (Chrome / Edge)</div>
+                                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-700 leading-snug">
+                                        <li>Giải nén file <code>.zip</code> vừa tải.</li>
+                                        <li>Mở <code>chrome://extensions/</code></li>
+                                        <li>Bật <strong>Developer mode</strong>.</li>
+                                        <li>Bấm <strong>Load unpacked</strong> → chọn thư mục vừa giải nén.</li>
+                                    </ol>
+                                </div>
+
+                                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                                    <div className="font-black text-slate-900">2. Android (Mises / Kiwi / Lemur)</div>
+                                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-700 leading-snug">
+                                        <li>Mở trình duyệt hỗ trợ extension.</li>
+                                        <li>Vào mục <strong>Extensions</strong> → bật <strong>Developer mode</strong>.</li>
+                                        <li>Chọn <strong>Load from .zip</strong> → chọn file vừa tải.</li>
+                                    </ol>
+                                </div>
+                            </div>
+
+                            <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-1 text-[11px] text-indigo-950">
+                                <div className="font-black">Cách dùng nhanh 3 bước:</div>
+                                <ol className="list-decimal list-inside space-y-0.5 leading-snug">
+                                    <li>Đăng nhập sẵn 1 lần ở tab <strong>Lấy Code PMH</strong>.</li>
+                                    <li>Trên SalesHub bấm <strong>Nạp Thêm</strong> ở dòng PMH cần nạp.</li>
+                                    <li>Mở extension → chọn loại PMH, số lượng → bấm <strong>Lấy &amp; Đẩy Thẳng Vào SalesHub</strong>.</li>
+                                </ol>
+                            </div>
+                        </div>
+
+                        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+                            <button
+                                type="button"
+                                onClick={() => setIsExtensionModalOpen(false)}
+                                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                            >
+                                Đóng
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
         </div>
     );
 }

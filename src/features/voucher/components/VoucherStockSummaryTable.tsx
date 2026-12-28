@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
     PackageCheck,
     AlertTriangle,
@@ -58,6 +59,28 @@ export default function VoucherStockSummaryTable({
     // Bộ lọc xem theo chương trình
     const [selectedCampaign, setSelectedCampaign] = useState<string>('ALL');
     // Bộ lọc trạng thái: mặc định hiển thị Cần nạp gấp và Sắp hết (NEED_ATTENTION)
+    const [openMenu, setOpenMenu] = useState<{
+        key: string;
+        top: number;
+        left: number;
+        item: VoucherStockForecast;
+    } | null>(null);
+
+    useEffect(() => {
+        if (!openMenu) return;
+        const closeMenu = () => setOpenMenu(null);
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') closeMenu();
+        };
+        window.addEventListener('scroll', closeMenu, true);
+        window.addEventListener('resize', closeMenu);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            window.removeEventListener('scroll', closeMenu, true);
+            window.removeEventListener('resize', closeMenu);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [openMenu]);
     const [filterAlert, setFilterAlert] = useState<'NEED_ATTENTION' | 'SAFE' | 'ENDED' | 'EXPIRED' | 'ALL'>('NEED_ATTENTION');
     const [searchKeyword, setSearchKeyword] = useState<string>('');
 
@@ -418,10 +441,10 @@ export default function VoucherStockSummaryTable({
                                     <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Tổng Kho</th>
                                     <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Đã Cấp</th>
                                     <th className="py-2.5 px-2 text-right whitespace-nowrap">Còn Lại</th>
+                                    <th className="py-2.5 px-2 text-center whitespace-nowrap" style={{ minWidth: '132px' }}>Thao Tác</th>
                                     <th className="py-2.5 px-2 text-center whitespace-nowrap" style={{ width: '98px' }}>TB/Ngày</th>
                                     <th className="py-2.5 px-2 text-center whitespace-nowrap" style={{ width: '96px' }}>Dự Báo Còn</th>
                                     <th className="py-2.5 px-2 text-center whitespace-nowrap">Tình Trạng</th>
-                                    <th className="py-2.5 px-2 text-right" style={{ minWidth: '148px' }}>Thao Tác</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -466,10 +489,18 @@ export default function VoucherStockSummaryTable({
                                         const isCritical = !isEnded && !isReusable && item.alertLevel === 'CRITICAL';
                                         const isWarning = !isEnded && !isReusable && item.alertLevel === 'WARNING';
                                         const percentAvailable = item.total > 0 ? Math.round((item.available / item.total) * 100) : 0;
+                                        const rowKey = `${item.campaign_name}_${item.program_code || ''}_${item.denomination}_${item.discount_percent || 0}`;
+                                        const hasEditActions = Boolean(
+                                            (onToggleQuotaPolicy && !isReusable) ||
+                                            onToggleCampaignEndStatus ||
+                                            onToggleCampaignHiddenStatus ||
+                                            onOpenRenameCampaignModal ||
+                                            (onDeleteCampaign && (isEnded || item.alertLevel === 'ENDED' || item.available === 0))
+                                        );
 
                                         return (
                                             <tr
-                                                key={`${item.campaign_name}_${item.program_code || ''}_${item.denomination}_${item.discount_percent || 0}`}
+                                                key={rowKey}
                                                 className={`hover:bg-slate-50/80 transition ${isEnded
                                                     ? 'bg-slate-100/60 opacity-85'
                                                     : isOutOfStock
@@ -597,6 +628,57 @@ export default function VoucherStockSummaryTable({
                                                     )}
                                                 </td>
 
+                                                {/* Thao Tác Nhanh: Đặt ngay sau "Còn Lại" gồm "Nạp Thêm" & dropdown "Sửa" */}
+                                                <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                                                    <div className="inline-flex items-center justify-center gap-1">
+                                                        {onOpenImportModalWithPreset && !isEnded && !isReusable && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => onOpenImportModalWithPreset(item.campaign_name, item.denomination, item.description, item.program_code)}
+                                                                className={`px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] whitespace-nowrap ${isOutOfStock || isCritical
+                                                                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                                                    }`}
+                                                                title={`Nạp thêm mã cho chương trình "${item.campaign_name}" (${discountLabel})`}
+                                                            >
+                                                                <Plus className="w-3 h-3" aria-hidden="true" />
+                                                                <span>Nạp Thêm</span>
+                                                            </button>
+                                                        )}
+
+                                                        {hasEditActions && (
+                                                            <button
+                                                                type="button"
+                                                                aria-haspopup="menu"
+                                                                aria-expanded={openMenu?.key === rowKey}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (openMenu?.key === rowKey) {
+                                                                        setOpenMenu(null);
+                                                                        return;
+                                                                    }
+                                                                    const rect = e.currentTarget.getBoundingClientRect();
+                                                                    const menuWidth = 192;
+                                                                    const estimatedHeight = 230;
+                                                                    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+                                                                    const openUpward = rect.bottom + estimatedHeight > window.innerHeight && rect.top > estimatedHeight;
+                                                                    const top = openUpward ? rect.top - 6 : rect.bottom + 6;
+                                                                    setOpenMenu({ key: rowKey, top, left, item });
+                                                                }}
+                                                                className={`px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-0.5 shadow-sm active:scale-[0.98] whitespace-nowrap border ${
+                                                                    openMenu?.key === rowKey
+                                                                        ? 'bg-slate-800 text-white border-slate-800'
+                                                                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                                                                }`}
+                                                                title={`Thao tác sửa / quản lý "${item.campaign_name}"`}
+                                                            >
+                                                                <span>Sửa</span>
+                                                                <ChevronDown className={`w-3 h-3 transition-transform ${openMenu?.key === rowKey ? 'rotate-180' : ''}`} aria-hidden="true" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </td>
+
                                                 {/* Tốc Độ Tiêu Thụ TB/Ngày */}
                                                 <td className="py-2.5 px-2 text-center font-mono whitespace-nowrap">
                                                     {isReusable ? (
@@ -673,113 +755,6 @@ export default function VoucherStockSummaryTable({
                                                         </span>
                                                     )}
                                                 </td>
-
-                                                {/* Nút Thao Tác Nhanh: Nạp Thêm Mã & Toggle Kết Thúc */}
-                                                <td className="py-2.5 px-2 text-right">
-                                                    <div className="flex items-center justify-end gap-1 flex-wrap">
-                                                        {onOpenImportModalWithPreset && !isEnded && !isReusable && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => onOpenImportModalWithPreset(item.campaign_name, item.denomination, item.description, item.program_code)}
-                                                                className={`px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] whitespace-nowrap ${isOutOfStock || isCritical
-                                                                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                                                    }`}
-                                                                title={`Nạp thêm mã cho chương trình "${item.campaign_name}" (${discountLabel})`}
-                                                            >
-                                                                <Plus className="w-3 h-3" aria-hidden="true" />
-                                                                <span>Nạp Thêm</span>
-                                                            </button>
-                                                        )}
-
-                                                        {onToggleQuotaPolicy && !isReusable && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => onToggleQuotaPolicy(item.campaign_name, item.denomination, isFixedQuota, item.program_code, item.discount_percent)}
-                                                                className={`px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] whitespace-nowrap border ${
-                                                                    isFixedQuota
-                                                                        ? 'bg-slate-800 hover:bg-slate-900 text-amber-300 border-slate-700'
-                                                                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
-                                                                }`}
-                                                                title={isFixedQuota ? 'Đang đặt SL cố định (hết là kết thúc). Bấm để đổi về Chờ nạp thêm.' : 'Đang đặt Chờ nạp thêm khi hết. Bấm để đổi sang SL cố định (hết là tự kết thúc).'}
-                                                            >
-                                                                <span>{isFixedQuota ? 'SL cố định' : 'Chờ nạp thêm'}</span>
-                                                            </button>
-                                                        )}
-
-                                                        {onToggleCampaignEndStatus && (
-                                                            isEnded ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, true, item.program_code)}
-                                                                    className="px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap"
-                                                                    title="Mở lại khả năng nạp thêm cho chương trình/mệnh giá này"
-                                                                >
-                                                                    <CheckCircle2 className="w-3 h-3 text-emerald-700" aria-hidden="true" />
-                                                                    <span>Mở Lại</span>
-                                                                </button>
-                                                            ) : (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onToggleCampaignEndStatus(item.campaign_name, item.denomination, false, item.program_code)}
-                                                                    className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-300 whitespace-nowrap"
-                                                                    title="Đánh dấu hết mã hoàn toàn - Kết thúc chương trình"
-                                                                >
-                                                                    <Ban className="w-3 h-3 text-rose-600" aria-hidden="true" />
-                                                                    <span>Kết Thúc</span>
-                                                                </button>
-                                                            )
-                                                        )}
-
-                                                        {onToggleCampaignHiddenStatus && (
-                                                            item.is_hidden ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, true, item.denomination, item.program_code)}
-                                                                    className="px-2 py-1 rounded-xl text-[10.5px] font-black transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap"
-                                                                    title={`Hiện lại PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${discountLabel}) trên hệ thống`}
-                                                                >
-                                                                    <Eye className="w-3 h-3 text-amber-700" aria-hidden="true" />
-                                                                    <span>Hiện PMH</span>
-                                                                </button>
-                                                            ) : (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => onToggleCampaignHiddenStatus(item.campaign_name, false, item.denomination, item.program_code)}
-                                                                    className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 hover:border-amber-300 whitespace-nowrap"
-                                                                    title={`Ẩn riêng PMH "${item.campaign_name}"${item.program_code ? ` [${item.program_code}]` : ''} (${discountLabel}) để lưu trữ`}
-                                                                >
-                                                                    <EyeOff className="w-3 h-3 text-slate-600" aria-hidden="true" />
-                                                                    <span>Ẩn PMH</span>
-                                                                </button>
-                                                            )
-                                                        )}
-
-                                                        {onOpenRenameCampaignModal && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => onOpenRenameCampaignModal(item.campaign_name)}
-                                                                className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200 hover:border-blue-300 whitespace-nowrap"
-                                                                title={`Đổi / Chỉnh sửa tên chương trình "${item.campaign_name}"`}
-                                                            >
-                                                                <Edit3 className="w-3 h-3 text-blue-700" aria-hidden="true" />
-                                                                <span>Sửa Tên</span>
-                                                            </button>
-                                                        )}
-
-                                                        {onDeleteCampaign && (isEnded || item.alertLevel === 'ENDED' || item.available === 0) && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => onDeleteCampaign(item.campaign_name)}
-                                                                className="px-2 py-1 rounded-xl text-[10.5px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-sm active:scale-[0.98] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 hover:border-rose-300 whitespace-nowrap"
-                                                                title={`Xóa vĩnh viễn chương trình "${item.campaign_name}" khỏi kho`}
-                                                            >
-                                                                <Trash2 className="w-3 h-3 text-rose-600" aria-hidden="true" />
-                                                                <span>Xóa CT</span>
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </td>
                                             </tr>
                                         );
                                     })
@@ -788,6 +763,140 @@ export default function VoucherStockSummaryTable({
                         </table>
                     </div>
                 </>
+            )}
+
+            {/* Dropdown Menu thao tác "Sửa" render qua Portal để không bao giờ bị cắt bởi overflow-x-auto */}
+            {openMenu && createPortal(
+                <div
+                    className="fixed inset-0 z-50"
+                    onClick={() => setOpenMenu(null)}
+                >
+                    <div
+                        role="menu"
+                        style={{
+                            position: 'fixed',
+                            top: `${openMenu.top}px`,
+                            left: `${openMenu.left}px`,
+                            width: '192px'
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-white rounded-2xl border border-slate-200 shadow-2xl py-1.5 text-xs font-bold text-slate-800 divide-y divide-slate-100"
+                    >
+                        {(() => {
+                            const menuItem = openMenu.item;
+                            const isMenuEnded = menuItem.alertLevel === 'ENDED' || Boolean(menuItem.is_ended);
+                            const isMenuReusable = Boolean(menuItem.is_reusable);
+                            const isMenuFixedQuota = Boolean(menuItem.is_fixed_quota);
+                            const menuDiscountLabel = formatVoucherDiscount(menuItem.denomination, menuItem.discount_percent);
+
+                            return (
+                                <>
+                                    <div className="px-3 py-1.5 text-[10px] font-black uppercase text-slate-500 truncate">
+                                        {menuItem.program_code || menuItem.campaign_name}
+                                    </div>
+                                    <div className="py-1 space-y-0.5">
+                                        {onToggleQuotaPolicy && !isMenuReusable && (
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setOpenMenu(null);
+                                                    onToggleQuotaPolicy(menuItem.campaign_name, menuItem.denomination, isMenuFixedQuota, menuItem.program_code, menuItem.discount_percent);
+                                                }}
+                                                className="w-full px-3 py-2 text-left hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                                            >
+                                                <Layers className="w-3.5 h-3.5 text-slate-600 shrink-0" aria-hidden="true" />
+                                                <span>{isMenuFixedQuota ? 'Đổi về: Chờ nạp thêm' : 'Đổi sang: SL cố định'}</span>
+                                            </button>
+                                        )}
+
+                                        {onToggleCampaignEndStatus && (
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setOpenMenu(null);
+                                                    onToggleCampaignEndStatus(menuItem.campaign_name, menuItem.denomination, isMenuEnded, menuItem.program_code);
+                                                }}
+                                                className={`w-full px-3 py-2 text-left flex items-center gap-2 cursor-pointer ${isMenuEnded ? 'hover:bg-emerald-50 text-emerald-800' : 'hover:bg-rose-50 text-rose-700'}`}
+                                            >
+                                                {isMenuEnded ? (
+                                                    <>
+                                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                                        <span>Mở Lại PMH</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Ban className="w-3.5 h-3.5 text-rose-600 shrink-0" aria-hidden="true" />
+                                                        <span>Kết Thúc PMH</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        )}
+
+                                        {onToggleCampaignHiddenStatus && (
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setOpenMenu(null);
+                                                    onToggleCampaignHiddenStatus(menuItem.campaign_name, Boolean(menuItem.is_hidden), menuItem.denomination, menuItem.program_code);
+                                                }}
+                                                className="w-full px-3 py-2 text-left hover:bg-amber-50 text-amber-900 flex items-center gap-2 cursor-pointer"
+                                                title={`${menuItem.is_hidden ? 'Hiện lại' : 'Ẩn riêng'} PMH "${menuItem.campaign_name}" (${menuDiscountLabel})`}
+                                            >
+                                                {menuItem.is_hidden ? (
+                                                    <>
+                                                        <Eye className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                                                        <span>Hiện PMH</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <EyeOff className="w-3.5 h-3.5 text-slate-600 shrink-0" aria-hidden="true" />
+                                                        <span>Ẩn PMH</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        )}
+
+                                        {onOpenRenameCampaignModal && (
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setOpenMenu(null);
+                                                    onOpenRenameCampaignModal(menuItem.campaign_name);
+                                                }}
+                                                className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-800 flex items-center gap-2 cursor-pointer"
+                                            >
+                                                <Edit3 className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                                                <span>Sửa Tên CT</span>
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {onDeleteCampaign && (isMenuEnded || menuItem.alertLevel === 'ENDED' || menuItem.available === 0) && (
+                                        <div className="py-1">
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                    setOpenMenu(null);
+                                                    onDeleteCampaign(menuItem.campaign_name);
+                                                }}
+                                                className="w-full px-3 py-2 text-left hover:bg-rose-50 text-rose-700 flex items-center gap-2 cursor-pointer"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" aria-hidden="true" />
+                                                <span>Xóa Vĩnh Viễn CT</span>
+                                            </button>
+                                        </div>
+                                    )}
+                                </>
+                            );
+                        })()}
+                    </div>
+                </div>,
+                document.body
             )}
         </div>
     );

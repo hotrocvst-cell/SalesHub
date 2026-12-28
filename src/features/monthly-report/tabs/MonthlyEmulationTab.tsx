@@ -1006,7 +1006,7 @@ export default function MonthlyEmulationTab({
                     <div className="flex items-center gap-2">
                         <Award className="w-4 h-4 text-amber-600" aria-hidden="true" />
                         <h3 className="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-wider">
-                            Tóm Tắt Nhận Xét Thi Đua (Soạn Sẵn Gửi Messaging App)
+                            Tóm Tắt Nhận Xét Thi Đua
                         </h3>
                     </div>
 

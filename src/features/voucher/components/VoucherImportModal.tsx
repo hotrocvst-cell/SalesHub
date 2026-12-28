@@ -22,6 +22,7 @@ interface Props {
     presetDenomination?: number;
     presetDescription?: string;
     presetCodes?: string[];
+    quickTopUpOnly?: boolean;
 }
 
 const COMMON_DENOMINATIONS = [50000, 100000, 200000, 500000, 1000000, 2000000, 3000000];
@@ -41,7 +42,8 @@ export default function VoucherImportModal({
     presetProgramCode,
     presetDenomination,
     presetDescription,
-    presetCodes
+    presetCodes,
+    quickTopUpOnly = false
 }: Props) {
     // Phạm vi áp dụng: 'CLUSTER' (toàn cụm của user), hoặc tên một ST cụ thể
     const [scopeType, setScopeType] = useState<string>('CLUSTER');
@@ -109,8 +111,41 @@ export default function VoucherImportModal({
             if (presetCodes && presetCodes.length > 0) {
                 setRawCodesText(presetCodes.join('\n'));
             }
+
+            if (quickTopUpOnly && presetCampaignName) {
+                const targetCode = (presetProgramCode || '').trim().toUpperCase();
+                const sample = existingVouchers.find(v => {
+                    if (v.campaign_name.trim() !== presetCampaignName.trim()) return false;
+                    if (targetCode) {
+                        return (v.program_code || '').trim().toUpperCase() === targetCode;
+                    }
+                    return (Number(v.denomination) || 0) === (Number(presetDenomination) || 0);
+                });
+                if (sample) {
+                    const samplePercent = getVoucherDiscountPercent(sample);
+                    if (samplePercent && samplePercent > 0) {
+                        setDiscountType('PERCENT');
+                        setDiscountPercent(samplePercent);
+                        setDenomination(0);
+                    } else {
+                        setDiscountType('FIXED_AMOUNT');
+                        setDenomination(Number(sample.denomination) || presetDenomination || 50000);
+                    }
+                    if (sample.expires_at) setExpiresAt(sample.expires_at.slice(0, 10));
+                    if (sample.description && !presetDescription) setDescription(sample.description);
+                    setIsFixedQuota(Boolean(sample.is_fixed_quota));
+                    setUsageMode('SINGLE_USE');
+                    if (sample.cluster_stores && sample.cluster_stores.length > 0) {
+                        setScopeType('CLUSTER');
+                    } else if (sample.store_name && sample.store_name !== 'Toàn Cụm ST') {
+                        setScopeType(sample.store_name);
+                    } else if (isAdmin) {
+                        setScopeType('ALL_GLOBAL');
+                    }
+                }
+            }
         }
-    }, [isOpen, presetCampaignName, presetProgramCode, presetDenomination, presetDescription, presetCodes, existingCampaigns]);
+    }, [isOpen, presetCampaignName, presetProgramCode, presetDenomination, presetDescription, presetCodes, existingCampaigns, quickTopUpOnly, existingVouchers, isAdmin]);
 
     // Danh sách ST trong cụm của người dùng
     const clusterStoreNames = useMemo(() => {
@@ -181,6 +216,30 @@ export default function VoucherImportModal({
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isOpen, isSubmitting, onClose]);
+
+    // Cầu nối nhận danh sách mã PMH tự động từ Chrome Extension (SalesHub PMH Sync)
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleExtensionCodes = (e: Event) => {
+            const customEvent = e as CustomEvent<{ codes?: string[] }>;
+            const incoming = Array.isArray(customEvent.detail?.codes)
+                ? customEvent.detail.codes.map(c => String(c || '').trim().toUpperCase()).filter(Boolean)
+                : [];
+            if (incoming.length === 0) return;
+            setErrorMsg('');
+            setUsageMode('SINGLE_USE');
+            setRawCodesText(prev => {
+                const existingLines = prev
+                    .split('\n')
+                    .map(l => l.trim().toUpperCase())
+                    .filter(Boolean);
+                const merged = Array.from(new Set([...existingLines, ...incoming]));
+                return merged.join('\n');
+            });
+        };
+        window.addEventListener('saleshub:pmh-codes-received', handleExtensionCodes);
+        return () => window.removeEventListener('saleshub:pmh-codes-received', handleExtensionCodes);
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -304,10 +363,19 @@ export default function VoucherImportModal({
                         <Plus className="w-5 h-5 text-amber-300" aria-hidden="true" />
                         <div>
                             <h3 id="voucher-import-modal-title" className="font-black text-sm uppercase tracking-wide">
-                                Nạp Mã Voucher Mới Vào Kho
+                                {quickTopUpOnly ? 'Nạp Thêm Mã PMH' : 'Nạp Mã Voucher Mới Vào Kho'}
                             </h3>
                             <div className="text-[11px] text-emerald-100">
-                                Quản lý: <strong>{currentUserDisplayName}</strong>
+                                {quickTopUpOnly ? (
+                                    <span>
+                                        <strong>{effectiveCampaign || presetCampaignName}</strong>
+                                        {cleanProgramCode ? ` • ${cleanProgramCode}` : ''}
+                                        {' • '}
+                                        {formatVoucherDiscount(discountType === 'PERCENT' ? 0 : denomination, discountType === 'PERCENT' ? discountPercent : undefined)}
+                                    </span>
+                                ) : (
+                                    <span>Quản lý: <strong>{currentUserDisplayName}</strong></span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -331,6 +399,8 @@ export default function VoucherImportModal({
                         </div>
                     )}
 
+                    {!quickTopUpOnly && (
+                        <>
                     {/* 0. PHÂN QUYỀN SỬ DỤNG THEO CỤM (BẢO VỆ RIÊNG TƯ) */}
                     <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-2">
                         <div className="flex items-center justify-between text-xs">
@@ -693,10 +763,17 @@ export default function VoucherImportModal({
                     </div>
 
                     {/* 5. Loại Mã & Danh Sách Mã Voucher */}
+                    </>
+                    )}
                     <div className="space-y-2.5">
                         <div className="flex items-center justify-between flex-wrap gap-1.5">
                             <label htmlFor={usageMode === 'REUSABLE' ? 'voucher-import-single-code' : 'voucher-import-codes'} className="text-[11px] font-black uppercase text-slate-700 cursor-pointer">
-                                {usageMode === 'REUSABLE' ? '5. Mã PMH Dùng Lặp Duy Nhất' : '5. Danh Sách Mã Voucher'} <span className="text-rose-500">*</span>
+                                {quickTopUpOnly
+                                    ? 'Danh Sách Mã PMH Nạp Thêm'
+                                    : usageMode === 'REUSABLE'
+                                        ? '5. Mã PMH Dùng Lặp Duy Nhất'
+                                        : '5. Danh Sách Mã Voucher'}{' '}
+                                <span className="text-rose-500">*</span>
                             </label>
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 {duplicateCodes.length > 0 && (
@@ -717,6 +794,7 @@ export default function VoucherImportModal({
                         </div>
 
                         {/* Bộ chọn loại mã: Đơn lẻ vs Lặp lại suốt chương trình */}
+                        {!quickTopUpOnly && (
                         <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
                             <button
                                 type="button"
@@ -748,6 +826,7 @@ export default function VoucherImportModal({
                                 <span>Mã lặp lại (Suốt CT)</span>
                             </button>
                         </div>
+                        )}
 
                         {usageMode === 'REUSABLE' ? (
                             <div className="space-y-2">
@@ -773,6 +852,7 @@ export default function VoucherImportModal({
                             </div>
                         ) : (
                             <div className="space-y-2">
+                                {!quickTopUpOnly && (
                                 <div className="bg-slate-50 border border-slate-300 rounded-xl p-2.5 space-y-1.5">
                                     <span className="block text-[10.5px] font-black uppercase text-slate-700">
                                         Chính sách tồn kho khi hết mã:
@@ -807,10 +887,12 @@ export default function VoucherImportModal({
                                         </div>
                                     )}
                                 </div>
+                                )}
                                 <textarea
                                     id="voucher-import-codes"
                                     name="voucher_import_codes"
-                                    rows={5}
+                                    rows={quickTopUpOnly ? 7 : 5}
+                                    autoFocus={quickTopUpOnly}
                                     value={rawCodesText}
                                     onChange={(e) => setRawCodesText(e.target.value)}
                                     placeholder="Dán hoặc nhập danh sách mã tại đây, mỗi mã 1 dòng:&#10;VD:&#10;VOUCHER-50K-ABC1&#10;VOUCHER-50K-ABC2&#10;VOUCHER-50K-ABC3"

@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SalesHub PMH Sync</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 12px;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .title { font-size: 13px; font-weight: 800; color: #047857; }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .badge.ok { background: #d1fae5; color: #065f46; }
+    .badge.warn { background: #fef3c7; color: #92400e; }
+    .field { margin-bottom: 8px; }
+    label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+    }
+    select, input, textarea {
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      color: #0f172a;
+      outline: none;
+    }
+    select:focus, input:focus, textarea:focus { border-color: #059669; }
+    .row { display: flex; gap: 8px; }
+    .row > .field { flex: 1; }
+    button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: none;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #047857; color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #065f46; }
+    .btn-secondary {
+      background: #fff;
+      color: #1e293b;
+      border: 1px solid #cbd5e1;
+      font-weight: 700;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+    .btn-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .status {
+      margin-top: 8px;
+      padding: 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.4;
+      background: #eff6ff;
+      color: #1e3a8a;
+      border: 1px solid #bfdbfe;
+      display: none;
+    }
+    .status.show { display: block; }
+    .status.error { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
+    .status.success { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    .codes-box { margin-top: 8px; display: none; }
+    .codes-box.show { display: block; }
+    textarea { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    details.auth-box {
+      margin-top: 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      background: #fff;
+      padding: 6px 8px;
+    }
+    details.auth-box summary {
+      font-size: 11px;
+      font-weight: 700;
+      color: #334155;
+      cursor: pointer;
+      user-select: none;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 6px 0;
+      font-size: 11px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .check-row input { width: auto; }
+    .note-local { font-size: 10px; color: #64748b; margin-top: 4px; line-height: 1.3; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="title">SalesHub PMH Sync</span>
+    <span id="connBadge" class="badge">Đang kiểm tra...</span>
+  </div>
+
+  <div class="btn-row">
+    <button id="btnOpenTab" class="btn-secondary" type="button">Mở Kho Tổng</button>
+    <button id="btnRefresh" class="btn-secondary" type="button">Đồng bộ DS</button>
+  </div>
+
+  <div class="field">
+    <label for="catSelect">1. Nhóm Ngành Hàng</label>
+    <select id="catSelect">
+      <option value="">-- Chọn nhóm ngành hàng --</option>
+    </select>
+  </div>
+
+  <div class="field">
+    <label for="pmhSelect">2. Tên PMH</label>
+    <select id="pmhSelect">
+      <option value="">-- Chọn tên PMH --</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label for="storeInput">Mã ST Đã Dùng</label>
+      <input id="storeInput" type="text" placeholder="VD: 111" />
+    </div>
+    <div class="field">
+      <label for="qtyInput">Số Lượng Lấy</label>
+      <input id="qtyInput" type="number" min="1" max="50" value="1" />
+    </div>
+  </div>
+
+  <button id="btnFetchPush" class="btn-primary" type="button">
+    Lấy &amp; Đẩy Thẳng Vào SalesHub
+  </button>
+
+  <div id="statusBox" class="status"></div>
+
+  <div id="codesBox" class="codes-box">
+    <label for="codesArea">Mã vừa lấy</label>
+    <textarea id="codesArea" rows="4" readonly></textarea>
+    <div class="btn-row" style="margin-top: 6px; margin-bottom: 0;">
+      <button id="btnCopyCodes" class="btn-secondary" type="button">Copy mã</button>
+      <button id="btnPushAgain" class="btn-primary" type="button">Đẩy lại vào SalesHub</button>
+    </div>
+  </div>
+
+  <details class="auth-box" id="authDetails">
+    <summary>Cài đặt tự đăng nhập Kho Tổng (tùy chọn)</summary>
+    <div class="field" style="margin-top: 7px;">
+      <label for="loginUser">User Kho Tổng</label>
+      <input id="loginUser" type="text" placeholder="Nhập User (VD: 21665)" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="loginPass">Mật khẩu</label>
+      <input id="loginPass" type="password" placeholder="Nhập mật khẩu" autocomplete="off" />
+    </div>
+    <label class="check-row">
+      <input id="autoLoginCheck" type="checkbox" />
+      <span>Tự động đăng nhập khi hết phiên</span>
+    </label>
+    <div class="btn-row" style="margin-bottom: 0;">
+      <button id="btnSaveAuth" class="btn-secondary" type="button">Lưu cục bộ</button>
+      <button id="btnClearAuth" class="btn-secondary" type="button">Xóa</button>
+    </div>
+    <div class="note-local">
+      Chỉ lưu trên trình duyệt của thiết bị này (<code>chrome.storage.local</code>), không gửi về server.
+    </div>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>
