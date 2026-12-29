@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Copy, ChevronDown, ChevronUp, Repeat } from 'lucide-react';
-import { importVouchers, getDefaultExpiryDate, getVoucherDiscountPercent } from '../services/voucherService';
+import { importVouchers, getDefaultExpiryDate, getVoucherDiscountPercent, extractClusterStoresFromNote } from '../services/voucherService';
 import { formatDate, getShortStoreName } from '../../../core/lib/formatters';
 import { getDenominationHotStyle, getDiscountHotStyle, formatCurrency, formatVoucherDiscount, parseCurrencyInput } from '../voucherFormatters';
 import type { VoucherItem } from '../types';
@@ -135,7 +135,8 @@ export default function VoucherImportModal({
                     if (sample.description && !presetDescription) setDescription(sample.description);
                     setIsFixedQuota(Boolean(sample.is_fixed_quota));
                     setUsageMode('SINGLE_USE');
-                    if (sample.cluster_stores && sample.cluster_stores.length > 0) {
+                    const sampleClusters = extractClusterStoresFromNote(sample.note);
+                    if (sampleClusters.length > 0) {
                         setScopeType('CLUSTER');
                     } else if (sample.store_name && sample.store_name !== 'Toàn Cụm ST') {
                         setScopeType(sample.store_name);
