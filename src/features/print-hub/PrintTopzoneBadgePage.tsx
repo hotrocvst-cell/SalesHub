@@ -169,7 +169,7 @@ export default function PrintTopzoneBadgePage() {
                     >
                         <Printer className="h-4 w-4" aria-hidden="true" />
                         <span>
-                            {layoutMode === 'single' ? 'In 1 thẻ (A4)' : 'In 2 thẻ (A4)'}
+                            {layoutMode === 'single' ? 'In 1 thẻ (6×9 cm)' : 'In 2 thẻ (13×18 cm)'}
                         </span>
                     </button>
                 </div>

@@ -90,6 +90,7 @@ export function printTopzoneBadges(badges: BadgeDraft[]): void {
     const isDouble = validBadges.length === 2;
     const origin = window.location.origin;
     const totalWidthMm = isDouble ? BADGE_WIDTH_MM * 2 : BADGE_WIDTH_MM;
+    const cropMarkSizeMm = isDouble ? 3.5 : 1.8;
 
     const cardsMarkup = isDouble
         ? `<div class="badge-pair">
@@ -121,8 +122,7 @@ export function printTopzoneBadges(badges: BadgeDraft[]): void {
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@500;700;900&display=swap" rel="stylesheet" />
   <style>
     @page {
-      size: A4 portrait;
-      margin: 12mm;
+      margin: 0;
     }
     * {
       box-sizing: border-box;
@@ -132,14 +132,17 @@ export function printTopzoneBadges(badges: BadgeDraft[]): void {
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
       background: #fff;
       font-family: Roboto, Arial, sans-serif;
     }
     .sheet {
+      width: 100%;
+      min-height: 100%;
       display: flex;
       justify-content: center;
-      align-items: flex-start;
-      padding-top: 8mm;
+      align-items: center;
     }
     .badge-pair {
       position: relative;
@@ -175,13 +178,13 @@ export function printTopzoneBadges(badges: BadgeDraft[]): void {
       position: absolute;
       left: ${BADGE_WIDTH_MM}mm;
       width: 0;
-      height: 3.5mm;
+      height: ${cropMarkSizeMm}mm;
       border-left: 0.25mm solid #94a3b8;
       transform: translateX(-0.125mm);
       pointer-events: none;
     }
-    .crop-mid.top { top: -3.5mm; }
-    .crop-mid.bottom { bottom: -3.5mm; }
+    .crop-mid.top { top: -${cropMarkSizeMm}mm; }
+    .crop-mid.bottom { bottom: -${cropMarkSizeMm}mm; }
     .glow {
       position: absolute;
       left: 5%;
@@ -246,14 +249,14 @@ export function printTopzoneBadges(badges: BadgeDraft[]): void {
     }
     .crop-mark {
       position: absolute;
-      width: 3.5mm;
-      height: 3.5mm;
+      width: ${cropMarkSizeMm}mm;
+      height: ${cropMarkSizeMm}mm;
       pointer-events: none;
     }
-    .crop-mark.tl { top: -3.5mm; left: -3.5mm; border-right: 0.25mm solid #94a3b8; border-bottom: 0.25mm solid #94a3b8; }
-    .crop-mark.tr { top: -3.5mm; right: -3.5mm; border-left: 0.25mm solid #94a3b8; border-bottom: 0.25mm solid #94a3b8; }
-    .crop-mark.bl { bottom: -3.5mm; left: -3.5mm; border-right: 0.25mm solid #94a3b8; border-top: 0.25mm solid #94a3b8; }
-    .crop-mark.br { bottom: -3.5mm; right: -3.5mm; border-left: 0.25mm solid #94a3b8; border-top: 0.25mm solid #94a3b8; }
+    .crop-mark.tl { top: -${cropMarkSizeMm}mm; left: -${cropMarkSizeMm}mm; border-right: 0.25mm solid #94a3b8; border-bottom: 0.25mm solid #94a3b8; }
+    .crop-mark.tr { top: -${cropMarkSizeMm}mm; right: -${cropMarkSizeMm}mm; border-left: 0.25mm solid #94a3b8; border-bottom: 0.25mm solid #94a3b8; }
+    .crop-mark.bl { bottom: -${cropMarkSizeMm}mm; left: -${cropMarkSizeMm}mm; border-right: 0.25mm solid #94a3b8; border-top: 0.25mm solid #94a3b8; }
+    .crop-mark.br { bottom: -${cropMarkSizeMm}mm; right: -${cropMarkSizeMm}mm; border-left: 0.25mm solid #94a3b8; border-top: 0.25mm solid #94a3b8; }
   </style>
 </head>
 <body>
