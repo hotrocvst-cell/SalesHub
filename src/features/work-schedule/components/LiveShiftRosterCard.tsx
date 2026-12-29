@@ -76,10 +76,20 @@ export default function LiveShiftRosterCard({
     }, [daySchedules, selectedShift]);
 
     const adminMap = useMemo(() => {
-        const map = new Map<string, ShiftAdminAssignment>();
+        const map = new Map<string, ShiftAdminAssignment[]>();
         adminAssignments
             .filter(a => a.work_date === workDate && a.shift_number === selectedShift)
-            .forEach(a => map.set(a.employee_id, a));
+            .forEach(a => {
+                const list = map.get(a.employee_id) || [];
+                // Tránh trùng lặp cùng 1 vai trò nếu dữ liệu cache cũ còn sót
+                if (!list.some(item => item.admin_role === a.admin_role)) {
+                    list.push(a);
+                }
+                map.set(a.employee_id, list);
+            });
+        // Sắp xếp thứ tự ưu tiên: Kho -> Thu ngân -> Roadshow -> Khác
+        const roleOrder: Record<AdminTaskRole, number> = { KHO: 1, THU_NGAN: 2, ROADSHOW: 3, KHAC: 4 };
+        map.forEach(list => list.sort((a, b) => (roleOrder[a.admin_role] || 99) - (roleOrder[b.admin_role] || 99)));
         return map;
     }, [adminAssignments, workDate, selectedShift]);
 
@@ -89,11 +99,11 @@ export default function LiveShiftRosterCard({
     }, [shiftWorkers]);
 
     const khoWorkers = useMemo(
-        () => shiftWorkers.filter(w => adminMap.get(w.employee_id)?.admin_role === 'KHO'),
+        () => shiftWorkers.filter(w => (adminMap.get(w.employee_id) || []).some(a => a.admin_role === 'KHO')),
         [shiftWorkers, adminMap]
     );
     const thuNganWorkers = useMemo(
-        () => shiftWorkers.filter(w => adminMap.get(w.employee_id)?.admin_role === 'THU_NGAN'),
+        () => shiftWorkers.filter(w => (adminMap.get(w.employee_id) || []).some(a => a.admin_role === 'THU_NGAN')),
         [shiftWorkers, adminMap]
     );
 
@@ -112,6 +122,8 @@ export default function LiveShiftRosterCard({
     const handleAssignRole = async (worker: WorkScheduleEntry, role: AdminTaskRole | null) => {
         setSavingEmpId(worker.employee_id);
         const targetStore = worker.store_name || storeName;
+        const currentRoles = (adminMap.get(worker.employee_id) || []).map(a => a.admin_role);
+        const isRemovingSingleRole = role !== null && role !== 'KHAC' && currentRoles.includes(role);
         try {
             if (applyAllDayForEmp) {
                 const empTodayShifts = daySchedules
@@ -119,10 +131,27 @@ export default function LiveShiftRosterCard({
                     .map(s => s.shift_number);
                 const shiftsToApply = empTodayShifts.length > 0 ? empTodayShifts : [selectedShift];
 
-                if (role) {
+                if (role === null) {
+                    const deletes = shiftsToApply.map(shiftNum => ({
+                        store_name: targetStore,
+                        work_date: workDate,
+                        shift_number: shiftNum,
+                        employee_id: worker.employee_id
+                    }));
+                    await saveBatchShiftAdminAssignments([], deletes);
+                } else if (isRemovingSingleRole) {
+                    const deletes = shiftsToApply.map(shiftNum => ({
+                        store_name: targetStore,
+                        work_date: workDate,
+                        shift_number: shiftNum,
+                        employee_id: worker.employee_id,
+                        admin_role: role
+                    }));
+                    await saveBatchShiftAdminAssignments([], deletes);
+                } else {
                     const nowIso = new Date().toISOString();
                     const upserts: ShiftAdminAssignment[] = shiftsToApply.map(shiftNum => ({
-                        id: buildAdminAssignmentId(targetStore, workDate, worker.employee_id, shiftNum),
+                        id: buildAdminAssignmentId(targetStore, workDate, worker.employee_id, shiftNum, role),
                         store_name: targetStore,
                         work_date: workDate,
                         shift_number: shiftNum,
@@ -134,39 +163,35 @@ export default function LiveShiftRosterCard({
                         updated_at: nowIso
                     }));
                     await saveBatchShiftAdminAssignments(upserts, []);
-                } else {
-                    const deletes = shiftsToApply.map(shiftNum => ({
-                        store_name: targetStore,
-                        work_date: workDate,
-                        shift_number: shiftNum,
-                        employee_id: worker.employee_id
-                    }));
-                    await saveBatchShiftAdminAssignments([], deletes);
                 }
             } else {
-                const payload: ShiftAdminAssignment | null = role
-                    ? {
-                          id: buildAdminAssignmentId(targetStore, workDate, worker.employee_id, selectedShift),
-                          store_name: targetStore,
-                          work_date: workDate,
-                          shift_number: selectedShift,
-                          employee_id: worker.employee_id,
-                          employee_name: worker.employee_name,
-                          admin_role: role,
-                          note: role === 'KHAC' ? (customKhacNote.trim() || undefined) : undefined,
-                          updated_by: updatedBy,
-                          updated_at: new Date().toISOString()
-                      }
-                    : null;
+                const payload: ShiftAdminAssignment | null =
+                    role && !isRemovingSingleRole
+                        ? {
+                              id: buildAdminAssignmentId(targetStore, workDate, worker.employee_id, selectedShift, role),
+                              store_name: targetStore,
+                              work_date: workDate,
+                              shift_number: selectedShift,
+                              employee_id: worker.employee_id,
+                              employee_name: worker.employee_name,
+                              admin_role: role,
+                              note: role === 'KHAC' ? (customKhacNote.trim() || undefined) : undefined,
+                              updated_by: updatedBy,
+                              updated_at: new Date().toISOString()
+                          }
+                        : null;
 
                 await saveShiftAdminAssignment(payload, {
                     store_name: targetStore,
                     work_date: workDate,
                     shift_number: selectedShift,
-                    employee_id: worker.employee_id
+                    employee_id: worker.employee_id,
+                    ...(isRemovingSingleRole && role ? { admin_role: role } : {})
                 });
             }
-            setEditingEmpId(null);
+            if (role === null) {
+                setEditingEmpId(null);
+            }
             onAdminUpdated?.();
         } finally {
             setSavingEmpId(null);
@@ -262,8 +287,9 @@ export default function LiveShiftRosterCard({
                     }`}
                 >
                     {shiftWorkers.map((worker, idx) => {
-                        const admin = adminMap.get(worker.employee_id);
-                        const roleMeta = admin ? ADMIN_ROLE_META[admin.admin_role] : null;
+                        const workerAdmins = adminMap.get(worker.employee_id) || [];
+                        const hasAdmin = workerAdmins.length > 0;
+                        const activeRoleSet = new Set(workerAdmins.map(a => a.admin_role));
                         const deptMeta = getDepartmentMeta(worker.department);
                         const isEditing = editingEmpId === worker.employee_id;
 
@@ -271,7 +297,7 @@ export default function LiveShiftRosterCard({
                             <div
                                 key={`${worker.employee_id}_${worker.shift_number}`}
                                 className={`rounded-xl border px-2 py-1.5 flex items-center justify-between gap-2 transition-colors ${
-                                    admin
+                                    hasAdmin
                                         ? 'bg-amber-50/50 border-amber-200/90'
                                         : 'bg-slate-50/50 border-slate-200/80 hover:bg-slate-50'
                                 }`}
@@ -323,7 +349,12 @@ export default function LiveShiftRosterCard({
                                                 type="button"
                                                 disabled={savingEmpId === worker.employee_id}
                                                 onClick={() => handleAssignRole(worker, 'KHO')}
-                                                className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-bold"
+                                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                                    activeRoleSet.has('KHO')
+                                                        ? 'bg-amber-500 text-white border-amber-600'
+                                                        : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                                                }`}
+                                                title={activeRoleSet.has('KHO') ? 'Bấm để gỡ Kho' : 'Gắn thêm Kho'}
                                             >
                                                 Kho
                                             </button>
@@ -331,7 +362,12 @@ export default function LiveShiftRosterCard({
                                                 type="button"
                                                 disabled={savingEmpId === worker.employee_id}
                                                 onClick={() => handleAssignRole(worker, 'THU_NGAN')}
-                                                className="px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 text-[10px] font-bold"
+                                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                                    activeRoleSet.has('THU_NGAN')
+                                                        ? 'bg-emerald-600 text-white border-emerald-700'
+                                                        : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300'
+                                                }`}
+                                                title={activeRoleSet.has('THU_NGAN') ? 'Bấm để gỡ Thu ngân' : 'Gắn thêm Thu ngân'}
                                             >
                                                 TN
                                             </button>
@@ -339,8 +375,12 @@ export default function LiveShiftRosterCard({
                                                 type="button"
                                                 disabled={savingEmpId === worker.employee_id}
                                                 onClick={() => handleAssignRole(worker, 'ROADSHOW')}
-                                                className="px-1.5 py-0.5 rounded bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[10px] font-bold"
-                                                title="Roadshow (RS)"
+                                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                                    activeRoleSet.has('ROADSHOW')
+                                                        ? 'bg-sky-600 text-white border-sky-700'
+                                                        : 'bg-sky-100 hover:bg-sky-200 text-sky-900 border-sky-300'
+                                                }`}
+                                                title={activeRoleSet.has('ROADSHOW') ? 'Bấm để gỡ Roadshow (RS)' : 'Gắn thêm Roadshow (RS)'}
                                             >
                                                 RS
                                             </button>
@@ -355,17 +395,21 @@ export default function LiveShiftRosterCard({
                                                 type="button"
                                                 disabled={savingEmpId === worker.employee_id}
                                                 onClick={() => handleAssignRole(worker, 'KHAC')}
-                                                className="px-1.5 py-0.5 rounded bg-violet-100 hover:bg-violet-200 text-violet-900 border border-violet-300 text-[10px] font-bold"
+                                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                                    activeRoleSet.has('KHAC')
+                                                        ? 'bg-violet-600 text-white border-violet-700'
+                                                        : 'bg-violet-100 hover:bg-violet-200 text-violet-900 border-violet-300'
+                                                }`}
                                             >
                                                 Khác
                                             </button>
-                                            {admin && (
+                                            {hasAdmin && (
                                                 <button
                                                     type="button"
                                                     disabled={savingEmpId === worker.employee_id}
                                                     onClick={() => handleAssignRole(worker, null)}
                                                     className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200 text-[10px] font-bold"
-                                                    title="Gỡ hành chính"
+                                                    title="Gỡ toàn bộ hành chính"
                                                 >
                                                     Gỡ
                                                 </button>
@@ -381,21 +425,30 @@ export default function LiveShiftRosterCard({
                                         </div>
                                     ) : (
                                         <>
-                                            {roleMeta && admin && (
-                                                <span
-                                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-bold ${roleMeta.badgeClass}`}
-                                                >
-                                                    {admin.admin_role === 'KHO' ? (
-                                                        <Package className="w-3 h-3" aria-hidden="true" />
-                                                    ) : admin.admin_role === 'THU_NGAN' ? (
-                                                        <Wallet className="w-3 h-3" aria-hidden="true" />
-                                                    ) : admin.admin_role === 'ROADSHOW' ? (
-                                                        <Megaphone className="w-3 h-3" aria-hidden="true" />
-                                                    ) : (
-                                                        <Briefcase className="w-3 h-3" aria-hidden="true" />
-                                                    )}
-                                                    <span>{getAdminRoleDisplay(admin.admin_role, admin.note, true)}</span>
-                                                </span>
+                                            {hasAdmin && (
+                                                <div className="flex flex-wrap items-center justify-end gap-1">
+                                                    {workerAdmins.map(adm => {
+                                                        const roleMeta = ADMIN_ROLE_META[adm.admin_role];
+                                                        return (
+                                                            <span
+                                                                key={`${adm.admin_role}_${adm.id}`}
+                                                                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-bold ${roleMeta.badgeClass}`}
+                                                                title={getAdminRoleDisplay(adm.admin_role, adm.note, false)}
+                                                            >
+                                                                {adm.admin_role === 'KHO' ? (
+                                                                    <Package className="w-3 h-3" aria-hidden="true" />
+                                                                ) : adm.admin_role === 'THU_NGAN' ? (
+                                                                    <Wallet className="w-3 h-3" aria-hidden="true" />
+                                                                ) : adm.admin_role === 'ROADSHOW' ? (
+                                                                    <Megaphone className="w-3 h-3" aria-hidden="true" />
+                                                                ) : (
+                                                                    <Briefcase className="w-3 h-3" aria-hidden="true" />
+                                                                )}
+                                                                <span>{getAdminRoleDisplay(adm.admin_role, adm.note, true)}</span>
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
                                             )}
                                             <span className="font-mono font-bold text-[11px] text-slate-700 tabular-nums px-1">
                                                 {worker.hours}h
@@ -404,13 +457,14 @@ export default function LiveShiftRosterCard({
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        setCustomKhacNote(admin?.admin_role === 'KHAC' ? (admin.note || '') : '');
+                                                        const khacItem = workerAdmins.find(a => a.admin_role === 'KHAC');
+                                                        setCustomKhacNote(khacItem?.note || '');
                                                         setEditingEmpId(worker.employee_id);
                                                     }}
                                                     className="px-1.5 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-600"
                                                     title="Gắn/đổi công việc hành chính"
                                                 >
-                                                    {admin ? 'Sửa' : '+HC'}
+                                                    {hasAdmin ? 'Sửa' : '+HC'}
                                                 </button>
                                             )}
                                         </>

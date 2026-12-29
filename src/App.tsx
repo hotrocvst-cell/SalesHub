@@ -58,6 +58,7 @@ const PrintSalesPage = lazy(() => import('./features/print-hub/PrintSalesPage'))
 const PrintWorkPage = lazy(() => import('./features/print-hub/PrintWorkPage'));
 const PrintDecorPage = lazy(() => import('./features/print-hub/PrintDecorPage'));
 const PrintRecordPage = lazy(() => import('./features/print-hub/PrintRecordPage'));
+const PrintTopzoneBadgePage = lazy(() => import('./features/print-hub/PrintTopzoneBadgePage'));
 const BatchReportExportPage = lazy(() => import('./features/batch-report-export/BatchReportExportPage'));
 const StorePromoMediaPage = lazy(() => import('./features/store-media/StorePromoMediaPage'));
 const InstallmentInsurancePage = lazy(() => import('./features/sales-utilities/InstallmentInsurancePage'));
@@ -342,6 +343,11 @@ export default function App() {
                                 <Route path="/in-an/bien-ban" element={
                                     <ProtectedRoute path="/in-an/bien-ban">
                                         <PrintRecordPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/in-an/bang-ten-topzone" element={
+                                    <ProtectedRoute path="/in-an/bang-ten-topzone">
+                                        <PrintTopzoneBadgePage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/kiem-quy" element={

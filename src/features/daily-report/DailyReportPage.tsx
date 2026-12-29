@@ -287,8 +287,9 @@ export default function DailyReportPage() {
     }, [revenueData, revenueStores, selectedStore, availableStores]);
 
     const hasInstallmentData = useMemo(() => {
-        return Object.values(revenueData).some(r => (r.dtTraGop || 0) > 0 || (r.pctTraGop || 0) > 0 || (r.manualActualRevenue || 0) > 0);
-    }, [revenueData]);
+        if (!currentRevenue) return false;
+        return (currentRevenue.dtTraGop || 0) > 0 || (currentRevenue.pctTraGop || 0) > 0;
+    }, [currentRevenue]);
 
     const activeDailyTarget = useMemo(() => {
         const isCluster = selectedStore === 'Tổng' || selectedStore === 'all';
@@ -483,7 +484,9 @@ export default function DailyReportPage() {
 
                 txt += `\n\n📊 ĐÁNH GIÁ HIỆU QUẢ:`;
                 txt += `\n• DTQĐ vượt trội: ${dtqdEval}`;
-                txt += `\n• %Trả Góp: ${tgEval}`;
+                if (hasTgValue) {
+                    txt += `\n• %Trả Góp: ${tgEval}`;
+                }
                 txt += `\n• %QĐ: ${qdEval}`;
                 txt += `\n• %Thi đua: ${emulationEval}`;
 
@@ -500,12 +503,12 @@ export default function DailyReportPage() {
                     txt += `\n\n💰 DTQĐ: ${formatValue(revVal)} tr`;
                 }
 
-                const tgStatusText = !hasTgValue
-                    ? '❌❌❌'
-                    : tgTarget > 0
+                if (hasTgValue) {
+                    const tgStatusText = tgTarget > 0
                         ? (tgPct >= tgTarget ? '✅' : `❌ Thiếu ${(tgTarget - tgPct).toFixed(1)}%`)
                         : '';
-                txt += `\n💳 Trả góp: ${tgPct.toFixed(1)}% (${formatValue(dtTraGop)} tr)${tgTarget > 0 ? ` / MT ${tgTarget.toFixed(1)}%` : ''}${tgStatusText ? ` · ${tgStatusText}` : ''}`;
+                    txt += `\n💳 Trả góp: ${tgPct.toFixed(1)}% (${formatValue(dtTraGop)} tr)${tgTarget > 0 ? ` / MT ${tgTarget.toFixed(1)}%` : ''}${tgStatusText ? ` · ${tgStatusText}` : ''}`;
+                }
 
                 if (hasQdEfficiency) {
                     txt += `\n📈 Hiệu quả QĐ: ${qdPct >= 0 ? '+' : ''}${qdPct.toFixed(1)}% (Thực ${formatValue(activeDerivedMetrics.actualRevenue)} tr)${qdTarget !== 0 ? ` / MT ${qdTarget >= 0 ? '+' : ''}${qdTarget.toFixed(1)}% · ${qdPct >= qdTarget ? '✅' : '❌'}` : ''}`;
@@ -630,9 +633,10 @@ export default function DailyReportPage() {
 
         try {
             const targetWidth = activeTab === 'remaining' ? 850 : 800;
+            const totalKpiCards = 2 + (hasInstallmentData ? 2 : 0) + (hasQdEfficiency ? 1 : 0);
             const canvas = await generateStandardReportCanvas(exportRef.current, {
                 targetWidth,
-                kpiColumns: hasInstallmentData ? 4 : 3,
+                kpiColumns: totalKpiCards,
                 containerSelector: '[data-report-table="true"]'
             });
 

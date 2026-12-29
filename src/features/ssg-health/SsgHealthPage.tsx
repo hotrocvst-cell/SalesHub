@@ -239,8 +239,9 @@ export default function SsgHealthPage() {
         [availableStores, selectedStoreKey]
     );
 
-    // Tự động chọn ngày mới nhất của ST khi đổi ST hoặc load dữ liệu mới
+    // Tự động chọn ngày mới nhất của ST khi đổi ST hoặc load dữ liệu mới (bỏ qua lúc đang tải để không ghi đè ngày vừa nạp)
     useEffect(() => {
+        if (isLoading) return;
         if (storeSnapshots.length > 0) {
             if (!selectedDate || !storeSnapshots.some(s => s.report_date === selectedDate)) {
                 setSelectedDate(storeSnapshots[0].report_date);
@@ -249,7 +250,7 @@ export default function SsgHealthPage() {
         } else {
             setSelectedDate(todayStr);
         }
-    }, [storeSnapshots, selectedDate, todayStr]);
+    }, [isLoading, storeSnapshots, selectedDate, todayStr]);
 
     const activeSnapshot = useMemo<SsgHealthSnapshot | null>(() => {
         if (storeSnapshots.length > 0) {
@@ -285,8 +286,15 @@ export default function SsgHealthPage() {
         const res = await upsertSsgSnapshot(snapshot);
         if (res.saved) {
             setIsDemoMode(false);
-            setSelectedStoreKey(snapshot.store_key);
-            setSelectedDate(snapshot.report_date);
+            setSnapshots(prev => {
+                const filtered = prev.filter(
+                    item => !(item.store_key === res.saved.store_key && item.report_date === res.saved.report_date)
+                );
+                return [res.saved, ...filtered].sort((a, b) => b.report_date.localeCompare(a.report_date));
+            });
+            setSelectedStoreKey(res.saved.store_key);
+            setSelectedDate(res.saved.report_date);
+            setActiveTab('overview');
             await loadData();
             if (res.syncedToCloud) {
                 showToast('success', 'Đã lưu và đồng bộ Sức khỏe SSG lên Supabase Cloud.');

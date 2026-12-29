@@ -104,8 +104,14 @@ async function refreshState(allowAutoLogin = true) {
   let res = await sendBg({ type: 'GET_APPSCRIPT_STATE' });
 
   if (!res.ok) {
-    setBadge('Chưa mở tab', 'warn');
-    setStatus(res.error || 'Hãy bấm "Mở Kho Tổng" và đăng nhập trước.', 'info');
+    setBadge(res.tabFound === false ? 'Chưa mở tab' : 'Cần F5 tab', 'warn');
+    setStatus(
+      res.error ||
+        (res.tabFound === false
+          ? 'Hãy bấm "Mở Kho Tổng" và đăng nhập trước.'
+          : 'Đã thấy tab Kho Tổng nhưng chưa đọc được khung form. Hãy F5 tab Kho Tổng rồi bấm "Đồng bộ DS".'),
+      'info'
+    );
     return;
   }
 
@@ -168,7 +174,28 @@ qtyInput.addEventListener('change', savePrefs);
 
 btnOpenTab.addEventListener('click', async () => {
   await sendBg({ type: 'OPEN_APPSCRIPT_TAB' });
-  setStatus('Đã mở tab Kho Tổng PMH. Đăng nhập xong quay lại bấm "Đồng bộ DS".');
+  const prefs = await loadPrefs();
+  if (prefs.autoLoginEnabled && prefs.pmhLoginUser && prefs.pmhLoginPass) {
+    setStatus('Đang mở Kho Tổng & tự động đăng nhập...');
+    // Tự kiểm tra & đồng bộ danh sách PMH sau khi tab kịp tải
+    let tries = 0;
+    const pollSync = async () => {
+      tries += 1;
+      const res = await sendBg({ type: 'GET_APPSCRIPT_STATE' });
+      if (res.ok && res.isLoggedIn) {
+        await refreshState(false);
+        return;
+      }
+      if (tries < 6) {
+        setTimeout(pollSync, 1500);
+      } else {
+        setStatus('Đã mở tab Kho Tổng. Chờ tải xong rồi bấm "Đồng bộ DS".');
+      }
+    };
+    setTimeout(pollSync, 1800);
+  } else {
+    setStatus('Đã mở tab Kho Tổng PMH. Đăng nhập (hoặc bật tự đăng nhập bên dưới) rồi bấm "Đồng bộ DS".');
+  }
 });
 
 btnRefresh.addEventListener('click', refreshState);

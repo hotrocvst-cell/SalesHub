@@ -1314,7 +1314,7 @@ export default function VoucherAdminPage() {
                                 className="w-full py-3 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-sm transition shadow-md flex items-center justify-center gap-2"
                             >
                                 <Download className="w-4 h-4" aria-hidden="true" />
-                                <span>Tải về saleshub-pmh-sync.zip (v1.0)</span>
+                                <span>Tải về saleshub-pmh-sync.zip (v1.0.3)</span>
                             </a>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

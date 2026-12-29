@@ -1,9 +1,12 @@
 const APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbx7K15y85oWcG0wCz7Sndp8io3oeQ-JrXiZ1CN51fILl1R5cyHxbysjaw-q5YFT9WHS/exec';
 
+const APPS_SCRIPT_ID = 'AKfycbx7K15y85oWcG0wCz7Sndp8io3oeQ-JrXiZ1CN51fILl1R5cyHxbysjaw-q5YFT9WHS';
+
 function isAppScriptUrl(url = '') {
   return (
-    url.startsWith('https://script.google.com/macros/') ||
+    url.includes(APPS_SCRIPT_ID) ||
+    (url.includes('script.google.com') && url.includes('/macros/')) ||
     url.includes('googleusercontent.com/userCodeAppPanel')
   );
 }
@@ -13,13 +16,22 @@ function isSalesHubUrl(url = '') {
     url.includes('localhost:5173') ||
     url.includes('127.0.0.1:5173') ||
     url.includes('vercel.app') ||
-    url.includes('netlify.app')
+    url.includes('netlify.app') ||
+    url.includes('pages.dev') ||
+    url.includes('ulatroi.online')
   );
 }
 
-async function findTab(matcher) {
+async function findTab(matcher, preferredToken = '') {
   const tabs = await chrome.tabs.query({});
-  return tabs.find((t) => matcher(t.url || '')) || null;
+  const matched = tabs.filter((t) => matcher(t.url || ''));
+  if (matched.length === 0) return null;
+  if (preferredToken) {
+    const exact = matched.find((t) => (t.url || '').includes(preferredToken));
+    if (exact) return exact;
+  }
+  // Ưu tiên tab đang active nếu mở nhiều tab
+  return matched.find((t) => t.active) || matched[0];
 }
 
 function sendMessageToTab(tabId, message, options) {
@@ -111,20 +123,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (message?.type === 'GET_APPSCRIPT_STATE') {
-        const tab = await findTab(isAppScriptUrl);
+        const tab = await findTab(isAppScriptUrl, APPS_SCRIPT_ID);
         if (!tab?.id) {
-          sendResponse({ ok: false, error: 'Chưa mở tab Lấy Code PMH.' });
+          sendResponse({ ok: false, tabFound: false, error: 'Chưa mở tab Lấy Code PMH.' });
           return;
         }
         const res = await sendToPmhFrame(tab.id, { type: 'PMH_GET_STATE' });
-        sendResponse({ ...res, tabId: tab.id });
+        sendResponse({ ...res, tabFound: true, tabId: tab.id });
         return;
       }
 
       if (message?.type === 'AUTO_LOGIN') {
-        const tab = await findTab(isAppScriptUrl);
+        const tab = await findTab(isAppScriptUrl, APPS_SCRIPT_ID);
         if (!tab?.id) {
-          sendResponse({ ok: false, error: 'Chưa mở tab Lấy Code PMH.' });
+          sendResponse({ ok: false, tabFound: false, error: 'Chưa mở tab Lấy Code PMH.' });
           return;
         }
         const res = await sendToPmhFrame(tab.id, {
@@ -132,7 +144,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           username: message.username,
           password: message.password
         });
-        sendResponse({ ...res, tabId: tab.id });
+        sendResponse({ ...res, tabFound: true, tabId: tab.id });
         return;
       }
 

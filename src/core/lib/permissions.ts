@@ -715,6 +715,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
     },
+    {
+        page_key: 'in_bang_ten_topzone',
+        page_name: 'Bảng Tên TopZone',
+        path: '/in-an/bang-ten-topzone',
+        group_title: 'IN ẤN',
+        description: 'Tạo và in bảng tên TopZone chuẩn 54x86mm, hỗ trợ kéo thả/resize Memoji, kho 18 mẫu sẵn và in 1 hoặc 2 thẻ trên A4',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 14.77,
+        badge_enabled: true,
+        badge_icon: '🪪',
+        badge_text: '54x86mm',
+        badge_color: 'slate',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
+    },
     // HỖ TRỢ CVST
     {
         page_key: 'kiem_quy',

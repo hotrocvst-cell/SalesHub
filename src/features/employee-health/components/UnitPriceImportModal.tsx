@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, KeyRound, Loader2, Plus, Save, Sparkles, Store, Trash2, Upload, X } from 'lucide-react';
+import { Camera, History, KeyRound, Loader2, Plus, Save, Sparkles, Store, Trash2, Upload, X } from 'lucide-react';
 import { cleanEmployeeName, formatStoreDisplayName, isStoreMatch } from '../../../core/lib/formatters';
 import type { EmployeeItem, StoreItem } from '../../../core/lib/storage';
 import GeminiApiKeyModal from '../../data-update/components/GeminiApiKeyModal';
@@ -39,6 +39,19 @@ function getYesterdayDdMm(): string {
     return `${day}/${month}`;
 }
 
+function resolveStoreOptionValue(rawStoreName: string, selectableStores: StoreItem[]): string {
+    if (!selectableStores.length) return rawStoreName || '';
+    if (!rawStoreName) return selectableStores[0].name;
+    const exact = selectableStores.find(st => st.name === rawStoreName);
+    if (exact) return exact.name;
+    const matched = selectableStores.find(
+        st =>
+            isStoreMatch(st.name, rawStoreName, selectableStores) ||
+            (st.short_name ? isStoreMatch(st.short_name, rawStoreName, selectableStores) : false)
+    );
+    return matched ? matched.name : selectableStores[0].name;
+}
+
 export default function UnitPriceImportModal({
     isOpen,
     onClose,
@@ -65,8 +78,10 @@ export default function UnitPriceImportModal({
 
     useEffect(() => {
         if (isOpen && !wasOpenRef.current) {
-            const initStore = defaultStoreName || selectableStores[0]?.name || '';
+            const initStore = resolveStoreOptionValue(defaultStoreName, selectableStores);
             setTargetStore(initStore);
+            setRows([]);
+            setReportDateText(getYesterdayDdMm());
             setFiles([]);
             setErrorMsg('');
             void fetchAdminGeminiKeyCloud().then(() => setKeyInfo(resolveActiveGeminiKey()));
@@ -74,19 +89,19 @@ export default function UnitPriceImportModal({
         wasOpenRef.current = isOpen;
     }, [isOpen, defaultStoreName, selectableStores]);
 
-    useEffect(() => {
-        if (!isOpen || !targetStore) return;
-        const matched = existingSessions.find(
+    const matchedExistingSession = useMemo(() => {
+        if (!targetStore) return undefined;
+        return existingSessions.find(
             s => s.store_name === targetStore || isStoreMatch(s.store_name, targetStore, selectableStores)
         );
-        if (matched && matched.records_json.length > 0) {
-            setRows(matched.records_json.map(r => ({ ...r })));
-            setReportDateText(matched.report_date || getYesterdayDdMm());
-        } else {
-            setRows([]);
-            setReportDateText(getYesterdayDdMm());
-        }
-    }, [isOpen, targetStore, existingSessions, selectableStores]);
+    }, [existingSessions, targetStore, selectableStores]);
+
+    const handleLoadExistingData = () => {
+        if (!matchedExistingSession || matchedExistingSession.records_json.length === 0) return;
+        setRows(matchedExistingSession.records_json.map(r => ({ ...r })));
+        setReportDateText(matchedExistingSession.report_date || getYesterdayDdMm());
+        setErrorMsg('');
+    };
 
     if (!isOpen) return null;
 
@@ -155,7 +170,7 @@ export default function UnitPriceImportModal({
             } else {
                 setRows(Array.from(mergedMap.values()));
                 if (detectedDate) setReportDateText(detectedDate);
-                if (detectedStoreHint) {
+                if (!targetStore && detectedStoreHint) {
                     const matchedStore = selectableStores.find(st =>
                         isStoreMatch(st.name, detectedStoreHint, selectableStores)
                     );
@@ -385,6 +400,28 @@ export default function UnitPriceImportModal({
                                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Nạp DS nhân viên ST</span>
                             </button>
+
+                            {matchedExistingSession && matchedExistingSession.records_json.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleLoadExistingData}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-xs font-bold text-amber-800 cursor-pointer"
+                                >
+                                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Tải dữ liệu đã lưu ({matchedExistingSession.records_json.length} NV)</span>
+                                </button>
+                            )}
+
+                            {rows.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setRows([])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 cursor-pointer"
+                                >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Xóa hết dòng ({rows.length})</span>
+                                </button>
+                            )}
                         </div>
 
                         {files.length > 0 && (

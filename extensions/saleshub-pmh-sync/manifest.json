@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SalesHub PMH Sync",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "Tự động lấy mã PMH từ Google Apps Script (Kho Tổng) và đẩy thẳng vào ô Nạp Thêm trên SalesHub.",
   "permissions": [
     "storage",
@@ -16,7 +16,10 @@
     "http://localhost:5173/*",
     "http://127.0.0.1:5173/*",
     "https://*.vercel.app/*",
-    "https://*.netlify.app/*"
+    "https://*.netlify.app/*",
+    "https://*.pages.dev/*",
+    "https://ulatroi.online/*",
+    "https://*.ulatroi.online/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -44,7 +47,10 @@
         "http://localhost:5173/*",
         "http://127.0.0.1:5173/*",
         "https://*.vercel.app/*",
-        "https://*.netlify.app/*"
+        "https://*.netlify.app/*",
+        "https://*.pages.dev/*",
+        "https://ulatroi.online/*",
+        "https://*.ulatroi.online/*"
       ],
       "js": [
         "content-saleshub.js"

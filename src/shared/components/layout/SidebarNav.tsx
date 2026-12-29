@@ -48,6 +48,7 @@ import {
     Hash,
     Bot,
     Printer,
+    IdCard,
     LayoutGrid,
     FileText,
     Briefcase,
@@ -383,6 +384,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/in-an/bien-ban',
                 icon: FileCheck,
                 badge: '📑 4 mẫu'
+            },
+            {
+                name: 'Bảng Tên TopZone',
+                path: '/in-an/bang-ten-topzone',
+                icon: IdCard,
+                badge: '🪪 54x86mm'
             }
         ]
     },

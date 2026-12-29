@@ -734,7 +734,9 @@ export default function EmployeeUnitPricePage() {
                     setTableReady(isReady);
                     setStorageType(stType);
                     setSessions(prev => {
-                        const filtered = prev.filter(s => s.id !== savedRecord.id);
+                        const filtered = prev.filter(
+                            s => s.id !== savedRecord.id && !isStoreMatch(s.store_name, savedRecord.store_name, stores)
+                        );
                         return [...filtered, savedRecord];
                     });
                     showToast(`✅ Đã lưu dữ liệu đơn giá (${savedRecord.records_json.length} NV)!`);

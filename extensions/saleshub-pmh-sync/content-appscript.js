@@ -440,4 +440,45 @@
 
     return true;
   });
+  // Tự động đăng nhập ngay khi mở/tải tab Kho Tổng (nếu người dùng đã bật trong popup)
+  function maybeAutoLoginOnLoad(maxWaitMs = 8000) {
+    if (window.__SALESHUB_AUTO_LOGIN_TRIED__) return;
+    const start = Date.now();
+
+    const attempt = async () => {
+      if (window.__SALESHUB_AUTO_LOGIN_TRIED__) return;
+      if (!isPmhFormFrame()) {
+        if (Date.now() - start < maxWaitMs) setTimeout(attempt, 400);
+        return;
+      }
+      if (isLoggedIn()) {
+        window.__SALESHUB_AUTO_LOGIN_TRIED__ = true;
+        return;
+      }
+
+      const { userInp, passInp, loginBtn } = findLoginElements();
+      if (!userInp || !passInp || !loginBtn) {
+        if (Date.now() - start < maxWaitMs) setTimeout(attempt, 400);
+        return;
+      }
+
+      try {
+        const data = await chrome.storage.local.get(['pmhLoginUser', 'pmhLoginPass', 'autoLoginEnabled']);
+        const username = String(data.pmhLoginUser || '').trim();
+        const password = String(data.pmhLoginPass || '');
+        if (!data.autoLoginEnabled || !username || !password) return;
+
+        window.__SALESHUB_AUTO_LOGIN_TRIED__ = true;
+        setNativeInputValue(userInp, username);
+        setNativeInputValue(passInp, password);
+        loginBtn.click();
+      } catch (_err) {
+        // Không log mật khẩu hoặc làm lỗi trang
+      }
+    };
+
+    setTimeout(attempt, 500);
+  }
+
+  maybeAutoLoginOnLoad(8000);
 })();
