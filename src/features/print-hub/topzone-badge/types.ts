@@ -29,6 +29,7 @@ export interface BadgeDraft {
 
 export const BADGE_WIDTH_MM = 54;
 export const BADGE_HEIGHT_MM = 86;
+export const TOPZONE_BADGE_BG_SRC = '/print-assets/topzone-badge/topzone-bg.png';
 
 export const MEMOJI_LIBRARY: MemojiAsset[] = [
     // Mẫu Nam (10 mẫu)
@@ -61,15 +62,15 @@ export const DEFAULT_MEMOJI_TRANSFORM = {
 
 export function createDefaultBadge(overrides: Partial<BadgeDraft> = {}): BadgeDraft {
     return {
-        fullName: 'NHỰT HUY',
-        userCode: '172770',
+        fullName: 'PHÁT TÀI',
+        userCode: '123456',
         memojiSrc: MEMOJI_LIBRARY[0].src,
         memojiScale: DEFAULT_MEMOJI_TRANSFORM.memojiScale,
         memojiX: DEFAULT_MEMOJI_TRANSFORM.memojiX,
         memojiY: DEFAULT_MEMOJI_TRANSFORM.memojiY,
         nameScale: 1,
         userScale: 1,
-        showGlow: true,
+        showGlow: false,
         ...overrides,
     };
 }

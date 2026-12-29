@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Move } from 'lucide-react';
-import { TopzoneLogo } from './TopzoneLogo';
-import type { BadgeDraft } from './types';
+import { TOPZONE_BADGE_BG_SRC, type BadgeDraft } from './types';
 
 interface TopzoneBadgeCardProps {
     badge: BadgeDraft;
@@ -113,34 +112,33 @@ export const TopzoneBadgeCard: React.FC<TopzoneBadgeCardProps> = ({
             }}
             className={`relative overflow-hidden select-none text-white ${className}`}
         >
-            {/* Vùng sáng mờ nhẹ phía sau memoji giống thiết kế gốc */}
+            {/* Hình nền bảng tên TopZone (đã gồm logo chính thức & vùng sáng nền) */}
+            <img
+                src={TOPZONE_BADGE_BG_SRC}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                crossOrigin="anonymous"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+            />
+
+            {/* Tăng sáng mờ bổ sung nếu người dùng bật */}
             {badge.showGlow && (
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 bottom-[6%] mx-auto h-[52%] w-[90%] rounded-full"
                     style={{
                         background:
-                            'radial-gradient(circle at 50% 52%, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.06) 36%, rgba(34,31,31,0) 72%)',
+                            'radial-gradient(circle at 50% 52%, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.04) 40%, rgba(34,31,31,0) 72%)',
                     }}
                 />
             )}
 
-            {/* Logo TopZone ở phía trên */}
-            <div
-                className="pointer-events-none relative z-20 mx-auto flex justify-center"
-                style={{
-                    width: '84%',
-                    paddingTop: unit(10.5),
-                }}
-            >
-                <TopzoneLogo className="h-auto w-full" />
-            </div>
-
-            {/* Khối Họ tên & User - tách rõ 2 tầng, không bao giờ đè nhau */}
+            {/* Khối Họ tên & User - nằm ngay dưới logo TopZone trên ảnh nền, tách rõ 2 tầng */}
             <div
                 className="pointer-events-none relative z-20 flex flex-col items-center px-[7%] text-center"
                 style={{
-                    marginTop: unit(7.5),
+                    paddingTop: unit(47),
                     gap: unit(2.2),
                 }}
             >

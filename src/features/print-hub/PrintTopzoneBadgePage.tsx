@@ -36,13 +36,13 @@ export default function PrintTopzoneBadgePage() {
     // Dữ liệu tạm trên phiên hiện tại (không lưu trữ theo yêu cầu)
     const [badges, setBadges] = useState<[BadgeDraft, BadgeDraft]>([
         createDefaultBadge({
-            fullName: 'NHỰT HUY',
-            userCode: '172770',
+            fullName: 'PHÁT TÀI',
+            userCode: '123456',
             memojiSrc: MEMOJI_LIBRARY[0].src,
         }),
         createDefaultBadge({
-            fullName: 'MINH ANH',
-            userCode: '185420',
+            fullName: 'PHÁT LỘC',
+            userCode: '345678',
             memojiSrc: MEMOJI_LIBRARY[10].src,
         }),
     ]);
@@ -365,7 +365,7 @@ export default function PrintTopzoneBadgePage() {
                                     onChange={(e) =>
                                         updateCurrentBadge({ fullName: e.target.value })
                                     }
-                                    placeholder="VD: NHỰT HUY"
+                                    placeholder="VD: PHÁT TÀI"
                                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none transition focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/10"
                                 />
                             </div>
