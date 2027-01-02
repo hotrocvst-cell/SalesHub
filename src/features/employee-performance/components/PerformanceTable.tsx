@@ -208,7 +208,13 @@ export default function PerformanceTable({
                                 >
                                     {/* 1. Hạng */}
                                     <td className="py-2 px-2 w-[52px] min-w-[52px] max-w-[52px] text-center align-middle border-r border-slate-100 whitespace-nowrap bg-inherit md:sticky md:left-0 md:z-10">
-                                        {getRankBadge(row.rank)}
+                                        {row.is_reference_only ? (
+                                            <span className="text-[11px] font-bold text-slate-400" title="Chỉ tham khảo, không tính hạng">
+                                                —
+                                            </span>
+                                        ) : (
+                                            getRankBadge(row.rank)
+                                        )}
                                     </td>
 
                                     {/* 2. Mã NV + Tên NV (Mã NV badge cố định chiều rộng + Tên rút gọn) */}
@@ -236,6 +242,18 @@ export default function PerformanceTable({
                                                     >
                                                         {getShortenedEmployeeName(row.full_name)}
                                                     </span>
+                                                    {row.is_reference_only && (
+                                                        <span
+                                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border shrink-0 ${
+                                                                row.assignment_type === 'SUPPORT'
+                                                                    ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                                            }`}
+                                                            title="Chỉ hiển thị tham khảo tại ST này, không tính vào xếp hạng TOP/BOT"
+                                                        >
+                                                            {row.assignment_type === 'SUPPORT' ? 'Hỗ trợ' : 'Chuyển ST'}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 {showStoreName && row.store_name && (
                                                     <span
@@ -261,6 +279,18 @@ export default function PerformanceTable({
                                                     >
                                                         {getShortenedEmployeeName(row.full_name)}
                                                     </span>
+                                                    {row.is_reference_only && (
+                                                        <span
+                                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border shrink-0 ${
+                                                                row.assignment_type === 'SUPPORT'
+                                                                    ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                                            }`}
+                                                            title="Chỉ hiển thị tham khảo tại ST này, không tính vào xếp hạng TOP/BOT"
+                                                        >
+                                                            {row.assignment_type === 'SUPPORT' ? 'Hỗ trợ' : 'Chuyển ST'}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 {showStoreName && row.store_name && (
                                                     <span
@@ -334,7 +364,13 @@ export default function PerformanceTable({
                                     {/* 12. Đánh giá TOP/BOT */}
                                     <td className="py-2 px-2 text-center align-middle whitespace-nowrap">
                                         <div className="flex justify-center whitespace-nowrap">
-                                            {getTopBotBadge(row.top_bot_status, row.top_bot_label)}
+                                            {row.is_reference_only ? (
+                                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                                    Tham khảo
+                                                </span>
+                                            ) : (
+                                                getTopBotBadge(row.top_bot_status, row.top_bot_label)
+                                            )}
                                         </div>
                                     </td>
                                 </tr>

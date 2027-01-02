@@ -68,6 +68,7 @@ const EmployeeUnitPricePage = lazy(() => import('./features/employee-health/Empl
 const SalesContractPage = lazy(() => import('./features/sales-contract/SalesContractPage'));
 const TransferExportPage = lazy(() => import('./features/transfer-export/TransferExportPage'));
 const SsgHealthPage = lazy(() => import('./features/ssg-health/SsgHealthPage'));
+const SalesClosingReportPage = lazy(() => import('./features/sales-closing-report/SalesClosingReportPage'));
 
 // Các trang Định danh, Đăng ký & Onboarding
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
@@ -368,6 +369,11 @@ export default function App() {
                                 <Route path="/chuong-trinh-pmh" element={
                                     <ProtectedRoute path="/chuong-trinh-pmh">
                                         <PromoProgramPage />
+                                    </ProtectedRoute>
+                                } />
+                                <Route path="/bao-cao-chot-sale" element={
+                                    <ProtectedRoute path="/bao-cao-chot-sale">
+                                        <SalesClosingReportPage />
                                     </ProtectedRoute>
                                 } />
                                 <Route path="/hop-dong-mua-ban" element={

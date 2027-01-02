@@ -18,7 +18,13 @@ import {
     getLocalCache,
     EMPLOYEE_PERIOD_TARGETS_SQL
 } from './services/periodTargetStorage';
-import { Trophy, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Trophy, CheckCircle2, AlertCircle, Users } from 'lucide-react';
+import {
+    fetchEmployeeStoreAssignments,
+    buildStoreAssignmentCandidates,
+    type EmployeeStoreAssignment
+} from '../../core/lib/employeeStoreAssignmentService';
+import EmployeeVisibilityChecklistModal from '../../shared/components/report/EmployeeVisibilityChecklistModal';
 import ExcelJS from 'exceljs';
 import html2canvas from 'html2canvas';
 import { calculate8KScale, buildReportImageFileName } from '../../shared/utils/exportImage';
@@ -59,6 +65,11 @@ export default function EmployeeCumulativeRankingPage() {
     const [isPeriodTargetModalOpen, setIsPeriodTargetModalOpen] = useState<boolean>(false);
     const [isSessionManagerOpen, setIsSessionManagerOpen] = useState<boolean>(false);
     const [employees, setEmployees] = useState<EmployeeItem[]>([]);
+    const [allEmployees, setAllEmployees] = useState<EmployeeItem[]>([]);
+    const [storeAssignments, setStoreAssignments] = useState<EmployeeStoreAssignment[]>([]);
+    const [assignmentsTableReady, setAssignmentsTableReady] = useState<boolean>(true);
+    const [assignmentsStorageType, setAssignmentsStorageType] = useState<'cloud' | 'local'>('cloud');
+    const [isVisibilityModalOpen, setIsVisibilityModalOpen] = useState<boolean>(false);
 
     // Trạng thái Cloud Storage & Đồng bộ
     const [tableReady, setTableReady] = useState<boolean>(true);
@@ -101,6 +112,14 @@ export default function EmployeeCumulativeRankingPage() {
     }, []);
 
     useEffect(() => {
+        fetchEmployees().then(res => {
+            if (res.success && res.data) {
+                setAllEmployees(res.data);
+            }
+        });
+    }, []);
+
+    useEffect(() => {
         fetchEmployees(selectedStore === 'all' ? undefined : selectedStore).then(res => {
             if (res.success && res.data) {
                 setEmployees(res.data);
@@ -108,16 +127,34 @@ export default function EmployeeCumulativeRankingPage() {
         });
     }, [selectedStore]);
 
+    const periodMonthYear = useMemo(() => {
+        const refDate = toDate || fromDate || defaultYesterday;
+        const parts = refDate.split('-');
+        return {
+            year: Number(parts[0]) || currentYear,
+            month: Number(parts[1]) || currentMonth
+        };
+    }, [fromDate, toDate, defaultYesterday, currentYear, currentMonth]);
+
+    const canManageVisibility = !currentUser?.is_guest && ['ADMIN', 'QUAN_LY', 'TRUONG_CA'].includes(currentUser?.role || '');
+
     // 3. TẢI DỮ LIỆU BÁO CÁO
     const loadReportData = async () => {
         setLoading(true);
-        const res = await fetchCumulativeRankingData({
-            fromDate,
-            toDate,
-            store: selectedStore,
-            storesList: stores,
-            targetMode
-        });
+        const [res, assignmentsRes] = await Promise.all([
+            fetchCumulativeRankingData({
+                fromDate,
+                toDate,
+                store: selectedStore,
+                storesList: stores,
+                targetMode
+            }),
+            fetchEmployeeStoreAssignments(selectedStore, periodMonthYear.month, periodMonthYear.year)
+        ]);
+
+        setStoreAssignments(assignmentsRes.data || []);
+        setAssignmentsTableReady(assignmentsRes.tableReady);
+        setAssignmentsStorageType(assignmentsRes.storageType);
 
         if (res.success) {
             setRows(res.rows);
@@ -234,15 +271,76 @@ export default function EmployeeCumulativeRankingPage() {
         }
     };
 
-    // 5. LỌC TÌM KIẾM THEO TÊN / MÃ NHÂN VIÊN
+    // Danh sách ứng viên Checklist NV hiển thị theo ST (gồm NV chính thức + NV phát sinh số liệu ở ST)
+    const sessionRecordsForChecklist = useMemo(() => {
+        const map: Record<string, { full_name?: string; revenue_qd?: number; store_name?: string }> = {};
+        rows.forEach(r => {
+            map[r.employeeId.trim()] = {
+                full_name: r.fullName,
+                revenue_qd: r.cumulativeRevenue,
+                store_name: r.storeName
+            };
+        });
+        return map;
+    }, [rows]);
+
+    const assignmentCandidates = useMemo(() => {
+        if (selectedStore === 'all' || currentUser?.is_guest) return [];
+        return buildStoreAssignmentCandidates({
+            selectedStore,
+            allEmployees: allEmployees.length > 0 ? allEmployees : employees,
+            stores,
+            sessionRecordsMap: sessionRecordsForChecklist,
+            assignments: storeAssignments
+        });
+    }, [selectedStore, currentUser?.is_guest, allEmployees, employees, stores, sessionRecordsForChecklist, storeAssignments]);
+
+    const visibleCandidatesCount = useMemo(
+        () => assignmentCandidates.filter(c => c.is_visible).length,
+        [assignmentCandidates]
+    );
+
+    // 5. LỌC HIỂN THỊ (CHỦ ĐỘNG THEO CHECKLIST + TÌM KIẾM) & PHÂN LOẠI THỨ HẠNG
     const filteredRows = useMemo(() => {
-        if (!searchQuery.trim()) return rows;
+        let baseRows = rows;
+
+        if (selectedStore !== 'all' && !currentUser?.is_guest && assignmentCandidates.length > 0) {
+            const candidateMap = new Map(assignmentCandidates.map(c => [c.employee_id, c]));
+            let rankCursor = 1;
+            const primaryRows: EmployeeCumulativeRankingRow[] = [];
+            const referenceRows: EmployeeCumulativeRankingRow[] = [];
+
+            rows.forEach(r => {
+                const cand = candidateMap.get(r.employeeId.trim());
+                if (cand && !cand.is_visible) return;
+
+                if (cand && !cand.is_primary_store) {
+                    referenceRows.push({
+                        ...r,
+                        rank: 0,
+                        assignmentType: cand.assignment_type,
+                        isReferenceOnly: true
+                    });
+                } else {
+                    primaryRows.push({
+                        ...r,
+                        rank: rankCursor++,
+                        assignmentType: 'PRIMARY',
+                        isReferenceOnly: false
+                    });
+                }
+            });
+
+            baseRows = [...primaryRows, ...referenceRows];
+        }
+
+        if (!searchQuery.trim()) return baseRows;
         const q = searchQuery.toLowerCase().trim();
-        return rows.filter(r =>
+        return baseRows.filter(r =>
             r.fullName.toLowerCase().includes(q) ||
             r.employeeId.toLowerCase().includes(q)
         );
-    }, [rows, searchQuery]);
+    }, [rows, searchQuery, selectedStore, currentUser?.is_guest, assignmentCandidates]);
 
     // 6. XUẤT FILE EXCEL
     const handleExportExcel = async () => {
@@ -604,6 +702,23 @@ export default function EmployeeCumulativeRankingPage() {
                     onExportImage={handleExportImage}
                     isExporting={isExporting}
                 />
+                {selectedStore !== 'all' && !currentUser?.is_guest && (
+                    <div
+                        data-html2canvas-ignore="true"
+                        data-export-ignore="true"
+                        className="mt-2 flex items-center justify-end"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setIsVisibilityModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold transition cursor-pointer"
+                            title="Checklist chọn nhân viên hiển thị tại ST này (Chuyển ST / Hỗ trợ chỉ tham khảo, không xếp hạng)"
+                        >
+                            <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>NV hiển thị ({visibleCandidatesCount}/{assignmentCandidates.length})</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* VÙNG BÁO CÁO XUẤT ẢNH & HIỂN THỊ CHÍNH (PORTRAIT CONTAINER) */}
@@ -698,6 +813,23 @@ export default function EmployeeCumulativeRankingPage() {
                     setIsPeriodTargetModalOpen(true);
                 }}
             />
+            {/* MODAL CHECKLIST NV HIỂN THỊ THEO ST */}
+            {isVisibilityModalOpen && selectedStore !== 'all' && (
+                <EmployeeVisibilityChecklistModal
+                    isOpen={isVisibilityModalOpen}
+                    onClose={() => setIsVisibilityModalOpen(false)}
+                    storeName={selectedStore}
+                    month={periodMonthYear.month}
+                    year={periodMonthYear.year}
+                    candidates={assignmentCandidates}
+                    tableReady={assignmentsTableReady}
+                    storageType={assignmentsStorageType}
+                    canManage={canManageVisibility}
+                    isAdmin={isAdmin}
+                    updatedBy={currentUser?.full_name || currentUser?.employee_id}
+                    onSaved={loadReportData}
+                />
+            )}
         </div>
     );
 }

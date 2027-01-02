@@ -20,6 +20,8 @@ export interface EmployeePerformanceRow {
     top_bot_status: 'TOP' | 'BOT' | 'MID'; // Phân loại TOP/BOT
     top_bot_label: string;               // Nhãn hiển thị ví dụ "🏆 TOP 20%" hoặc "⚠️ BOT 20%"
     pace_status: 'EXCEED' | 'ON_TRACK' | 'SLOW' | 'CRITICAL'; // Đánh giá nhịp độ
+    assignment_type?: 'PRIMARY' | 'TRANSFER' | 'SUPPORT';
+    is_reference_only?: boolean;         // True nếu là NV Chuyển ST / Hỗ trợ (chỉ tham khảo, không tính hạng)
 }
 
 export interface StorePerformanceSummary {

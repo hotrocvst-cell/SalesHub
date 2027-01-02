@@ -1308,42 +1308,60 @@ export default function VoucherAdminPage() {
                         </div>
 
                         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs text-slate-800">
-                            <a
-                                href="/downloads/saleshub-pmh-sync.zip"
-                                download="saleshub-pmh-sync.zip"
-                                className="w-full py-3 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-sm transition shadow-md flex items-center justify-center gap-2"
-                            >
-                                <Download className="w-4 h-4" aria-hidden="true" />
-                                <span>Tải về saleshub-pmh-sync.zip (v1.0.3)</span>
-                            </a>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                                    <div className="font-black text-slate-900">1. Laptop (Chrome / Edge)</div>
-                                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-700 leading-snug">
-                                        <li>Giải nén file <code>.zip</code> vừa tải.</li>
-                                        <li>Mở <code>chrome://extensions/</code></li>
-                                        <li>Bật <strong>Developer mode</strong>.</li>
-                                        <li>Bấm <strong>Load unpacked</strong> → chọn thư mục vừa giải nén.</li>
-                                    </ol>
+                            {/* Lựa chọn 1: Userscript (.user.js) chạy cả Laptop, Android & iPhone Safari */}
+                            <div className="p-3.5 rounded-2xl bg-indigo-50/80 border-2 border-indigo-200 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <span className="font-black text-indigo-950 text-xs">
+                                        1. Userscript (.user.js) — Laptop &amp; Smartphone
+                                    </span>
+                                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-700 text-white">
+                                        Khuyên dùng
+                                    </span>
                                 </div>
-
-                                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                                    <div className="font-black text-slate-900">2. Android (Mises / Kiwi / Lemur)</div>
-                                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-700 leading-snug">
-                                        <li>Mở trình duyệt hỗ trợ extension.</li>
-                                        <li>Vào mục <strong>Extensions</strong> → bật <strong>Developer mode</strong>.</li>
-                                        <li>Chọn <strong>Load from .zip</strong> → chọn file vừa tải.</li>
-                                    </ol>
+                                <a
+                                    href="/downloads/saleshub-pmh-sync.user.js"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-xs transition shadow-sm flex items-center justify-center gap-2"
+                                >
+                                    <Download className="w-4 h-4" aria-hidden="true" />
+                                    <span>Cài / Tải saleshub-pmh-sync.user.js (v1.0)</span>
+                                </a>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-700">
+                                    <div className="p-2 rounded-xl bg-white border border-indigo-100 space-y-0.5">
+                                        <div className="font-black text-slate-900">Laptop</div>
+                                        <p className="leading-snug">Cài <strong>Tampermonkey</strong> (Chrome/Edge) rồi mở link trên để cài.</p>
+                                    </div>
+                                    <div className="p-2 rounded-xl bg-white border border-indigo-100 space-y-0.5">
+                                        <div className="font-black text-slate-900">Android</div>
+                                        <p className="leading-snug">Dùng <strong>Firefox</strong> / Mises / Kiwi + addon <strong>Tampermonkey</strong>.</p>
+                                    </div>
+                                    <div className="p-2 rounded-xl bg-white border border-indigo-100 space-y-0.5">
+                                        <div className="font-black text-slate-900">iPhone (iOS)</div>
+                                        <p className="leading-snug"><strong>Safari</strong> + app <strong>Userscripts</strong> (App Store), bật trong Cài đặt Safari.</p>
+                                    </div>
                                 </div>
+                                <p className="text-[10.5px] text-indigo-900 leading-snug">
+                                    Hỗ trợ <strong>bắt đầu trực tiếp từ nút Nạp Thêm trên SalesHub</strong>: tự mở Kho Tổng → tự đăng nhập (nếu lưu trong menu Tampermonkey) → tự lấy đủ N mã → tự quay về điền/nạp vào kho.
+                                </p>
                             </div>
 
-                            <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-1 text-[11px] text-indigo-950">
-                                <div className="font-black">Cách dùng nhanh 3 bước:</div>
-                                <ol className="list-decimal list-inside space-y-0.5 leading-snug">
-                                    <li>Đăng nhập sẵn 1 lần ở tab <strong>Lấy Code PMH</strong>.</li>
-                                    <li>Trên SalesHub bấm <strong>Nạp Thêm</strong> ở dòng PMH cần nạp.</li>
-                                    <li>Mở extension → chọn loại PMH, số lượng → bấm <strong>Lấy &amp; Đẩy Thẳng Vào SalesHub</strong>.</li>
+                            {/* Lựa chọn 2: Chrome Extension (.zip) */}
+                            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                                <div className="font-black text-slate-900 text-xs">
+                                    2. Chrome Extension (.zip) — Chỉ Laptop Chrome / Edge
+                                </div>
+                                <a
+                                    href="/downloads/saleshub-pmh-sync.zip"
+                                    download="saleshub-pmh-sync.zip"
+                                    className="w-full py-2 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs transition shadow-sm flex items-center justify-center gap-2"
+                                >
+                                    <Download className="w-4 h-4" aria-hidden="true" />
+                                    <span>Tải về saleshub-pmh-sync.zip (v1.0.3)</span>
+                                </a>
+                                <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-slate-700 leading-snug">
+                                    <li>Giải nén <code>.zip</code> → mở <code>chrome://extensions/</code></li>
+                                    <li>Bật <strong>Developer mode</strong> → bấm <strong>Load unpacked</strong> → chọn thư mục vừa giải nén.</li>
                                 </ol>
                             </div>
                         </div>

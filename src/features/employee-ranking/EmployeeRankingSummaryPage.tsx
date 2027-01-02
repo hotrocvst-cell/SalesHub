@@ -57,6 +57,12 @@ import {
     fetchEmployeeBonuses,
     type EmployeeBonusItem
 } from '../../core/lib/employeeBonusService';
+import {
+    fetchEmployeeStoreAssignments,
+    buildStoreAssignmentCandidates,
+    type EmployeeStoreAssignment
+} from '../../core/lib/employeeStoreAssignmentService';
+import EmployeeVisibilityChecklistModal from '../../shared/components/report/EmployeeVisibilityChecklistModal';
 import EmployeeRescueConfigModal from './components/EmployeeRescueConfigModal';
 import type { EmployeeRankingRow, EmployeeRankingSummary } from './types';
 import {
@@ -145,6 +151,13 @@ export default function EmployeeRankingSummaryPage() {
     const [campaignOffsets, setCampaignOffsets] = useState<CampaignOffsetItem[]>([]);
     const [bonuses, setBonuses] = useState<EmployeeBonusItem[]>([]);
 
+    // Checklist NV hiển thị theo ST (Cloud-first)
+    const [allEmployees, setAllEmployees] = useState<EmployeeItem[]>([]);
+    const [storeAssignments, setStoreAssignments] = useState<EmployeeStoreAssignment[]>([]);
+    const [assignmentsTableReady, setAssignmentsTableReady] = useState<boolean>(true);
+    const [assignmentsStorageType, setAssignmentsStorageType] = useState<'cloud' | 'local'>('cloud');
+    const [isVisibilityModalOpen, setIsVisibilityModalOpen] = useState<boolean>(false);
+
     const [scoreConfigsVersion, setScoreConfigsVersion] = useState<number>(0);
 
     // State Nhận xét tóm tắt kết quả
@@ -192,9 +205,11 @@ export default function EmployeeRankingSummaryPage() {
                 ? GUEST_DEMO_STORE
                 : (selectedStore === 'all' ? undefined : selectedStore);
 
-            const [storesRes, empsRes, revTargetsRes, campTargetsRes, dictRes, allSessions, rescueCfg, , offsetsRes, bonusesList] = await Promise.all([
+            const [storesRes, empsRes, allEmpsRes, assignmentsRes, revTargetsRes, campTargetsRes, dictRes, allSessions, rescueCfg, , offsetsRes, bonusesList] = await Promise.all([
                 fetchStores(),
                 fetchEmployees(targetStoreParam),
+                fetchEmployees(),
+                fetchEmployeeStoreAssignments(selectedStore, selectedMonth, selectedYear),
                 fetchEmployeeRevenueTargets(selectedMonth, selectedYear),
                 fetchEmployeeCampaignTargets(selectedMonth, selectedYear),
                 fetchCampaignDictionary(),
@@ -211,6 +226,10 @@ export default function EmployeeRankingSummaryPage() {
 
             if (storesRes.success) setStores(storesRes.data);
             if (empsRes.success) setEmployees(empsRes.data);
+            if (allEmpsRes.success) setAllEmployees(allEmpsRes.data);
+            setStoreAssignments(assignmentsRes.data || []);
+            setAssignmentsTableReady(assignmentsRes.tableReady);
+            setAssignmentsStorageType(assignmentsRes.storageType);
             if (dictRes.success && dictRes.data) setCampaignDict(dictRes.data);
             setRescueConfig(rescueCfg);
             if (offsetsRes.success && offsetsRes.data) setCampaignOffsets(offsetsRes.data);
@@ -340,9 +359,38 @@ export default function EmployeeRankingSummaryPage() {
         return map;
     }, [validSessions]);
 
+    // Danh sách ứng viên cho Checklist NV hiển thị theo ST
+    const assignmentCandidates = useMemo(() => {
+        if (selectedStore === 'all' || isGuest) return [];
+        return buildStoreAssignmentCandidates({
+            selectedStore,
+            allEmployees: allEmployees.length > 0 ? allEmployees : employees,
+            stores,
+            sessionRecordsMap,
+            assignments: storeAssignments
+        });
+    }, [selectedStore, isGuest, allEmployees, employees, stores, sessionRecordsMap, storeAssignments]);
+
+    const visibleAssignmentMap = useMemo(() => {
+        const map = new Map<string, { is_visible: boolean; assignment_type: 'PRIMARY' | 'TRANSFER' | 'SUPPORT' }>();
+        assignmentCandidates.forEach(c => {
+            map.set(c.employee_id, {
+                is_visible: c.is_visible,
+                assignment_type: c.assignment_type
+            });
+        });
+        return map;
+    }, [assignmentCandidates]);
+
+    const visibleCandidatesCount = useMemo(
+        () => assignmentCandidates.filter(c => c.is_visible).length,
+        [assignmentCandidates]
+    );
+
     // 5. TÍNH TOÁN DỮ LIỆU XẾP HẠNG TẤT CẢ NHÂN VIÊN
     const rankingRows = useMemo<EmployeeRankingRow[]>(() => {
-        if (employees.length === 0) return [];
+        const basePool = selectedStore !== 'all' && allEmployees.length > 0 ? allEmployees : employees;
+        if (basePool.length === 0 && Object.keys(sessionRecordsMap).length === 0) return [];
 
         // Xác định số ngày đã trôi qua
         let passedDays = operatingConfig.passedDays;
@@ -358,42 +406,78 @@ export default function EmployeeRankingSummaryPage() {
         const safePassed = Math.max(1, passedDays);
         const safeTotal = Math.max(1, operatingConfig.operatingDays);
 
-        // Danh sách nhân viên thuộc ST được chọn và thỏa mãn phân quyền
-        const targetEmployees = employees.filter(emp => {
-            // 0. Loại bỏ nhân viên đã nghỉ việc
-            if (emp.is_active === false) return false;
-            const empStatus = (emp.status || '').toLowerCase();
-            if (empStatus === 'inactive' || empStatus === 'resigned') return false;
+        // Xây dựng danh sách nhân viên thuộc phạm vi hiển thị (chính thức + chuyển ST/hỗ trợ theo checklist)
+        const targetEmployees: Array<{
+            emp: EmployeeItem;
+            assignmentType: 'PRIMARY' | 'TRANSFER' | 'SUPPORT';
+            isReferenceOnly: boolean;
+        }> = [];
+        const addedIds = new Set<string>();
 
-            // 0.1. Loại bỏ nhân viên không có bất kỳ target nào trong kỳ (cả DT và thi đua)
-            const empId = (emp.employee_id || '').trim();
-            const hasRevTarget = (revenueTargets[empId] || 0) > 0;
-            const empCampTargets = campaignTargets[empId] || {};
-            const hasCampTarget = Object.values(empCampTargets).some(v => Number(v) > 0);
-            if (!hasRevTarget && !hasCampTarget) return false;
+        if (selectedStore === 'all' || isGuest) {
+            employees.forEach(emp => {
+                if (emp.is_active === false) return;
+                const empStatus = (emp.status || '').toLowerCase();
+                if (empStatus === 'inactive' || empStatus === 'resigned') return;
 
-            const empStore = empStoreMap[empId] || emp.store_name || '';
-            const isDemo = isGuestDemoStore(empStore) || empId.startsWith('NV838');
+                const empId = (emp.employee_id || '').trim();
+                const hasRevTarget = (revenueTargets[empId] || 0) > 0;
+                const empCampTargets = campaignTargets[empId] || {};
+                const hasCampTarget = Object.values(empCampTargets).some(v => Number(v) > 0);
+                if (!hasRevTarget && !hasCampTarget) return;
 
-            // 1. Phân lập tài khoản trải nghiệm
-            if (isGuest) {
-                return isDemo;
-            }
-            if (isDemo) {
-                return false;
-            }
+                const empStore = empStoreMap[empId] || emp.store_name || '';
+                const isDemo = isGuestDemoStore(empStore) || empId.startsWith('NV838');
+                if (isGuest ? !isDemo : isDemo) return;
+                if (selectedStore === 'all' && !isAdmin && !allowedStores.some(s => isStoreMatch(s.name, empStore, stores))) {
+                    return;
+                }
 
-            // 2. Lọc theo ST được chọn & phân quyền người dùng
-            if (selectedStore === 'all') {
-                if (isAdmin) return true;
-                return allowedStores.some(s => isStoreMatch(s.name, empStore, stores));
-            }
+                targetEmployees.push({ emp, assignmentType: 'PRIMARY', isReferenceOnly: false });
+                addedIds.add(empId);
+            });
+        } else {
+            assignmentCandidates.forEach(cand => {
+                if (!cand.is_visible) return;
+                const empId = cand.employee_id;
+                const isDemo = isGuestDemoStore(cand.current_store_name) || empId.startsWith('NV838');
+                if (isDemo) return;
 
-            return isStoreMatch(empStore, selectedStore, stores);
-        });
+                const matchedEmp = basePool.find(e => (e.employee_id || '').trim() === empId);
+                const empObj: EmployeeItem = matchedEmp || {
+                    employee_id: empId,
+                    full_name: cand.full_name,
+                    store_name: cand.current_store_name || selectedStore,
+                    job_title: cand.job_title || 'Nhân viên',
+                    is_active: true
+                };
+
+                const hasRevTarget = (revenueTargets[empId] || 0) > 0;
+                const empCampTargets = campaignTargets[empId] || {};
+                const hasCampTarget = Object.values(empCampTargets).some(v => Number(v) > 0);
+                const hasSession = Boolean(sessionRecordsMap[empId]);
+
+                // NV chính thức: cần có target; NV Chuyển ST / Hỗ trợ: giữ lại nếu có số liệu phiên hoặc có target
+                if (cand.is_primary_store) {
+                    if (!hasRevTarget && !hasCampTarget) return;
+                } else {
+                    if (!hasSession && !hasRevTarget && !hasCampTarget) return;
+                }
+
+                const meta = visibleAssignmentMap.get(empId);
+                const assignmentType = cand.is_primary_store ? 'PRIMARY' : (meta?.assignment_type || cand.assignment_type || 'TRANSFER');
+
+                targetEmployees.push({
+                    emp: empObj,
+                    assignmentType,
+                    isReferenceOnly: !cand.is_primary_store
+                });
+                addedIds.add(empId);
+            });
+        }
 
         // 5.1. Thu thập dữ liệu thô từng nhân viên
-        const rawList = targetEmployees.map(emp => {
+        const rawList = targetEmployees.map(({ emp, assignmentType, isReferenceOnly }) => {
             const empId = emp.employee_id.trim();
             const fullName = emp.full_name || empId;
             const shortName = getShortenedEmployeeName(fullName);
@@ -547,16 +631,21 @@ export default function EmployeeRankingSummaryPage() {
                 campaigns_total: totalCampaigns,
                 bonus_points: totalBonusPts,
                 emulation_rate: emulationRate,
-                emulation_display: emulationDisplay
+                emulation_display: emulationDisplay,
+                assignment_type: assignmentType,
+                is_reference_only: isReferenceOnly
             };
         });
 
-        const totalN = rawList.length;
-        if (totalN === 0) return [];
+        const totalAll = rawList.length;
+        if (totalAll === 0) return [];
+
+        // Chỉ tính thứ hạng & TOP/BOT cho nhân sự chính thức (NV Chuyển ST / Hỗ trợ chỉ hiển thị tham khảo)
+        const rankableList = rawList.filter(item => !item.is_reference_only);
+        const totalN = rankableList.length;
 
         // 5.2. Tính thứ hạng Doanh thu & Nhãn TOP/BOT
-        // Xếp theo %DKHT hoặc DTQĐ tùy cấu hình topBotConfig.rankBy
-        const sortedByRev = [...rawList].sort((a, b) => {
+        const sortedByRev = [...rankableList].sort((a, b) => {
             if (topBotConfig.rankBy === 'FORECAST_COMPLETION_RATE') {
                 return b.forecast_completion_rate - a.forecast_completion_rate || b.revenue_qd - a.revenue_qd;
             }
@@ -566,12 +655,14 @@ export default function EmployeeRankingSummaryPage() {
         // Xác định số lượng TOP và BOT
         let topCount = 0;
         let botCount = 0;
-        if (topBotConfig.mode === 'COUNT') {
-            topCount = Math.min(topBotConfig.topValue, totalN);
-            botCount = Math.min(topBotConfig.botValue, totalN);
-        } else {
-            topCount = Math.max(1, Math.round((totalN * topBotConfig.topValue) / 100));
-            botCount = Math.max(1, Math.round((totalN * topBotConfig.botValue) / 100));
+        if (totalN > 0) {
+            if (topBotConfig.mode === 'COUNT') {
+                topCount = Math.min(topBotConfig.topValue, totalN);
+                botCount = Math.min(topBotConfig.botValue, totalN);
+            } else {
+                topCount = Math.max(1, Math.round((totalN * topBotConfig.topValue) / 100));
+                botCount = Math.max(1, Math.round((totalN * topBotConfig.botValue) / 100));
+            }
         }
 
         const revMapWithRank = new Map<string, { rank: number; status: 'TOP' | 'BOT' | 'MID'; label: string }>();
@@ -591,7 +682,7 @@ export default function EmployeeRankingSummaryPage() {
         });
 
         // 5.3. Tính thứ hạng Thi đua & Nhãn TOP/BOT Thi đua (đã tính trọn vẹn điểm cộng thưởng)
-        const sortedByEmu = [...rawList].sort((a, b) => {
+        const sortedByEmu = [...rankableList].sort((a, b) => {
             if (b.emulation_rate !== a.emulation_rate) {
                 return b.emulation_rate - a.emulation_rate;
             }
@@ -622,6 +713,23 @@ export default function EmployeeRankingSummaryPage() {
 
         // 5.4. Ghép nối kết quả hoàn chỉnh & Đánh giá Tiêu chí Cứu BOT
         return rawList.map(item => {
+            if (item.is_reference_only) {
+                return {
+                    ...item,
+                    revenue_rank: 0,
+                    revenue_top_bot_status: 'MID' as const,
+                    revenue_top_bot_label: 'Tham khảo',
+                    emulation_rank: 0,
+                    emulation_top_bot_status: 'MID' as const,
+                    emulation_top_bot_label: 'Tham khảo',
+                    rescue_status: 'SAFE' as const,
+                    rescue_label: 'Tham khảo',
+                    rescue_detail: item.assignment_type === 'SUPPORT'
+                        ? 'Nhân sự hỗ trợ ST — không tính vào xếp hạng TOP/BOT'
+                        : 'Nhân sự đã chuyển ST — chỉ hiển thị tham khảo số liệu đã phát sinh'
+                };
+            }
+
             const revMeta = revMapWithRank.get(item.employee_id) || { rank: 999, status: 'MID' as const, label: '' };
             const emuMeta = emuMapWithRank.get(item.employee_id) || { rank: 999, status: 'MID' as const, label: '' };
 
@@ -656,6 +764,9 @@ export default function EmployeeRankingSummaryPage() {
         });
     }, [
         employees,
+        allEmployees,
+        assignmentCandidates,
+        visibleAssignmentMap,
         selectedStore,
         stores,
         operatingConfig,
@@ -675,10 +786,11 @@ export default function EmployeeRankingSummaryPage() {
         allowedStores
     ]);
 
-    // 6. TÍNH CHỈ SỐ TỔNG QUAN (SUMMARY)
+    // 6. TÍNH CHỈ SỐ TỔNG QUAN (SUMMARY - Chỉ tính nhóm chính thức cho TOP/BOT và tỷ lệ TB)
     const summary = useMemo<EmployeeRankingSummary>(() => {
-        const total = rankingRows.length;
-        if (total === 0) {
+        const primaryRows = rankingRows.filter(r => !r.is_reference_only);
+        const total = primaryRows.length;
+        if (total === 0 && rankingRows.length === 0) {
             return {
                 totalEmployees: 0,
                 totalRevenueQd: 0,
@@ -697,22 +809,25 @@ export default function EmployeeRankingSummaryPage() {
             };
         }
 
-        const totalRevQd = rankingRows.reduce((sum, r) => sum + r.revenue_qd, 0);
-        const totalRevActual = rankingRows.reduce((sum, r) => sum + r.revenue_actual, 0);
-        const totalRevTarget = rankingRows.reduce((sum, r) => sum + r.revenue_target, 0);
+        const safeTotal = Math.max(1, total);
+        const totalRevQd = primaryRows.reduce((sum, r) => sum + r.revenue_qd, 0);
+        const totalRevActual = primaryRows.reduce((sum, r) => sum + r.revenue_actual, 0);
+        const totalRevTarget = primaryRows.reduce((sum, r) => sum + r.revenue_target, 0);
         const avgForecast = totalRevTarget > 0
-            ? rankingRows.reduce((sum, r) => sum + r.forecast_completion_rate, 0) / total
+            ? primaryRows.reduce((sum, r) => sum + r.forecast_completion_rate, 0) / safeTotal
             : 0;
-        const avgEmulation = rankingRows.reduce((sum, r) => sum + r.emulation_rate, 0) / total;
+        const avgEmulation = total > 0
+            ? primaryRows.reduce((sum, r) => sum + r.emulation_rate, 0) / safeTotal
+            : 0;
 
-        const topRev = rankingRows.filter(r => r.revenue_top_bot_status === 'TOP').length;
-        const botRev = rankingRows.filter(r => r.revenue_top_bot_status === 'BOT').length;
-        const topEmu = rankingRows.filter(r => r.emulation_top_bot_status === 'TOP').length;
-        const botEmu = rankingRows.filter(r => r.emulation_top_bot_status === 'BOT').length;
+        const topRev = primaryRows.filter(r => r.revenue_top_bot_status === 'TOP').length;
+        const botRev = primaryRows.filter(r => r.revenue_top_bot_status === 'BOT').length;
+        const topEmu = primaryRows.filter(r => r.emulation_top_bot_status === 'TOP').length;
+        const botEmu = primaryRows.filter(r => r.emulation_top_bot_status === 'BOT').length;
 
-        const rescuedCount = rankingRows.filter(r => r.rescue_status === 'RESCUED').length;
-        const botWarningCount = rankingRows.filter(r => r.rescue_status === 'BOT_WARNING').length;
-        const safeCount = rankingRows.filter(r => r.rescue_status === 'SAFE').length;
+        const rescuedCount = primaryRows.filter(r => r.rescue_status === 'RESCUED').length;
+        const botWarningCount = primaryRows.filter(r => r.rescue_status === 'BOT_WARNING').length;
+        const safeCount = primaryRows.filter(r => r.rescue_status === 'SAFE').length;
 
         let modeLabel = 'Tùy biến từng ST';
         if (selectedStore !== 'all') {
@@ -771,8 +886,11 @@ export default function EmployeeRankingSummaryPage() {
             result = result.filter(r => r.rescue_status === 'BOT_WARNING');
         }
 
-        // Sắp xếp: Mặc định theo Xếp hạng DT (REVENUE_RANK tăng dần)
+        // Sắp xếp: luôn đưa nhóm chính thức lên trên, nhóm tham khảo (Chuyển ST / Hỗ trợ) ở cuối bảng
         result.sort((a, b) => {
+            if (Boolean(a.is_reference_only) !== Boolean(b.is_reference_only)) {
+                return a.is_reference_only ? 1 : -1;
+            }
             let comp = 0;
             switch (sortField) {
                 case 'REVENUE_RANK':
@@ -1088,6 +1206,19 @@ export default function EmployeeRankingSummaryPage() {
                                 {currentUser?.is_guest ? 'Trải nghiệm (10335)' : 'Đã khóa theo ST'}
                             </span>
                         )}
+                        {selectedStore !== 'all' && !isGuest && (
+                            <button
+                                type="button"
+                                data-html2canvas-ignore="true"
+                                data-export-ignore="true"
+                                onClick={() => setIsVisibilityModalOpen(true)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold transition cursor-pointer shrink-0"
+                                title="Checklist chọn nhân viên hiển thị tại ST này (Chuyển ST / Hỗ trợ chỉ tham khảo, không xếp hạng)"
+                            >
+                                <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>NV hiển thị ({visibleCandidatesCount}/{assignmentCandidates.length})</span>
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -1374,6 +1505,23 @@ export default function EmployeeRankingSummaryPage() {
                         loadAllData();
                         showToast('✅ Đã lưu nhận xét tóm tắt kết quả xếp hạng!');
                     }}
+                />
+            )}
+            {/* MODAL CHECKLIST NV HIỂN THỊ THEO ST */}
+            {isVisibilityModalOpen && selectedStore !== 'all' && (
+                <EmployeeVisibilityChecklistModal
+                    isOpen={isVisibilityModalOpen}
+                    onClose={() => setIsVisibilityModalOpen(false)}
+                    storeName={selectedStore}
+                    month={selectedMonth}
+                    year={selectedYear}
+                    candidates={assignmentCandidates}
+                    tableReady={assignmentsTableReady}
+                    storageType={assignmentsStorageType}
+                    canManage={canManage}
+                    isAdmin={isAdmin}
+                    updatedBy={currentUser?.full_name || currentUser?.employee_id}
+                    onSaved={loadAllData}
                 />
             )}
         </div>

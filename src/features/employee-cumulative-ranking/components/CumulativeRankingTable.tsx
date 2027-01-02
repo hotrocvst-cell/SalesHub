@@ -146,7 +146,13 @@ export default function CumulativeRankingTable({
                                     >
                                         {/* HẠNG */}
                                         <td className="px-2 py-2 text-center sticky left-0 z-10 bg-inherit border-r border-slate-100 whitespace-nowrap">
-                                            {renderRankBadge(row.rank)}
+                                            {row.isReferenceOnly ? (
+                                                <span className="text-[10px] font-bold text-slate-400" title="Chỉ tham khảo, không tính hạng">
+                                                    —
+                                                </span>
+                                            ) : (
+                                                renderRankBadge(row.rank)
+                                            )}
                                         </td>
 
                                         {/* NHÂN VIÊN (MÃ NV BADGE CỐ ĐỊNH CHIỀU RỘNG + TÊN RÚT GỌN) */}
@@ -164,6 +170,18 @@ export default function CumulativeRankingTable({
                                                 >
                                                     {getShortenedEmployeeName(row.fullName)}
                                                 </span>
+                                                {row.isReferenceOnly && (
+                                                    <span
+                                                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border shrink-0 ${
+                                                            row.assignmentType === 'SUPPORT'
+                                                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                                                        }`}
+                                                        title="Chỉ hiển thị tham khảo tại ST này, không tính vào thứ hạng"
+                                                    >
+                                                        {row.assignmentType === 'SUPPORT' ? 'Hỗ trợ' : 'Chuyển ST'}
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
 

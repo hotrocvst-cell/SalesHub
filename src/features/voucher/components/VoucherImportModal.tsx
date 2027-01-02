@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Upload, Check, AlertCircle, Layers, Calendar, Store, Shield, Copy, ChevronDown, ChevronUp, Repeat } from 'lucide-react';
 import { importVouchers, getDefaultExpiryDate, getVoucherDiscountPercent, extractClusterStoresFromNote } from '../services/voucherService';
 import { formatDate, getShortStoreName } from '../../../core/lib/formatters';
 import { getDenominationHotStyle, getDiscountHotStyle, formatCurrency, formatVoucherDiscount, parseCurrencyInput } from '../voucherFormatters';
 import type { VoucherItem } from '../types';
+import VoucherAutoFetchPanel from './VoucherAutoFetchPanel';
 
 interface Props {
     isOpen: boolean;
@@ -63,6 +64,8 @@ export default function VoucherImportModal({
     const [errorMsg, setErrorMsg] = useState<string>('');
     const [showDuplicateDetails, setShowDuplicateDetails] = useState<boolean>(false);
     const [isDuplicateCopied, setIsDuplicateCopied] = useState<boolean>(false);
+    const formRef = useRef<HTMLFormElement | null>(null);
+    const [pendingAutoSubmit, setPendingAutoSubmit] = useState<boolean>(false);
 
     // Bản đồ tra cứu Mã Định Danh PMH đã tồn tại trong kho để tránh tạo trùng
     const existingProgramCodeMap = useMemo(() => {
@@ -218,11 +221,11 @@ export default function VoucherImportModal({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isOpen, isSubmitting, onClose]);
 
-    // Cầu nối nhận danh sách mã PMH tự động từ Chrome Extension (SalesHub PMH Sync)
+    // Cầu nối nhận danh sách mã PMH tự động từ Chrome Extension / Userscript (SalesHub PMH Sync)
     useEffect(() => {
         if (!isOpen) return;
         const handleExtensionCodes = (e: Event) => {
-            const customEvent = e as CustomEvent<{ codes?: string[] }>;
+            const customEvent = e as CustomEvent<{ codes?: string[]; autoSubmit?: boolean }>;
             const incoming = Array.isArray(customEvent.detail?.codes)
                 ? customEvent.detail.codes.map(c => String(c || '').trim().toUpperCase()).filter(Boolean)
                 : [];
@@ -237,10 +240,22 @@ export default function VoucherImportModal({
                 const merged = Array.from(new Set([...existingLines, ...incoming]));
                 return merged.join('\n');
             });
+            if (customEvent.detail?.autoSubmit) {
+                setPendingAutoSubmit(true);
+            }
         };
         window.addEventListener('saleshub:pmh-codes-received', handleExtensionCodes);
         return () => window.removeEventListener('saleshub:pmh-codes-received', handleExtensionCodes);
     }, [isOpen]);
+
+    // Tự động bấm Xác Nhận Nạp khi Userscript trả mã về và user đã bật tùy chọn tự nạp
+    useEffect(() => {
+        if (!pendingAutoSubmit) return;
+        setPendingAutoSubmit(false);
+        if (validCodes.length > 0 && duplicateCodes.length === 0 && !duplicateProgramCodeInfo && !isSubmitting) {
+            formRef.current?.requestSubmit();
+        }
+    }, [pendingAutoSubmit, validCodes.length, duplicateCodes.length, duplicateProgramCodeInfo, isSubmitting]);
 
     if (!isOpen) return null;
 
@@ -392,7 +407,7 @@ export default function VoucherImportModal({
                 </div>
 
                 {/* Form Body */}
-                <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+                <form ref={formRef} onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
                     {errorMsg && (
                         <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center gap-2 font-bold">
                             <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -767,6 +782,11 @@ export default function VoucherImportModal({
                     </>
                     )}
                     <div className="space-y-2.5">
+                        {quickTopUpOnly && (
+                            <VoucherAutoFetchPanel
+                                mappingKey={cleanProgramCode || effectiveCampaign || presetCampaignName || ''}
+                            />
+                        )}
                         <div className="flex items-center justify-between flex-wrap gap-1.5">
                             <label htmlFor={usageMode === 'REUSABLE' ? 'voucher-import-single-code' : 'voucher-import-codes'} className="text-[11px] font-black uppercase text-slate-700 cursor-pointer">
                                 {quickTopUpOnly

@@ -40,8 +40,15 @@ import {
     CheckCircle2,
     Lock,
     AlertTriangle,
+    Users,
     X
 } from 'lucide-react';
+import {
+    fetchEmployeeStoreAssignments,
+    buildStoreAssignmentCandidates,
+    type EmployeeStoreAssignment
+} from '../../core/lib/employeeStoreAssignmentService';
+import EmployeeVisibilityChecklistModal from '../../shared/components/report/EmployeeVisibilityChecklistModal';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/contexts/AuthContext';
 import { useUserStoreFilter } from '../../shared/hooks/useUserStoreFilter';
@@ -90,6 +97,11 @@ export default function EmployeePerformanceReportPage() {
     }, [showWorkHours, sortBy]);
 
     const [employees, setEmployees] = useState<EmployeeItem[]>([]);
+    const [allEmployees, setAllEmployees] = useState<EmployeeItem[]>([]);
+    const [storeAssignments, setStoreAssignments] = useState<EmployeeStoreAssignment[]>([]);
+    const [assignmentsTableReady, setAssignmentsTableReady] = useState<boolean>(true);
+    const [assignmentsStorageType, setAssignmentsStorageType] = useState<'cloud' | 'local'>('cloud');
+    const [isVisibilityModalOpen, setIsVisibilityModalOpen] = useState<boolean>(false);
     const [revenueTargets, setRevenueTargets] = useState<Record<string, number>>({});
     const [revenueDataMap, setRevenueDataMap] = useState<Record<string, any>>({});
     const [workHoursMap, setWorkHoursMap] = useState<Record<string, number>>({});
@@ -163,14 +175,20 @@ export default function EmployeePerformanceReportPage() {
                 ? GUEST_DEMO_STORE
                 : (selectedStore === 'all' ? undefined : selectedStore);
 
-            const [storesRes, empsRes, targetsRes] = await Promise.all([
+            const [storesRes, empsRes, allEmpsRes, assignmentsRes, targetsRes] = await Promise.all([
                 fetchStores(),
                 fetchEmployees(targetStoreParam),
+                fetchEmployees(),
+                fetchEmployeeStoreAssignments(selectedStore, selectedMonth, selectedYear),
                 fetchEmployeeRevenueTargets(selectedMonth, selectedYear)
             ]);
 
             if (storesRes.success) setStores(storesRes.data);
             if (empsRes.success) setEmployees(empsRes.data);
+            if (allEmpsRes.success) setAllEmployees(allEmpsRes.data);
+            setStoreAssignments(assignmentsRes.data || []);
+            setAssignmentsTableReady(assignmentsRes.tableReady);
+            setAssignmentsStorageType(assignmentsRes.storageType);
             if (!storesRes.success || !empsRes.success) {
                 setLoadError('Không thể tải đầy đủ dữ liệu từ máy chủ. Vui lòng thử tải lại.');
             }
@@ -293,38 +311,88 @@ export default function EmployeePerformanceReportPage() {
         };
     }, [selectedStore, selectedMonth, selectedYear]);
 
+    // Danh sách ứng viên Checklist NV hiển thị theo ST
+    const assignmentCandidates = useMemo(() => {
+        if (selectedStore === 'all' || isGuest) return [];
+        return buildStoreAssignmentCandidates({
+            selectedStore,
+            allEmployees: allEmployees.length > 0 ? allEmployees : employees,
+            stores,
+            sessionRecordsMap: revenueDataMap,
+            assignments: storeAssignments
+        });
+    }, [selectedStore, isGuest, allEmployees, employees, stores, revenueDataMap, storeAssignments]);
+
+    const visibleCandidatesCount = useMemo(
+        () => assignmentCandidates.filter(c => c.is_visible).length,
+        [assignmentCandidates]
+    );
+
     // 2. HỢP NHẤT DỮ LIỆU HIỆU QUẢ THEO TỪNG NHÂN VIÊN VỚI RÚT GỌN TÊN CHUẨN
     const performanceRows = useMemo<EmployeePerformanceRow[]>(() => {
-        if (!employees || employees.length === 0) return [];
+        const basePool = selectedStore !== 'all' && allEmployees.length > 0 ? allEmployees : employees;
+        if (basePool.length === 0 && Object.keys(revenueDataMap).length === 0) return [];
 
         const passed = Math.max(1, operatingConfig.passedDays);
         const totalDays = Math.max(1, operatingConfig.operatingDays);
 
-        const targetEmployees = employees.filter(emp => {
-            // 0. Loại bỏ nhân viên đã nghỉ việc
-            if (emp.is_active === false) return false;
-            const empStatus = (emp.status || '').toLowerCase();
-            if (empStatus === 'inactive' || empStatus === 'resigned') return false;
+        const targetEmployees: Array<{
+            emp: EmployeeItem;
+            assignmentType: 'PRIMARY' | 'TRANSFER' | 'SUPPORT';
+            isReferenceOnly: boolean;
+        }> = [];
 
-            // 0.1. Loại bỏ nhân viên không có target doanh thu trong kỳ
-            const empId = (emp.employee_id || '').trim();
-            const target = revenueTargets[empId] ?? revenueTargets[emp.employee_id] ?? 0;
-            if (target <= 0) return false;
+        if (selectedStore === 'all' || isGuest) {
+            employees.forEach(emp => {
+                if (emp.is_active === false) return;
+                const empStatus = (emp.status || '').toLowerCase();
+                if (empStatus === 'inactive' || empStatus === 'resigned') return;
 
-            const empStore = emp.store_name || '';
-            const isDemo = isGuestDemoStore(empStore) || empId.startsWith('NV838');
+                const empId = (emp.employee_id || '').trim();
+                const target = revenueTargets[empId] ?? revenueTargets[emp.employee_id] ?? 0;
+                if (target <= 0) return;
 
-            if (isGuest) return isDemo;
-            if (isDemo) return false;
+                const empStore = emp.store_name || '';
+                const isDemo = isGuestDemoStore(empStore) || empId.startsWith('NV838');
+                if (isGuest ? !isDemo : isDemo) return;
+                if (selectedStore === 'all' && !isAdmin && !allowedStores.some(s => isStoreMatch(s.name, empStore, stores))) {
+                    return;
+                }
+                targetEmployees.push({ emp, assignmentType: 'PRIMARY', isReferenceOnly: false });
+            });
+        } else {
+            assignmentCandidates.forEach(cand => {
+                if (!cand.is_visible) return;
+                const empId = cand.employee_id;
+                const isDemo = isGuestDemoStore(cand.current_store_name) || empId.startsWith('NV838');
+                if (isDemo) return;
 
-            if (selectedStore === 'all') {
-                if (isAdmin) return true;
-                return allowedStores.some(s => isStoreMatch(s.name, empStore, stores));
-            }
-            return isStoreMatch(empStore, selectedStore, stores);
-        });
+                const matchedEmp = basePool.find(e => (e.employee_id || '').trim() === empId);
+                const empObj: EmployeeItem = matchedEmp || {
+                    employee_id: empId,
+                    full_name: cand.full_name,
+                    store_name: cand.current_store_name || selectedStore,
+                    job_title: cand.job_title || 'Tư vấn bán hàng',
+                    is_active: true
+                };
 
-        const rawList = targetEmployees.map(emp => {
+                const target = revenueTargets[empId] ?? revenueTargets[empObj.employee_id] ?? 0;
+                const hasRev = Boolean(revenueDataMap[empId] || revenueDataMap[empObj.employee_id]);
+                if (cand.is_primary_store) {
+                    if (target <= 0) return;
+                } else {
+                    if (!hasRev && target <= 0) return;
+                }
+
+                targetEmployees.push({
+                    emp: empObj,
+                    assignmentType: cand.is_primary_store ? 'PRIMARY' : cand.assignment_type,
+                    isReferenceOnly: !cand.is_primary_store
+                });
+            });
+        }
+
+        const rawList = targetEmployees.map(({ emp, assignmentType, isReferenceOnly }) => {
             const empId = (emp.employee_id || '').trim();
             const rev = revenueDataMap[empId] || revenueDataMap[emp.employee_id];
             const target = revenueTargets[empId] ?? revenueTargets[emp.employee_id] ?? 0;
@@ -383,14 +451,25 @@ export default function EmployeePerformanceReportPage() {
                 installment_revenue: instRev,
                 installment_rate: instRate,
                 order_quantity: rev ? rev.quantity : 0,
-                pace_status: paceStatus
+                pace_status: paceStatus,
+                assignment_type: assignmentType,
+                is_reference_only: isReferenceOnly
             };
         });
 
-        // Áp dụng đánh giá TOP / BOT & gán thứ hạng Rank chuẩn xác theo đích danh ST
+        // Áp dụng đánh giá TOP / BOT & gán thứ hạng Rank chuẩn xác (chỉ tính cho nhân sự chính thức)
         if (selectedStore !== 'all') {
             const targetCfg = getTopBotConfig(selectedStore);
-            return applyTopBotEvaluation(rawList, targetCfg);
+            const primaryItems = rawList.filter(i => !i.is_reference_only);
+            const referenceItems: EmployeePerformanceRow[] = rawList
+                .filter(i => i.is_reference_only)
+                .map(i => ({
+                    ...i,
+                    rank: 0,
+                    top_bot_status: 'MID' as const,
+                    top_bot_label: 'Tham khảo'
+                }));
+            return [...applyTopBotEvaluation(primaryItems, targetCfg), ...referenceItems];
         } else {
             // Khi xem Toàn bộ cụm: phân loại TOP/BOT theo cấu hình đích danh của từng ST
             const storeGroups: Record<string, typeof rawList> = {};
@@ -423,38 +502,39 @@ export default function EmployeePerformanceReportPage() {
                 return b.forecast_completion_rate - a.forecast_completion_rate;
             });
         }
-    }, [employees, revenueDataMap, revenueTargets, workHoursMap, operatingConfig, topBotConfig, selectedStore, stores, isGuest, isAdmin, allowedStores]);
+    }, [employees, allEmployees, assignmentCandidates, revenueDataMap, revenueTargets, workHoursMap, operatingConfig, topBotConfig, selectedStore, stores, isGuest, isAdmin, allowedStores]);
 
-    // 3. TÍNH TỔNG KẾT BÁO CÁO (CHỈ TẬP TRUNG VINH DANH CHỈ SỐ CÁ NHÂN)
+    // 3. TÍNH TỔNG KẾT BÁO CÁO (CHỈ TẬP TRUNG VINH DANH CHỈ SỐ CÁ NHÂN NHÓM CHÍNH THỨC)
     const summary = useMemo<StorePerformanceSummary>(() => {
+        const rankableRows = performanceRows.filter(r => !r.is_reference_only);
         let topCount = 0;
         let botCount = 0;
         let midCount = 0;
 
-        performanceRows.forEach(r => {
+        rankableRows.forEach(r => {
             if (r.top_bot_status === 'TOP') topCount++;
             else if (r.top_bot_status === 'BOT') botCount++;
             else midCount++;
         });
 
         // 1. Top 1 Doanh thu quy đổi (DTQĐ)
-        const sortedByRevQd = [...performanceRows].sort((a, b) => b.revenue_qd - a.revenue_qd);
+        const sortedByRevQd = [...rankableRows].sort((a, b) => b.revenue_qd - a.revenue_qd);
         const topRev = sortedByRevQd.length > 0 && sortedByRevQd[0].revenue_qd > 0 ? sortedByRevQd[0] : null;
 
         // 2. Top 1 Năng suất lao động DTQĐ/GC
-        const sortedByProd = [...performanceRows].sort(
+        const sortedByProd = [...rankableRows].sort(
             (a, b) => b.productivity_qd_per_hour - a.productivity_qd_per_hour
         );
         const topProd = sortedByProd.length > 0 && sortedByProd[0].productivity_qd_per_hour > 0 ? sortedByProd[0] : null;
 
         // 3. Top 1 Dự báo về đích %DKHT
-        const sortedByForecast = [...performanceRows].sort(
+        const sortedByForecast = [...rankableRows].sort(
             (a, b) => b.forecast_completion_rate - a.forecast_completion_rate
         );
         const topForecast = sortedByForecast.length > 0 && sortedByForecast[0].forecast_completion_rate > 0 ? sortedByForecast[0] : null;
 
         // 4. Top 1 Doanh thu trả chậm
-        const sortedByInstallment = [...performanceRows].sort(
+        const sortedByInstallment = [...rankableRows].sort(
             (a, b) => b.installment_revenue - a.installment_revenue
         );
         const topInstallment = sortedByInstallment.length > 0 && sortedByInstallment[0].installment_revenue > 0 ? sortedByInstallment[0] : null;
@@ -467,14 +547,17 @@ export default function EmployeePerformanceReportPage() {
             topCount,
             botCount,
             midCount,
-            totalEmployees: performanceRows.length
+            totalEmployees: rankableRows.length
         };
     }, [performanceRows]);
 
     // 4. SẮP XẾP & LỌC TÌM KIẾM
     const filteredRows = useMemo(() => {
-        // 1. Sắp xếp danh sách (Mặc định: %DKHT Cao -> Thấp)
+        // 1. Sắp xếp danh sách (luôn đưa nhân sự chính thức lên trước, Chuyển ST / Hỗ trợ tham khảo ở cuối)
         const sorted = [...performanceRows].sort((a, b) => {
+            if (Boolean(a.is_reference_only) !== Boolean(b.is_reference_only)) {
+                return a.is_reference_only ? 1 : -1;
+            }
             switch (sortBy) {
                 case 'FORECAST_RATE_DESC':
                     return b.forecast_completion_rate - a.forecast_completion_rate;
@@ -1006,7 +1089,20 @@ export default function EmployeePerformanceReportPage() {
                         )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        {selectedStore !== 'all' && !isGuest && (
+                            <button
+                                type="button"
+                                data-html2canvas-ignore="true"
+                                data-export-ignore="true"
+                                onClick={() => setIsVisibilityModalOpen(true)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold transition cursor-pointer shrink-0"
+                                title="Checklist chọn nhân viên hiển thị tại ST này (Chuyển ST / Hỗ trợ chỉ tham khảo, không xếp hạng)"
+                            >
+                                <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>NV hiển thị ({visibleCandidatesCount}/{assignmentCandidates.length})</span>
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={handleResetFilters}
@@ -1266,6 +1362,23 @@ export default function EmployeePerformanceReportPage() {
                     showToast('Đã cập nhật cấu hình hoạt động & phân loại TOP/BOT!');
                 }}
             />
+            {/* Modal Checklist NV hiển thị theo ST */}
+            {isVisibilityModalOpen && selectedStore !== 'all' && (
+                <EmployeeVisibilityChecklistModal
+                    isOpen={isVisibilityModalOpen}
+                    onClose={() => setIsVisibilityModalOpen(false)}
+                    storeName={selectedStore}
+                    month={selectedMonth}
+                    year={selectedYear}
+                    candidates={assignmentCandidates}
+                    tableReady={assignmentsTableReady}
+                    storageType={assignmentsStorageType}
+                    canManage={canManage}
+                    isAdmin={isAdmin}
+                    updatedBy={currentUser?.full_name || currentUser?.employee_id}
+                    onSaved={loadAllData}
+                />
+            )}
         </div>
     );
 }

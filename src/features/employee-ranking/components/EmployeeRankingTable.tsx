@@ -199,7 +199,7 @@ export default function EmployeeRankingTable({
                                     >
                                         {/* STT */}
                                         <td className="py-2 px-2 text-center text-slate-500 font-normal border-r border-slate-100">
-                                            {idx + 1}
+                                            {row.is_reference_only ? '—' : idx + 1}
                                         </td>
 
                                         {/* NHÂN VIÊN (Gộp Mã NV badge + Tên rút gọn chuẩn Quy chuẩn 11) */}
@@ -220,6 +220,18 @@ export default function EmployeeRankingTable({
                                                 >
                                                     {getShortenedEmployeeName(row.full_name)}
                                                 </span>
+                                                {row.is_reference_only && (
+                                                    <span
+                                                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border shrink-0 ${
+                                                            row.assignment_type === 'SUPPORT'
+                                                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                                                        }`}
+                                                        title="Chỉ hiển thị tham khảo tại ST này, không tính vào xếp hạng TOP/BOT"
+                                                    >
+                                                        {row.assignment_type === 'SUPPORT' ? 'Hỗ trợ' : 'Chuyển ST'}
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
 
@@ -246,7 +258,11 @@ export default function EmployeeRankingTable({
                                         {/* XẾP HẠNG DT (TOP / BOT) */}
                                         <td className="py-2 px-2 text-center border-r border-slate-100">
                                             <div className="flex items-center justify-center">
-                                                {isTopRevenue ? (
+                                                {row.is_reference_only ? (
+                                                    <span className="text-[10px] font-bold text-slate-400" title="Không tính hạng">
+                                                        —
+                                                    </span>
+                                                ) : isTopRevenue ? (
                                                     <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm whitespace-nowrap">
                                                         Top #{row.revenue_rank}
                                                     </span>
@@ -295,7 +311,11 @@ export default function EmployeeRankingTable({
                                         {/* XẾP HẠNG THI ĐUA (TOP / BOT) */}
                                         <td className="py-2 px-2 text-center border-r border-slate-100">
                                             <div className="flex items-center justify-center">
-                                                {isTopEmulation ? (
+                                                {row.is_reference_only ? (
+                                                    <span className="text-[10px] font-bold text-slate-400" title="Không tính hạng">
+                                                        —
+                                                    </span>
+                                                ) : isTopEmulation ? (
                                                     <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300 shadow-sm whitespace-nowrap">
                                                         Top #{row.emulation_rank}
                                                     </span>
@@ -314,7 +334,11 @@ export default function EmployeeRankingTable({
                                         {/* XÉT CỨU / SỨC KHỎE (CỘT CUỐI CÙNG) */}
                                         <td className="py-2 px-2 text-center" title={row.rescue_detail || ''}>
                                             <div className="flex items-center justify-center">
-                                                {row.badge_variant === 'safe' ? (
+                                                {row.is_reference_only ? (
+                                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                                        Tham khảo
+                                                    </span>
+                                                ) : row.badge_variant === 'safe' ? (
                                                     <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap shadow-sm">
                                                         {row.rescue_label || 'An toàn'}
                                                     </span>

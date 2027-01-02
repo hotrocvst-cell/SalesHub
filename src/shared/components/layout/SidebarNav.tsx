@@ -334,6 +334,12 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
                 path: '/chuong-trinh-pmh',
                 icon: FileText,
                 badge: '📄 Mới'
+            },
+            {
+                name: 'Báo cáo chốt sale',
+                path: '/bao-cao-chot-sale',
+                icon: FileCheck,
+                badge: '📝 Mới'
             }
         ]
     },

@@ -37,6 +37,10 @@ export interface EmployeeRankingRow {
     rescue_detail?: string;
     rescue_reason?: string;
     badge_variant?: 'safe' | 'rescued_rev' | 'rescued_emu' | 'thai_san' | 'warning';
+
+    // Phân loại nhân sự theo ST (Chuyển ST / Hỗ trợ chỉ hiển thị tham khảo, không tính thứ hạng)
+    assignment_type?: 'PRIMARY' | 'TRANSFER' | 'SUPPORT';
+    is_reference_only?: boolean;
 }
 
 export interface EmployeeRankingSummary {

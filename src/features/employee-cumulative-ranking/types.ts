@@ -42,6 +42,8 @@ export interface EmployeeCumulativeRankingRow {
     completionRate: number; // %HT = (cumulativeRevenue / target) * 100 (nếu target > 0)
     storeShareRate: number; // % Tỷ trọng đóng góp vào doanh thu ST
     activeDaysCount: number; // Số ngày có phát sinh doanh thu
+    assignmentType?: 'PRIMARY' | 'TRANSFER' | 'SUPPORT';
+    isReferenceOnly?: boolean; // True nếu là NV Chuyển ST / Hỗ trợ (chỉ tham khảo, không tính thứ hạng)
 }
 
 export interface StoreCumulativeSummary {

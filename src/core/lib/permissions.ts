@@ -961,6 +961,23 @@ const RAW_DEFAULT_PAGE_PERMISSIONS: SystemPagePermission[] = [
         badge_color: 'amber',
         allow_excel_export: false,
         allowed_excel_roles: ['ADMIN']
+    },
+    {
+        page_key: 'bao_cao_chot_sale',
+        page_name: 'Báo cáo chốt sale',
+        path: '/bao-cao-chot-sale',
+        group_title: 'TIỆN ÍCH BÁN HÀNG',
+        description: 'Tạo nhanh báo cáo chốt sale theo form mẫu từng đơn hàng (lưu local), copy text và xuất/copy hình ảnh',
+        is_enabled: true,
+        allowed_roles: ['ADMIN', 'TRUONG_CA'],
+        allowed_stores: CLUSTER_290_TCD_STORES,
+        order_index: 20,
+        badge_enabled: true,
+        badge_icon: '📝',
+        badge_text: 'Mới',
+        badge_color: 'emerald',
+        allow_excel_export: false,
+        allowed_excel_roles: ['ADMIN']
     }
 ];
 
